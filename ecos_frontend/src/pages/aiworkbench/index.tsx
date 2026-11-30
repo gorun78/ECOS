@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { AIPLogicPipeline, AIPAgent, AIPModel, AIPGuardrail, AIPAuditLog } from '../../types/aiworkbench';
 import {
   fetchAIPAgentsFromMesh,
@@ -18,6 +18,7 @@ import LogicView from './LogicView';
 import ModelCatalogView from './ModelCatalogView';
 import AgentPlayground from './AgentPlayground';
 import EvalsView from './EvalsView';
+import ChatbotStudioView from './ChatbotStudioView';
 import {
   LayoutDashboard, FlaskConical, Cpu, BarChart3, Layers,
   CloudOff, RefreshCw, MessageSquare,
@@ -25,23 +26,23 @@ import {
 import { useTheme } from '../../components/ThemeContext';
 import { useLanguage } from '../../components/LanguageContext';
 
-type TabId = 'overview' | 'playground' | 'orchestration' | 'evals' | 'models';
+type TabId = 'overview' | 'chatbotStudio' | 'playground' | 'orchestration' | 'evals' | 'models';
 
 /**
  * 左侧/移动端菜单项（2026-11-23 用户裁决：去掉「智能体编排」菜单，保留「逻辑编排」）。
- * 原 wagentStudio Tab 的深链别名 `?tab=wagent_studio` 同批摘除（否则菜单删了、URL 还能进，
- * 等于留后门）；WagentStudioView 组件文件与 wagentClient 服务保留（能力面未裁决删除）。
+ * 2026-11-30 用户裁决：智能体由独立路由 /chatbot_studio 改回**页内 Tab**——原实现点击
+ * 「智能体」会整页替换掉 AI 工作台自己的左侧菜单（与知识/本体/数据工作台的页内切换
+ * 形态不一致），且会在全局标签条留下一个无法解析的「未知页面」标签。旧 URL
+ * /chatbot_studio 保留为 `?tab=chatbotStudio` 的兼容重定向（main.tsx）。
  */
 const NAV_TABS: Array<{
-  id: TabId | 'chatbotStudio';
+  id: TabId;
   icon: React.ComponentType<{ size?: number | string; className?: string }>;
   labelKey: string;
   descKey: string;
-  /** 设 route 即跳独立路由（智能体 = /chatbot_studio），否则切页内 Tab */
-  route?: string;
 }> = [
   { id: 'overview', icon: LayoutDashboard, labelKey: 'aiworkbench.tab.overview', descKey: 'aiworkbench.tabdesc.overview' },
-  { id: 'chatbotStudio', icon: MessageSquare, labelKey: 'aiworkbench.tab.chatbotStudio', descKey: 'aiworkbench.tabdesc.chatbotStudio', route: '/chatbot_studio' },
+  { id: 'chatbotStudio', icon: MessageSquare, labelKey: 'aiworkbench.tab.chatbotStudio', descKey: 'aiworkbench.tabdesc.chatbotStudio' },
   { id: 'orchestration', icon: Cpu, labelKey: 'aiworkbench.tab.orchestration', descKey: 'aiworkbench.tabdesc.orchestration' },
   { id: 'playground', icon: FlaskConical, labelKey: 'aiworkbench.tab.playground', descKey: 'aiworkbench.tabdesc.playground' },
   { id: 'evals', icon: BarChart3, labelKey: 'aiworkbench.tab.evals', descKey: 'aiworkbench.tabdesc.evals' },
@@ -50,11 +51,20 @@ const NAV_TABS: Array<{
 
 const VIEW_TITLES: Record<TabId, string> = {
   overview: 'aiworkbench.viewTitle.overview',
+  chatbotStudio: 'aiworkbench.viewTitle.chatbotStudio',
   playground: 'aiworkbench.viewTitle.playground',
   orchestration: 'aiworkbench.viewTitle.orchestration',
   evals: 'aiworkbench.viewTitle.evals',
   models: 'aiworkbench.viewTitle.models',
 };
+
+/** 可接受的 `?tab=` 深链取值（与 NAV_TABS 同源，模块级常量避免每次渲染重建）。 */
+const TAB_IDS: readonly TabId[] = ['overview', 'chatbotStudio', 'playground', 'orchestration', 'evals', 'models'];
+
+/** 解析 `?tab=` → TabId（未知值/缺省落 overview）。 */
+function parseTab(raw: string | null): TabId {
+  return raw && (TAB_IDS as readonly string[]).includes(raw) ? (raw as TabId) : 'overview';
+}
 
 interface AIPWorkbenchProps {
   showToast?: (type: 'success' | 'info' | 'error', msg: string) => void;
@@ -63,14 +73,25 @@ interface AIPWorkbenchProps {
 export default function AIPWorkbench({ showToast }: AIPWorkbenchProps) {
   const { styles } = useTheme();
   const { t } = useLanguage();
-  const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  // 页内 Tab 深链：#/ai-workbench?tab=<TabId>（2026-11-23 起不再接受 wagent_studio 别名）
-  const [currentTab, setCurrentTab] = useState<TabId>(() => {
-    const raw = searchParams.get('tab');
-    const ids: TabId[] = ['overview', 'playground', 'orchestration', 'evals', 'models'];
-    return raw && (ids as string[]).includes(raw) ? (raw as TabId) : 'overview';
-  });
+  const [searchParams, setSearchParams] = useSearchParams();
+  // 页内 Tab 深链：#/ai-workbench?tab=<TabId>（2026-11-23 起不再接受 wagent_studio 别名；
+  // 2026-11-30 起 chatbotStudio 回归页内 Tab，旧 /chatbot_studio 由此重定向承接）
+  const [currentTab, setCurrentTab] = useState<TabId>(() => parseTab(searchParams.get('tab')));
+
+  // 地址栏 ?tab= 与页内状态双向同步：外部深链进入（含 /chatbot_studio 重定向）时跟随 URL，
+  // 页内点击时回写 replace 型查询串（不新增历史栈）。
+  useEffect(() => {
+    const next = parseTab(searchParams.get('tab'));
+    setCurrentTab((prev) => (prev === next ? prev : next));
+  }, [searchParams]);
+
+  const selectTab = useCallback((id: TabId) => {
+    setCurrentTab(id);
+    const next = new URLSearchParams(searchParams);
+    if (id === 'overview') next.delete('tab');
+    else next.set('tab', id);
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   // Master AIP States (loaded from backend API, PMO-43 T3: errors are
   // re-thrown rather than swallowed — the affected tab shows an inline
@@ -126,12 +147,19 @@ export default function AIPWorkbench({ showToast }: AIPWorkbenchProps) {
   }, [loadAgents, loadGuardrails, loadPipelines, loadModels, loadAuditLogs]);
 
   // DashboardView 的导航按钮落地到真实入口（护栏绑定矩阵在 Models 子 Tab；
-  // 智能体管理已收敛到 Chatbot Studio 独立路由）
+  // 智能体管理为页内 chatbotStudio Tab —— 2026-11-30 起不再整页跳独立路由）
   const handleNavigateToView = useCallback((view: 'logic' | 'agent' | 'model' | 'guardrails') => {
-    if (view === 'logic') setCurrentTab('orchestration');
-    else if (view === 'model' || view === 'guardrails') setCurrentTab('models');
-    else navigate('/chatbot_studio');
-  }, [navigate]);
+    if (view === 'logic') selectTab('orchestration');
+    else if (view === 'model' || view === 'guardrails') selectTab('models');
+    else selectTab('chatbotStudio');
+  }, [selectTab]);
+
+  // 智能体 Tab 的取证回执：会话内累积并在 Tab 顶部如实标注「本地会话审计 ≠ 服务端审计流」
+  // （服务端审计流由本页 loadAuditLogs 的 GET /api/v1/aip/audit-logs 承载，两者不混用）
+  const [sessionAudit, setSessionAudit] = useState<AIPAuditLog[]>([]);
+  const handleAddAuditLog = useCallback((log: AIPAuditLog) => {
+    setSessionAudit((prev) => [...prev, { ...log, localOrigin: true }]);
+  }, []);
 
   const hasLoadError = Boolean(loadErrors.pipelines || loadErrors.agents || loadErrors.models || loadErrors.guardrails || auditError);
 
@@ -148,6 +176,25 @@ export default function AIPWorkbench({ showToast }: AIPWorkbenchProps) {
           onRetryAudit={loadAuditLogs}
           onNavigateToView={handleNavigateToView}
         />
+      )}
+      {currentTab === 'chatbotStudio' && (
+        <div className="h-full w-full flex flex-col min-h-0">
+          {sessionAudit.length > 0 && (
+            <div className={`px-3 py-1 text-[9px] ${styles.cardTextMuted} border-b ${styles.cardBorder} shrink-0`}>
+              {t('aiworkbench.chatbot.sessionAuditLocalNote').replace('{count}', String(sessionAudit.length))}
+            </div>
+          )}
+          <div className="flex-1 min-h-0">
+            <ChatbotStudioView
+              agents={agents}
+              models={models}
+              guardrails={guardrails}
+              onUpdateAgents={setAgents}
+              onAddAuditLog={handleAddAuditLog}
+              showToast={showToast}
+            />
+          </div>
+        </div>
       )}
       {currentTab === 'playground' && (
         <AgentPlayground agents={agents} models={models} showToast={showToast} />
@@ -197,13 +244,13 @@ export default function AIPWorkbench({ showToast }: AIPWorkbenchProps) {
         <div className={`flex-shrink-0 border-b overflow-x-auto whitespace-nowrap -mx-1 px-1 ${styles.cardBg} ${styles.cardBorder}`}>
           <div className="flex flex-nowrap gap-0.5 items-end pt-2">
             {NAV_TABS.map((tab) => {
-              const isActive = !tab.route && currentTab === tab.id;
+              const isActive = currentTab === tab.id;
               const IconComp = tab.icon;
               return (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => (tab.route ? navigate(tab.route) : setCurrentTab(tab.id as TabId))}
+                  onClick={() => selectTab(tab.id)}
                   className={`h-9 px-3 rounded-t-md border-t-2 flex items-center gap-2 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition ${
                     isActive
                       ? `bg-transparent ${styles.accentText} font-bold ${styles.accentBorder}`
@@ -246,13 +293,13 @@ export default function AIPWorkbench({ showToast }: AIPWorkbenchProps) {
         {/* Sidebar Nav Items */}
         <div className="flex-1 overflow-y-auto p-3 space-y-1">
           {NAV_TABS.map((tab) => {
-            const isActive = !tab.route && currentTab === tab.id;
+            const isActive = currentTab === tab.id;
             const IconComp = tab.icon;
             return (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => (tab.route ? navigate(tab.route) : setCurrentTab(tab.id as TabId))}
+                onClick={() => selectTab(tab.id)}
                 className={`w-full p-2.5 rounded-lg text-left transition-all cursor-pointer flex items-start gap-3 border ${
                   isActive
                     ? `${styles.sidebarActiveBg} ${styles.sidebarActiveText}`

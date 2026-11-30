@@ -16,6 +16,7 @@
   "aiworkbench.viewTitle.orchestration": "逻辑编排",
   "aiworkbench.viewTitle.evals": "评估监控",
   "aiworkbench.viewTitle.models": "模型与工具",
+  "aiworkbench.viewTitle.chatbotStudio": "智能体",
   "aiworkbench.placeholderPlayground": "占位 — Playground 实现由下一 Task 接管",
   "aiworkbench.footer.onlineTitle": "LLM 安全引擎在线",
   "aiworkbench.footer.onlineBadge": "ACTIVE",

@@ -16,6 +16,7 @@
   "aiworkbench.viewTitle.orchestration": "Logic Orchestration",
   "aiworkbench.viewTitle.evals": "Evals & Monitor",
   "aiworkbench.viewTitle.models": "Models & Tools",
+  "aiworkbench.viewTitle.chatbotStudio": "Agents",
   "aiworkbench.placeholderPlayground": "Placeholder — Playground will be implemented in the next task",
   "aiworkbench.footer.onlineTitle": "LLM Security Engine Online",
   "aiworkbench.footer.onlineBadge": "ACTIVE",

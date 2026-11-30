@@ -15,7 +15,7 @@ import { useTheme } from "./components/ThemeContext";
 import { useLanguage } from "./components/LanguageContext";
 import ErrorBoundary from "./components/common/ErrorBoundary";
 import NetworkErrorBanner from "./components/NetworkErrorBanner";
-import { resolveTabLabel } from "./navigation/navConfig";
+import { resolveTabLabel, REDIRECT_TAB_ALIAS } from "./navigation/navConfig";
 import { apiHealth, notifyNetworkUp, apiCognitiveHealth } from "./api";
 import { apiTaskStats, type TaskStats } from "./services/taskCenter";
 
@@ -148,14 +148,17 @@ export default function App() {
   }, [t]);
 
   // Sync active tab with current URL
+  // 2026-11-30：兼容重定向根（如 chatbot_studio → ai-workbench?tab=chatbotStudio）
+  // 按别名折叠到正主 id —— 重定向生效前的一帧不新建「未知页面」幽灵标签。
   useEffect(() => {
+    const tabId = REDIRECT_TAB_ALIAS[currentView] ?? currentView;
     setOpenTabs((prev) => {
-      const existing = prev.find((t) => t.id === currentView);
+      const existing = prev.find((t) => t.id === tabId);
       if (existing) {
-        return prev.map((t) => ({ ...t, active: t.id === currentView }));
+        return prev.map((t) => ({ ...t, active: t.id === tabId }));
       }
-      const label = getTabLabel(t, currentView);
-      return [...prev.map((t) => ({ ...t, active: false })), { id: currentView, label, active: true }];
+      const label = getTabLabel(t, tabId);
+      return [...prev.map((t) => ({ ...t, active: false })), { id: tabId, label, active: true }];
     });
   }, [currentView, t]);
 
@@ -199,10 +202,13 @@ export default function App() {
   }, [navigate, isMobile, closeSidebar]);
 
   // Tab selection
+  // 2026-11-30：正主 AI 工作台的页内 Tab 状态存在查询串里（?tab=…）；点标签回到正主
+  // 时必须保留该查询串，否则从「智能体」标签切走再切回会掉回仪表盘。
   const handleTabSelect = useCallback((tabId: string) => {
     if (isMobile) closeSidebar();
-    navigate("/" + tabId);
-  }, [navigate, isMobile, closeSidebar]);
+    const search = location.pathname.replace(/^\//, "") === tabId ? location.search : "";
+    navigate("/" + tabId + search);
+  }, [navigate, isMobile, closeSidebar, location.pathname, location.search]);
 
   const handleTabClose = useCallback((tabId: string) => {
     if (openTabs.length === 1) return;

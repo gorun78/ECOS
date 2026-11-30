@@ -223,6 +223,20 @@ export const TAB_LABEL_KEY: Record<string, string> = Object.fromEntries(
 );
 
 /**
+ * 兼容重定向根 → 正主 Tab id 别名（2026-11-30）。
+ *
+ * <p>App.tsx 以「URL 首段」作为标签条 tab id；旧根 `chatbot_studio` 现在是
+ * `/ai-workbench?tab=chatbotStudio` 的兼容重定向（智能体回归 AI 工作台页内 Tab），
+ * 重定向生效前的一帧会以 `chatbot_studio` 作为 id 建标签 ⇒ 无 labelKey ⇒
+ * 标签条闪一个「未知页面」幽灵标签。别名表让该 id 直接解析为正主的标签，
+ * 并让 App 的同步逻辑把它折叠到正主 id 上，不新增标签。</p>
+ */
+export const REDIRECT_TAB_ALIAS: Readonly<Record<string, string>> = Object.freeze({
+  chatbot_studio: "ai-workbench",
+  agent_studio: "ai-workbench",
+});
+
+/**
  * W201/C183：标签解析 fail-closed。
  * 未知 id 不再回落到 raw `app.tab.{id}`（历史行为 = 界面直接显示英文 slug）。
  * 现在：开发期 console.error + 渲染占位文案（EmptyState 语义，"未知页面"）。
@@ -231,7 +245,8 @@ export function resolveTabLabel(
   t: (key: string) => string,
   id: string,
 ): string {
-  const key = TAB_LABEL_KEY[id];
+  const resolvedId = REDIRECT_TAB_ALIAS[id] ?? id;
+  const key = TAB_LABEL_KEY[resolvedId];
   if (!key) {
     // import.meta.env 在当前 tsconfig 无 vite/client 类型声明（与 DataEngineConfigPanelTypes.tsx 同口径），安全 cast 读取 DEV
     const dev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV;
@@ -304,7 +319,7 @@ export const DELIBERATELY_UNLINKED: Readonly<Record<string, string>> = {
     "2026-10-14 用户裁决：侧栏场景工作台入口改指 /workbench（工作区组成项）；" +
     "本项目为「场景管理·规划·评审」高级技术视图，保留 URL 可达，由 workbench 页内链接直达，不再出侧栏项",
   knowledge: "与 knowledge_view 双入口并存（B.0 归一遗留）：待后续 Wave 合并删除",
-  chatbot_studio: "入口由 ai-workbench 页面内跳转提供；待产品定档是否独立入口",
+  chatbot_studio: "入口由 ai-workbench 页面内 Tab（?tab=chatbotStudio）提供；本根仅保留旧书签兼容重定向，不是独立入口",
   alerts: "旧告警页：新 alerts-center 已入 NAV_CONFIG；legacy 待下线",
   tenants: "口径 A 无入口根（Sidebar 不含）；待产品定档",
 };
