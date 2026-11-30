@@ -65,6 +65,16 @@ ecos:
       enabled: ${ECOS_EVENT_KAFKA_ENABLED:true}
   cognitive:
     scan-interval: 10m
+  # #16（2026-11-28 演练活体修复）：kb-engine 被 gateway fat-JAR 聚合加载（DcchengService 同 JVM），
+  # 但 gateway yml 此前**完全没有 ecos.rag 块** ⇒ 检索/写入两侧都吃 @Value 默认值
+  # （text-embedding-3-small + 无 gatewayBase），与部署形态的嵌入模型（内网 OpenAI 兼容网关
+  # 10.48.1.165 的 bge-large-zh-v1.5 / Qwen3-Embedding-0.6B，均 1024 维）不一致 ⇒
+  # 向量化恒跳过（演练 §十一 #16）。此处补块，全部走环境变量可覆写，缺省值与模型目录对齐。
+  # 维度须与 V373 的 embedding_vec vector(1024) 一致，不一致时写入侧跳过并 log.warn（不静默错位）。
+  rag:
+    embedding-model: ${ECOS_RAG_EMB_MODEL:bge-large-zh-v1.5}
+    llm-gateway-base: ${ECOS_RAG_LLM_BASE:}
+    embedding-dimension: ${ECOS_RAG_EMB_DIM:1024}
   # DS-4/P1（2026-11-08）：workspace→security 的 ABAC 裁决必须直连 sysman。
   # 经网关时 EcosTrustHeaderFilter 会剥离 X-ECOS-*（安全设计），security 端无用户上下文
   # ⇒ ECOS-AUTH-010；直连内网端口由 CallerCredentialSource 中继原样信任头。

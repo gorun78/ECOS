@@ -214,9 +214,11 @@ class MigrationVersionUniquenessTest {
      * 2026-11-26 场景工作台下一步落地批次 A/B1：V366（研究候选审批）后 V367（算法结果/执行载体列
      * + 算法目录 category/description/executor_kind）、V368（六类算法目录种子）落地
      * ⇒ 按实测订正 366→368 / 下一号 368→369。
+     * 2026-11-28 演练 #16：V373（`knowledge_embedding.embedding_vec` 1536→1024 维对齐部署嵌入模型
+     * + HNSW 索引重建）落地 ⇒ 按实测订正 372→373 / 下一号 373→374。
      */
-    private static final int MAX_BASELINE_VERSION = 372;
-    private static final int NEXT_FREE_VERSION = 373;
+    private static final int MAX_BASELINE_VERSION = 373;
+    private static final int NEXT_FREE_VERSION = 374;
 
     /**
      * 登记式历史违例（裁决 D-#140E-2：存量重复<b>不返工改名</b>，只钉死不扩散）。

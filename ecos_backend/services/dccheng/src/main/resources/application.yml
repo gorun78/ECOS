@@ -72,10 +72,12 @@ ecos:
       # 启用后 JdbcTaskPersistenceService (@Primary) 替代 in-memory TaskPersistenceServiceImpl
       enabled: true
   rag:
-    # B4: 须与 V137 的 embedding_vec 列维度一致，不一致时写入侧跳过并 log.warn
-    embedding-model: ${ECOS_RAG_EMB_MODEL:text-embedding-3-small}
+    # B4: 须与 embedding_vec 列维度一致，不一致时写入侧跳过并 log.warn
+    # #16（2026-11-28）：V137 原建 1536 维，V373 已对齐部署嵌入模型改为 1024 维；
+    # 缺省模型名同步改 bge-large-zh-v1.5（内网 OpenAI 兼容网关模型目录实测可用）。
+    embedding-model: ${ECOS_RAG_EMB_MODEL:bge-large-zh-v1.5}
     llm-gateway-base: ${ECOS_RAG_LLM_BASE:}
-    embedding-dimension: ${ECOS_RAG_EMB_DIM:1536}
+    embedding-dimension: ${ECOS_RAG_EMB_DIM:1024}
   # 本体版本发布消费者: 微服务内网直连 buszhi 18083 (ADR-7 内网可达)
   ontology-base: ${ECOS_ONTOLOGY_BASE:http://localhost:18083/api/v1/ecos}
   # ⚠️ REST consumer of kb 的 OntologyTreeController / KbEntityInstanceExtractionService:
