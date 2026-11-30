@@ -45,4 +45,21 @@ public class JdbcAssumptionStore implements KbAssumptionStore {
     public void insert(KbAssumptionDO row) {
         dao.insert(row);
     }
+
+    /**
+     * E39（2026-11-28）：数值事实子表双写 + 回填主表 {@code value_ref}。
+     *
+     * <p>先写子表（拿到子行 id），再回填主表引用——顺序不可反：若先回填后写子表，
+     * 中途失败会留下「指向不存在行」的悬空引用，比「子表多一行无引用」更难查。</p>
+     */
+    @Override
+    public void insertValueFact(KbAssumptionDO row) {
+        if (row == null || row.getId() == null || row.getValue() == null) {
+            return;   // 无数值（纯定性假设）不写子表
+        }
+        String subId = java.util.UUID.randomUUID().toString();
+        dao.insertValueFact(row, subId);
+        dao.linkValueRef(row.getId(), subId);
+        row.setValueRef(subId);
+    }
 }

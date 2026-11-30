@@ -1,7 +1,9 @@
 package com.chinacreator.gzcm.engine.kb.controller;
 
 import com.chinacreator.gzcm.common.base.ApiResponse;
+import com.chinacreator.gzcm.common.security.caller.CallerCredentialSource;
 import com.chinacreator.gzcm.engine.kb.KnowledgeSettingsService;
+import com.chinacreator.gzcm.engine.kb.dao.KbOntologySnapshotDao;
 import com.chinacreator.gzcm.engine.kb.dto.ExtractCandidateVO;
 import com.chinacreator.gzcm.engine.kb.dto.ExtractFileVO;
 import com.chinacreator.gzcm.engine.kb.dto.ExtractionApproveResultVO;
@@ -10,10 +12,20 @@ import com.chinacreator.gzcm.engine.kb.dto.ExtractionPromoteResultVO;
 import com.chinacreator.gzcm.engine.kb.service.KnowledgeExtractionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -37,10 +49,132 @@ public class ExtractionController {
 
     private final KnowledgeSettingsService settingsService;
 
+    /** 快照落库 DAO（E57：知识侧自有表，写自己的 schema，不跨写本体表）。 */
+    private final KbOntologySnapshotDao snapshotDao;
+
+    /** 引擎间 REST（读本体版本详情；凭据经 CallerCredentialSource 透传）。 */
+    private final RestTemplate restTemplate;
+
+    /** 本体引擎内网基址（默认同 JVM 的 gateway/api/v1）。 */
+    private final String ontologyEngineBase;
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper MAPPER =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /**
+     * 本体快照重建（E57，2026-11-28 DIKCW 界面演练实证）。
+     *
+     * <p>此前 {@code ecos_kb_ontology_snapshot} 只由 Kafka「本体发布事件」写入，
+     * 而本体工作台没有发布入口 ⇒ 纯界面路径上快照恒为空，契约驱动实例抽取
+     * 因 {@code NO_SNAPSHOT} 恒 0 实例、K 层链路不可达。</p>
+     *
+     * <p>本端点由<b>知识侧主动读本体</b>（不跨写本体表）重建快照：
+     * 取本体最新已发布版本详情 → 解析 {@code snapshot.entities/relations} 的 code →
+     * 写本引擎自己的 {@code ecos_kb_ontology_snapshot}。写语义按「快照=知识侧派生投影」。</p>
+     */
+    @PostMapping("/ontology-snapshot/rebuild")
+    public ApiResponse<Map<String, Object>> rebuildOntologySnapshot(@RequestBody(required = false) Map<String, Object> body) {
+        String ontologyId = body == null ? null : String.valueOf(body.getOrDefault("ontologyId", ""));
+        if (ontologyId == null || ontologyId.isBlank()) {
+            return ApiResponse.badRequest("ontologyId 必填");
+        }
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setAccept(List.of(MediaType.APPLICATION_JSON));
+            CallerCredentialSource.applyTo(headers);
+
+            // 1) 版本列表 → 取最新 Published（列表项含 id/versionNo/status）
+            String listUrl = ontologyEngineBase + "/ecos/ontologies/" + ontologyId + "/versions";
+            ResponseEntity<Map> listResp = restTemplate.exchange(listUrl, HttpMethod.GET,
+                    new HttpEntity<>(headers), Map.class);
+            Map<?, ?> listBody = listResp.getBody();
+            List<?> versions = listBody != null && listBody.get("data") instanceof List<?> l ? l : List.of();
+            Map<?, ?> published = null;
+            for (Object item : versions) {
+                if (item instanceof Map<?, ?> m && "Published".equalsIgnoreCase(String.valueOf(m.get("status")))) {
+                    published = m;
+                    break;
+                }
+            }
+            if (published == null) {
+                return ApiResponse.badRequest("本体 " + ontologyId + " 无已发布版本，无法重建快照（请先发布本体版本）");
+            }
+            String versionKey = String.valueOf(published.get("id"));      // 详查按 id（versionNo 会 404，E58）
+            String versionNo = String.valueOf(published.get("versionNo"));
+
+            // 2) 版本详情（含 snapshot.entities/relations）
+            String detailUrl = ontologyEngineBase + "/ecos/ontologies/" + ontologyId + "/versions/" + versionKey;
+            ResponseEntity<Map> detailResp = restTemplate.exchange(detailUrl, HttpMethod.GET,
+                    new HttpEntity<>(headers), Map.class);
+            Map<?, ?> detailBody = detailResp.getBody();
+            Map<?, ?> detail = detailBody != null && detailBody.get("data") instanceof Map<?, ?> d ? d : Map.of();
+            Map<?, ?> snapshot = detail.get("snapshot") instanceof Map<?, ?> s ? s : Map.of();
+
+            List<String> entityCodes = new ArrayList<>();
+            if (snapshot.get("entities") instanceof List<?> ents) {
+                for (Object e : ents) {
+                    if (e instanceof Map<?, ?> em && em.get("code") != null) {
+                        entityCodes.add(String.valueOf(em.get("code")));
+                    }
+                }
+            }
+            List<String> relationCodes = new ArrayList<>();
+            if (snapshot.get("relations") instanceof List<?> rels) {
+                for (Object r : rels) {
+                    if (r instanceof Map<?, ?> rm && rm.get("code") != null) {
+                        relationCodes.add(String.valueOf(rm.get("code")));
+                    }
+                }
+            }
+            if (entityCodes.isEmpty()) {
+                return ApiResponse.badRequest("本体 " + ontologyId + "@" + versionNo
+                        + " 的版本快照中没有实体（entities 为空），无法重建");
+            }
+
+            // 3) 写本引擎快照表（schema_hash = 实体/关系清单 JSON 的 SHA-256；禁 Map.toString 不稳定串）
+            String entitiesJson = MAPPER.writeValueAsString(entityCodes);
+            String relsJson = MAPPER.writeValueAsString(relationCodes);
+            String hash = sha256Hex(entitiesJson + "|" + relsJson);
+            int affected = snapshotDao.upsertSnapshot(ontologyId, versionNo, entitiesJson, relsJson, hash, "kb-snapshot-rebuild");
+
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ontologyId", ontologyId);
+            out.put("versionNo", versionNo);
+            out.put("versionId", versionKey);
+            out.put("entityCount", entityCodes.size());
+            out.put("relationCount", relationCodes.size());
+            out.put("schemaHash", hash);
+            out.put("affected", affected);
+            out.put("entityCodes", entityCodes);
+            log.info("本体快照重建完成 ontology={} version={} entities={} relations={} affected={}",
+                    ontologyId, versionNo, entityCodes.size(), relationCodes.size(), affected);
+            return ApiResponse.success(out);
+        } catch (Exception e) {
+            log.error("本体快照重建失败 ontology={}: {}", ontologyId, e.getMessage(), e);
+            return ApiResponse.badRequest("快照重建失败: " + e.getMessage());
+        }
+    }
+
+    private static String sha256Hex(String text) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        byte[] digest = md.digest(text.getBytes(StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder(digest.length * 2);
+        for (byte b : digest) {
+            sb.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
+        }
+        return sb.toString();
+    }
+
     public ExtractionController(KnowledgeExtractionService extractionService,
-                                KnowledgeSettingsService settingsService) {
+                                KnowledgeSettingsService settingsService,
+                                KbOntologySnapshotDao snapshotDao,
+                                RestTemplate restTemplate,
+                                @Value("${kb.ontology-engine-base:http://127.0.0.1:8080/api/v1}") String ontologyEngineBase) {
         this.extractionService = extractionService;
         this.settingsService = settingsService;
+        this.snapshotDao = snapshotDao;
+        this.restTemplate = restTemplate;
+        this.ontologyEngineBase = ontologyEngineBase;
     }
 
     /**

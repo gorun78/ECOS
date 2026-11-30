@@ -64,6 +64,38 @@ public interface KgSyncService {
     void triggerBuildSync(String jobId, String mode, boolean dryRun);
 
     /**
+     * 图谱构建（带调用方凭证载体提交，E72 新增，2026-11-28 DIKCW 界面演练实证）。
+     *
+     * <p>{@code @Async} 工作线程无 HTTP 请求上下文，凭据中继取不到 Bearer ⇒ 跨引擎
+     * {@code GET /ontology/entity-mappings} 恒 403 ⇒ 抽取恒 0 节点且任务假 SUCCESS。
+     * 调用方（HTTP 线程）先取 {@link com.chinacreator.gzcm.common.security.caller.CallerCredentialSource#current()}
+     * 再传入，实现侧在工作线程用 {@code runWith} 显式还原（唯一跨线程通道，禁线程继承）。
+     *
+     * @param jobId  任务 ID
+     * @param mode   {@code FULL} / {@code INCREMENTAL}
+     * @param dryRun {@code true} = dry-run 预览（不写图谱，仅回填报告）
+     * @param caller 调用方凭证载体（{@code null} 视同空载体）
+     */
+    void triggerBuildSync(String jobId, String mode, boolean dryRun,
+                          com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.Carrier caller);
+
+    /**
+     * 异步执行本体→KG 映射（带调用方凭证载体，E72 新增）。
+     *
+     * <p>实现侧在 {@code @Async} 工作线程内用
+     * {@link com.chinacreator.gzcm.common.security.caller.CallerCredentialSource#runWith}
+     * 还原载体，使跨引擎只读调用（本体映射契约 / DW 实例行）携带原调用方身份。
+     *
+     * @param objectType 对象类型，{@code ALL} 表示全量本体
+     * @param jobId      任务 ID
+     * @param mode       {@code FULL} / {@code INCREMENTAL}
+     * @param dryRun     {@code true} = 预览（只统计不落库）
+     * @param caller     调用方凭证载体（{@code null} 视同空载体）
+     */
+    void runKgMapperWithCaller(String objectType, String jobId, String mode, boolean dryRun,
+                               com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.Carrier caller);
+
+    /**
      * 按 job 维度查询同步日志（PMO-50 T4 /api/v1/knowledge/sync/jobs/{jobId}/logs）。
      *
      * @param jobId 任务 ID

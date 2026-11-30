@@ -96,8 +96,11 @@ public class KbOntologySnapshotDao extends JdbcTemplateDaoSupport {
                 "  schema_hash = EXCLUDED.schema_hash, " +
                 "  create_by = EXCLUDED.create_by, " +
                 "  update_time = NOW() " +
-                "WHERE NULLIF(" + schema + ".ecos_kb_ontology_snapshot.schema_hash, '') IS NULL " +
-                "   OR " + schema + ".ecos_kb_ontology_snapshot.schema_hash = EXCLUDED.schema_hash",
+                // E67（2026-11-28 DIKCW 界面演练实证）：原条件是「旧 hash 为空或与 EXCLUDED 相同」，
+                // 导致历史上写成占位 44136fa3…(sha256"{}") 的行永远无法被真实指纹覆盖（新值≠旧值 ⇒ 不更新）。
+                // 归位：只拦截「新值本身是占位」；旧值为空/占位时一律允许纠正，其余按新值推进。
+                "WHERE EXCLUDED.schema_hash IS NOT NULL " +
+                "  AND EXCLUDED.schema_hash <> '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a'",
                 UUID.randomUUID().toString(), ontologyId, versionId, entitiesJson, relationshipsJson,
                 schemaHash, createdByName == null ? "system" : createdByName);
     }

@@ -70,6 +70,13 @@ public class KbAssumptionService {
         in.setCreateTime(now);
         in.setUpdateTime(now);
         store.insert(in);
+        // E39（2026-11-28 DIKCW 演练实证）：V177 拆表后数值事实子表从未被写入——
+        // 主表 value 有值、ecos_kb_assumption_value 零行、value_ref 恒 NULL，
+        // 按引用读值的下游读到空。此处补双写。
+        // 仅当确有数值时写子表：子表 value 列 NOT NULL，定性假设硬写会 500。
+        if (in.getValue() != null) {
+            store.insertValueFact(in);
+        }
         return in;
     }
 

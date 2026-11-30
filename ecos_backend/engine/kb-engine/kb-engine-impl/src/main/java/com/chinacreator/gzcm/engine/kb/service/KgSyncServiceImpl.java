@@ -64,7 +64,10 @@ public class KgSyncServiceImpl implements KgSyncService {
     /** 图谱实例抽取服务（PMO-B3-2：映射契约驱动 DW 层实例抽取）。 */
     private final KbEntityInstanceExtractionService instanceExtraction;
 
-    /** 自身代理引用（@Lazy 破循环依赖）——使 trigger* 内部调用走 @Async 代理，避免长任务阻塞 HTTP 线程。 */
+    /**
+     * 自身代理引用（@Lazy 破循环依赖）——使 trigger* 内部调用走 @Async 代理，避免长任务阻塞 HTTP 线程。
+     * 注意：@Async 代理为 JDK 接口代理，字段类型必须是接口（E72 实测：声明为实现类会启动期注入失败）。
+     */
     private final KgSyncService self;
 
     /** 双形态投影面（@Lazy 破与 EcosKnowledgeGraphServiceImpl 的环：后者依赖本服务读台账时间）。 */
@@ -196,6 +199,16 @@ public class KgSyncServiceImpl implements KgSyncService {
      */
     @Override
     public void triggerBuildSync(String jobId, String mode, boolean dryRun) {
+        triggerBuildSync(jobId, mode, dryRun,
+                com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.current());
+    }
+
+    /**
+     * E72：带调用方凭证载体的提交入口（HTTP 线程捕获 → 异步工作线程 {@code runWith} 还原）。
+     */
+    @Override
+    public void triggerBuildSync(String jobId, String mode, boolean dryRun,
+                                 com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.Carrier caller) {
         String normalized = normalizeMode(mode);
         String effectiveJobId = (jobId == null || jobId.isBlank())
                 ? "build-" + System.currentTimeMillis() : jobId;
@@ -207,8 +220,22 @@ public class KgSyncServiceImpl implements KgSyncService {
         }
         insertLog("ALL", op, effectiveJobId, STATUS_RUNNING, 0, 0, 0, null);
         emitAudit("kg_sync_build_submit", effectiveJobId + ":" + normalized + ":dryRun=" + dryRun);
-        self.runKgMapper("ALL", effectiveJobId, normalized, dryRun);
-        log.info("KG build submitted: jobId={}, mode={}, dryRun={}", effectiveJobId, normalized, dryRun);
+        boolean present = caller != null && caller.present();
+        if (!present) {
+            // E72-b（2026-11-28 DIKCW 界面演练实证）：载体为空时不得继续跑成"假 SUCCESS / 0 节点"。
+            // 跨引擎只读腿（本体映射契约 / DW 实例行）必然因缺身份被对端 fail-closed 拒绝，
+            // 结果与根因（没有主语）看起来毫不相干。此处显式失败并给出可行动指引。
+            String reason = "ECOS-KB-072: 图谱构建缺少调用方凭证载体（无 Authorization/信任头），"
+                    + "跨引擎只读腿将被对端拒绝。请从已登录的界面（知识工作台→图谱构建）触发，"
+                    + "或确认请求经过认证过滤器后重试。jobId=" + effectiveJobId;
+            markLogFailed(effectiveJobId, reason);
+            emitAudit("kg_sync_build_rejected", effectiveJobId + ":carrier-absent");
+            log.error("KG build rejected: jobId={}, reason=carrier-absent", effectiveJobId);
+            return;
+        }
+        self.runKgMapperWithCaller("ALL", effectiveJobId, normalized, dryRun, caller);
+        log.info("KG build submitted: jobId={}, mode={}, dryRun={}, callerPresent={}",
+                effectiveJobId, normalized, dryRun, true);
     }
 
     /**
@@ -237,6 +264,27 @@ public class KgSyncServiceImpl implements KgSyncService {
     @Async
     public void runKgMapper(String objectType, String jobId, String mode, boolean dryRun) {
         runSync(objectType, jobId, normalizeMode(mode), dryRun);
+    }
+
+    /**
+     * E72：带调用方凭证载体的异步入口（提交线程捕获 → 工作线程 {@code runWith} 还原）。
+     *
+     * <p>以 {@code self.} 代理调用以保留 {@code @Async} 生效（同类自调会绕过代理）。
+     */
+    @Override
+    @Async
+    public void runKgMapperWithCaller(String objectType, String jobId, String mode, boolean dryRun,
+                                      com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.Carrier caller) {
+        // E72 诊断（2026-11-28）：定位「界面链路载体丢失」究竟发生在提交线程还是工作线程。
+        log.info("KG async enter: jobId={} carrierPresent={} authLen={}",
+                jobId, caller != null && caller.present(),
+                caller == null || caller.authorization() == null ? -1 : caller.authorization().length());
+        com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.runWith(caller, () -> {
+            var inside = com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.current();
+            log.info("KG async inside runWith: jobId={} authLen={} user={}",
+                    jobId, inside.authorization() == null ? -1 : inside.authorization().length(), inside.user());
+            runSync(objectType, jobId, normalizeMode(mode), dryRun);
+        });
     }
 
     /**

@@ -19,6 +19,9 @@ public class KbAssumptionDO {
     private String dimScopeJson;
     private String valueType;
     private BigDecimal value;
+
+    /** E39（2026-11-28）：指向 {@code ecos_dw.ecos_kb_assumption_value.id} 的弱关联（V177 R-8 ②）。 */
+    private String valueRef;
     private String valueSemantic;
     private String baseAssumptionId;
     private String validFrom;
@@ -60,6 +63,10 @@ public class KbAssumptionDO {
 
     public BigDecimal getValue() { return value; }
     public void setValue(BigDecimal value) { this.value = value; }
+
+    public String getValueRef() { return valueRef; }
+
+    public void setValueRef(String valueRef) { this.valueRef = valueRef; }
 
     public String getValueSemantic() { return valueSemantic; }
     public void setValueSemantic(String valueSemantic) { this.valueSemantic = valueSemantic; }

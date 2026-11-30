@@ -203,7 +203,9 @@ public class EcosKnowledgeGraphServiceImpl implements EcosKnowledgeGraphService 
             log.warn("insert ecos_kg_sync_log for neo4j sync failed: {}", e.getMessage());
         }
         try {
-            kgSyncService.runKgMapper("ALL", jobId);
+            // E72 同源：请求线程上捕获载体，异步抽取腿才能携带原调用方身份访问本体/DW 只读端点。
+            kgSyncService.runKgMapperWithCaller("ALL", jobId, "FULL", false,
+                    com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.current());
         } catch (Exception e) {
             log.warn("submit neo4j-sync projection failed: {}", e.getMessage());
         }

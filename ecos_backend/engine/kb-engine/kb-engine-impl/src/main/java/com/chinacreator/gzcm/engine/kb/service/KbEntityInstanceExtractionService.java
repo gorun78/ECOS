@@ -102,8 +102,25 @@ public class KbEntityInstanceExtractionService {
     @Autowired(required = false)
     private ServiceEndpointResolver endpointResolver;
 
-    /** 列定义缓存（resourceId → 字段列表），避免循环查库。 */
-    private final Map<String, List<Map<String, Object>>> fieldsCache = new LinkedHashMap<>();
+    /**
+     * 列定义缓存（resourceId → 字段列表 + 写入时刻）。
+     *
+     * <p><b>#21 修复（2026-11-28）</b>：原为裸 {@code LinkedHashMap}，条目永不过期——
+     * 字段元数据（采集重跑/映射修正）更新后，同进程内抽取仍读旧快照，必须重启
+     * gateway 才生效（演练实测两次复现）。现改为 TTL 缓存：超过
+     * {@link #FIELDS_CACHE_TTL_MS} 即回源 REST。</p>
+     */
+    private final Map<String, CachedFields> fieldsCache = new LinkedHashMap<>();
+
+    /** 字段缓存 TTL（#21）：5 分钟。采集属分钟级操作，5 分钟可接受；重启不再必需。 */
+    static final long FIELDS_CACHE_TTL_MS = 5 * 60 * 1000L;
+
+    /** 字段缓存条目（列表 + 写入时刻）。 */
+    private record CachedFields(List<Map<String, Object>> fields, long cachedAt) {
+        boolean expired(long now) {
+            return now - cachedAt > FIELDS_CACHE_TTL_MS;
+        }
+    }
 
     /** C3 实体属性缓存（ontologyId:entityCode → 属性定义集合），实体级重复命中免 REST。 */
     private final Map<String, Set<C3AttributeCompletenessValidator.PropertyDef>> entityPropertiesCache =
@@ -277,9 +294,13 @@ public class KbEntityInstanceExtractionService {
             report.setNodeSkipped(report.getNodeSkipped() + 1);
             return null;
         }
+        // E71（2026-11-28 DIKCW 界面演练实证）：映射契约 entity_code 可能存的是本体实体主键
+        // （ent501）而非业务 code（custom_obj_2297）——I 层已改为写 code，此处兼容存量数据：
+        // 先用别名表把 id 归一为规范 code，再做 C1 校验，否则存量映射恒判 UNKNOWN_ENTITY_TYPE。
+        String canonicalEntityCode = refToCode.getOrDefault(entityCode, entityCode);
         // C1 类型存在性：entityCode 必须 ∈ 本体快照 entity_codes 集合（快照集合为空时无判据，放行）
         if (!snap.entityCodes().isEmpty()
-                && !snap.entityCodes().contains(entityCode.toUpperCase(Locale.ROOT))) {
+                && !snap.entityCodes().contains(canonicalEntityCode.toUpperCase(Locale.ROOT))) {
             report.setNodeSkipped(report.getNodeSkipped() + 1);
             report.addIssue(entityCode, "UNKNOWN_ENTITY_TYPE",
                     "实体 code 不在本体快照 entity_codes 集合内，拒绝实例化");
@@ -331,6 +352,11 @@ public class KbEntityInstanceExtractionService {
         // C4 ③：字段映射解析（哪一侧是物理列按 DW 列定义判定，兼容历史书写方向不固定）
         List<FieldRef> fieldRefs = resolveFieldRefs(mapping.get("fieldMappings"), columnNames);
         if (fieldRefs.isEmpty()) {
+            String rawFm = String.valueOf(mapping.get("fieldMappings"));
+            log.warn("C4 字段映射未命中诊断: entity={} mappingId={} resourceId={} cols={} fieldMappingsType={} raw=[{}]",
+                    entityCode, text(mapping.get("id")), resourceId, columnNames,
+                    mapping.get("fieldMappings") == null ? "null" : mapping.get("fieldMappings").getClass().getSimpleName(),
+                    rawFm.substring(0, Math.min(300, rawFm.length())));
             rejectInvalidMapping(entityCode, "映射字段无一命中 DW 表 " + resourceName + " 的物理列", report);
             return null;
         }
@@ -371,6 +397,11 @@ public class KbEntityInstanceExtractionService {
             RowsPage rowsPage = readRows(resourceId, watermark, report);
             if (rowsPage == null) {
                 break;
+            }
+            if (page == 0 && log.isDebugEnabled()) {
+                log.debug("抽取行诊断: entity={} resourceId={} pkColumn={} watermark={} rows={} firstRowKeys={}",
+                        entityCode, resourceId, pkColumn, watermark, rowsPage.rows().size(),
+                        rowsPage.rows().isEmpty() ? "[]" : rowsPage.rows().get(0).keySet());
             }
             // dry-run：预查存在性（命中→updated / 未命中→created），不写任何行
             // 业务铁律 §5.1-11：dry-run 计数与真执行口径一致（避免 nodeCreated 虚高误导）
@@ -561,16 +592,36 @@ public class KbEntityInstanceExtractionService {
                                String domain, Map<String, Object> row, List<FieldRef> fieldRefs,
                                Set<String> nullifiedRefs, OntologySnapshot snap, String resourceId) {
         String propertiesJson = buildPropertiesJson(row, fieldRefs, nullifiedRefs);
+        // E81（2026-11-29 CLI 演练实测）：label 此前恒为 pkValue（UUID），图谱不可读。
+        // 改为优先取行内可读名列，逐级兜底到主键，保证 label 非空且尽量人类可读。
+        String label = readableLabel(row, pkValue);
         try {
             // RETURNING (xmax = 0)：PG 惯用法，区分 INSERT（true）与 ON CONFLICT UPDATE（false）
             boolean inserted = extractionDao.upsertNode(
-                    nodeId, truncate(pkValue, SHORT_COLUMN_MAX), nodeType, description, propertiesJson,
+                    nodeId, truncate(label, SHORT_COLUMN_MAX), nodeType, description, propertiesJson,
                     domain, snap.ontologyId(), snap.version(), resourceId, truncate(pkValue, 255));
             return inserted;
         } catch (org.springframework.dao.DataAccessException e) {
             log.error("实例节点写入失败: nodeId={} entity={} resourceId={}", nodeId, nodeType, resourceId, e);
             throw new DataAccessException("实例节点写入失败: " + nodeId, e);
         }
+    }
+
+    /**
+     * E81：挑选节点可读名。按 {@code name/nameCn/title/department_id/label} 顺序取第一个非空值，
+     * 全部缺失时回落主键值（保持非空约束）。
+     */
+    private static String readableLabel(Map<String, Object> row, String pkValue) {
+        String[] candidates = {"name", "name_cn", "nameCn", "title", "department_id", "departmentId", "label"};
+        if (row != null) {
+            for (String key : candidates) {
+                String v = text(row.get(key));
+                if (!v.isEmpty()) {
+                    return v;
+                }
+            }
+        }
+        return pkValue;
     }
 
     /** 幂等 upsert 实例边（同 id 覆盖，支持全量重跑）。 */
@@ -666,7 +717,67 @@ public class KbEntityInstanceExtractionService {
         if (data instanceof Map<?, ?> dataMap && dataMap.get("resources") instanceof List<?> list) {
             return ResourceIndex.of((List<Map<String, Object>>) list);
         }
-        log.error("DW 层资源响应非法: {}", url);
+        // E68（2026-11-28 DIKCW 界面演练实证）：同一 URL 在 dccheng 进程内解析到
+        // `data.resources` 为 Map（而非 data-engine 直连时的 List）。两种形状都要认：
+        // ① 分页/分组包装 `{content|items|list: [...]}`；② 租户分组 `{<tenant>: [ ... ]}`（值仍是 list）。
+        if (data instanceof Map<?, ?> dataMap) {
+            List<Map<String, Object>> merged = new java.util.ArrayList<>();
+            Object resources = dataMap.get("resources");
+            if (resources instanceof Map<?, ?> resMap) {
+                for (String key : new String[] {"content", "items", "list", "records", "rows"}) {
+                    if (resMap.get(key) instanceof List<?> inner) {
+                        for (Object o : inner) {
+                            if (o instanceof Map<?, ?> m) {
+                                merged.add((Map<String, Object>) m);
+                            }
+                        }
+                        break;
+                    }
+                }
+                if (merged.isEmpty()) {
+                    // 租户分组形态：每个 value 若是 list 则并入
+                    for (Object v : resMap.values()) {
+                        if (v instanceof List<?> inner) {
+                            for (Object o : inner) {
+                                if (o instanceof Map<?, ?> m) {
+                                    merged.add((Map<String, Object>) m);
+                                }
+                            }
+                        }
+                    }
+                }
+                if (merged.isEmpty()
+                        && (resMap.containsKey("resource_id") || resMap.containsKey("resource_name"))) {
+                    // 单条资源直出形态：resources 本身就是一条资源对象（而不是数组）
+                    merged.add((Map<String, Object>) resMap);
+                }
+                if (merged.isEmpty()) {
+                    log.error("DW 层 resources 为 Map 但无法归并为清单: {} resourcesKeys={}",
+                            url, resMap.keySet());
+                }
+            } else if (resources instanceof List<?> list) {
+                for (Object o : list) {
+                    if (o instanceof Map<?, ?> m) {
+                        merged.add((Map<String, Object>) m);
+                    }
+                }
+            }
+            if (!merged.isEmpty()) {
+                log.warn("DW 层 resources 非裸 List（已兼容 Map 形态）: {}", url);
+                return ResourceIndex.of(merged);
+            }
+        }
+        // E36（2026-11-28 演练诊断）：原日志只打 URL，无法判断「响应真的是别的形状」
+        // 还是「解析在别处偏了」。对齐本类 loadEntityMappings 的 bodyKeys/dataType 诊断，
+        // 一次就能看清实际拿到了什么（body 为 null / data 非 Map / resources 非 List 三态可分）。
+        log.error("DW 层资源响应非法: {} bodyIsNull={} bodyKeys={} dataType={} resourcesType={} success={} message={}", url,
+                body == null,
+                body == null ? "null" : body.keySet(),
+                data == null ? "null" : data.getClass().getSimpleName(),
+                data instanceof Map<?, ?> m ? String.valueOf(m.get("resources") == null
+                        ? "null" : m.get("resources").getClass().getSimpleName()) : "N/A",
+                body == null ? "null" : String.valueOf(body.get("success")),
+                body == null ? "null" : String.valueOf(body.get("message")));
         throw crossEngineUnavailable("DW 层资源响应非法: " + url);
     }
 
@@ -680,6 +791,18 @@ public class KbEntityInstanceExtractionService {
             if (data instanceof List<?> list) {
                 return (List<Map<String, Object>>) list;
             }
+            // 容错（E13-b，2026-11-27 实测）：单条映射时上游可能折叠为对象而非单元素数组
+            // （实测同 URL 外部调用返回 data:[{...}]，进程内自调返回 data:{...}）。
+            // 单对象形态按单元素列表消费，不丢数据；类型不符仍走 MAPPING_INVALID。
+            if (data instanceof Map<?, ?> single) {
+                if (log.isDebugEnabled()) {
+                    log.debug("映射契约 data 为单对象（非数组），按单元素列表消费 url={}", url);
+                }
+                return List.of((Map<String, Object>) single);
+            }
+            log.warn("映射契约返回体非法 url={} bodyKeys={} dataType={}", url,
+                    body == null ? "null" : body.keySet(),
+                    data == null ? "null" : data.getClass().getName());
             report.addIssue(ontologyId, "MAPPING_INVALID", "映射契约响应非法 ontologyId=" + ontologyId);
             return Collections.emptyList();
         } catch (Exception e) {
@@ -739,8 +862,9 @@ public class KbEntityInstanceExtractionService {
         }
         Set<C3AttributeCompletenessValidator.PropertyDef> props = new LinkedHashSet<>();
         String canonical = refToCode.getOrDefault(entityCode, entityCode);
-        String url = ontologyBase() + "/ecos/ontologies/" + encode(ontologyId)
-                + "/entities/" + encode(canonical) + "/properties";
+        // E73（2026-11-28 DIKCW 界面演练实证）：属性端点真实路径是 /ecos/entities/{entityId}/properties
+        // （OntologyPropertyController，无 ontologies/{oid} 段）；原拼法恒 404 ⇒ C3 判据静默失效。
+        String url = ontologyBase() + "/ecos/entities/" + encode(canonical) + "/properties";
         try {
             Map<String, Object> body = restTemplate.getForObject(url, Map.class);
             Object data = body == null ? null : body.get("data");
@@ -825,7 +949,16 @@ public class KbEntityInstanceExtractionService {
             throw crossEngineUnavailable("DW 实例行响应非法: resourceId=" + resourceId);
         }
         List<Map<String, Object>> rows = new ArrayList<>();
-        if (dataMap.get("rows") instanceof List<?> list) {
+        Object rowsRaw = dataMap.get("rows");
+        // 容错（E13-d，2026-11-27 实测）：rows 可能被折叠成 {"rows":[...]} 外层包裹或单对象
+        if (rowsRaw instanceof Map<?, ?> wrapper && wrapper.get("rows") != null) {
+            rowsRaw = wrapper.get("rows");
+        }
+        if (rowsRaw instanceof Map<?, ?> singleRow) {
+            Map<String, Object> ordered = new LinkedHashMap<>();
+            singleRow.forEach((k, v) -> ordered.put(String.valueOf(k), v));
+            rows.add(ordered);
+        } else if (rowsRaw instanceof List<?> list) {
             for (Object element : list) {
                 if (element instanceof Map<?, ?> rowMap) {
                     Map<String, Object> ordered = new LinkedHashMap<>();
@@ -833,6 +966,12 @@ public class KbEntityInstanceExtractionService {
                     rows.add(ordered);
                 }
             }
+        }
+        if (log.isDebugEnabled()) {
+            log.debug("DW 行解析诊断: resourceId={} dataKeys={} rowsType={} rowsParsed={}",
+                    resourceId, dataMap.keySet(),
+                    rowsRaw == null ? "null" : rowsRaw.getClass().getSimpleName(),
+                    rows.size());
         }
         boolean hasMore = Boolean.TRUE.equals(dataMap.get("hasMore"));
         return new RowsPage(rows, text(dataMap.get("nextWatermark")), hasMore);
@@ -843,9 +982,14 @@ public class KbEntityInstanceExtractionService {
      *  （调用方按 INVALID_MAPPING 拒绝该实体，属业务语义而非依赖故障）。 */
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> loadMetadataFields(String resourceId, EntityInstanceExtractionReportVO report) {
-        List<Map<String, Object>> cached = fieldsCache.get(resourceId);
+        CachedFields cached = fieldsCache.get(resourceId);
+        if (cached != null && !cached.expired(System.currentTimeMillis())) {
+            return cached.fields();
+        }
         if (cached != null) {
-            return cached;
+            // #21：过期即回源（记录以便观测缓存是否真的在用）
+            log.info("字段缓存已过期，回源刷新 resourceId={} ageMs={}",
+                    resourceId, System.currentTimeMillis() - cached.cachedAt());
         }
         String url = datanetBaseUrl() + "/api/v1/datanet/metadata/fields/" + encode(resourceId);
         Map<String, Object> body;
@@ -860,11 +1004,18 @@ public class KbEntityInstanceExtractionService {
         List<Map<String, Object>> fields;
         if (data instanceof List<?> list) {
             fields = (List<Map<String, Object>>) list;
+        } else if (data instanceof Map<?, ?> single) {
+            // 容错（E20 同族，2026-11-28 实测）：字段数为 1 时 gateway 进程内自调用会把
+            // data 折叠成单对象（与 E13-b 映射契约同一序列化行为），按单元素列表消费。
+            if (log.isDebugEnabled()) {
+                log.debug("字段元数据 data 为单对象（非数组），按单元素列表消费 resourceId={}", resourceId);
+            }
+            fields = List.of((Map<String, Object>) single);
         } else {
             report.addIssue(resourceId, "FIELDS_INVALID", "字段元数据响应非法 resourceId=" + resourceId);
             fields = Collections.emptyList();
         }
-        fieldsCache.put(resourceId, fields);
+        fieldsCache.put(resourceId, new CachedFields(fields, System.currentTimeMillis()));
         return fields;
     }
 
@@ -903,15 +1054,52 @@ public class KbEntityInstanceExtractionService {
     /** 字段映射解析：按 DW 列定义判定哪一侧是物理列，兼容历史书写方向不固定。 */
     private List<FieldRef> resolveFieldRefs(Object fieldMappings, Set<String> columnNamesLower) {
         List<FieldRef> refs = new ArrayList<>();
-        if (!(fieldMappings instanceof List<?> list)) {
+        // 容错（E13-c，2026-11-27 实测）：上游把 fieldMappings 序列化成 JSON 字符串下发时先解码为列表
+        // （实测同 URL 外部调用返回数组，进程内自调返回 JSON 文本）。解码失败按空处理，不抛。
+        Object decoded = fieldMappings;
+        if (decoded instanceof String text && !text.isBlank()) {
+            try {
+                decoded = MAPPER.readValue(text, Object.class);
+            } catch (Exception e) {
+                log.warn("fieldMappings 字符串解码失败，按空处理: {}", e.getMessage());
+                decoded = null;
+            }
+        }
+        // 单对象折叠容错：上游把 [{source,target}] 折成 {source,target} 时按单元素列表消费
+        if (decoded instanceof Map<?, ?> singleItem) {
+            Object nested = singleItem.get("fieldMappings");
+            if (nested != null) {
+                decoded = nested;
+                if (decoded instanceof String nestedText && !nestedText.isBlank()) {
+                    try {
+                        decoded = MAPPER.readValue(nestedText, Object.class);
+                    } catch (Exception e) {
+                        decoded = null;
+                    }
+                }
+            } else if (singleItem.containsKey("source") || singleItem.containsKey("target")) {
+                decoded = List.of(singleItem);
+            }
+        }
+        if (!(decoded instanceof List<?> list)) {
             return refs;
         }
         for (Object element : list) {
             if (!(element instanceof Map<?, ?> item)) {
                 continue;
             }
-            String left = firstNonBlank(text(item.get("source")), text(item.get("field")));
-            String right = firstNonBlank(text(item.get("target")), text(item.get("propertyCode")));
+            // E79（2026-11-29 CLI 演练实测）：写入侧常见三套键名 —— 契约标准 {@code source/target}、
+            // 工具生成 {@code sourceField/targetField}、旧前端 {@code field/propertyCode}。
+            // 此前只认前两者中的部分，导致 {@code sourceField/targetField} 形态的合法映射被判
+            // 「映射字段无一命中 DW 表」。此处统一按别名兜底，任一侧命中物理列即视为有效。
+            String left = firstNonBlank(text(item.get("source")), text(item.get("field")),
+                    text(item.get("sourceField")), text(item.get("column")));
+            String right = firstNonBlank(text(item.get("target")), text(item.get("propertyCode")),
+                    text(item.get("targetField")), text(item.get("targetProperty")),
+                    text(item.get("property")));
+            if (left.isEmpty() && right.isEmpty()) {
+                continue;
+            }
             if (columnNamesLower.contains(left.toLowerCase(Locale.ROOT))) {
                 refs.add(new FieldRef(left, right));
             } else if (columnNamesLower.contains(right.toLowerCase(Locale.ROOT))) {
@@ -1007,6 +1195,18 @@ public class KbEntityInstanceExtractionService {
             return first.trim();
         }
         return second == null ? "" : second.trim();
+    }
+
+    /** E79：多别名兜底（按顺序取第一个非空值，全空返回 ""）。 */
+    private static String firstNonBlank(String... values) {
+        if (values != null) {
+            for (String v : values) {
+                if (v != null && !v.isBlank()) {
+                    return v.trim();
+                }
+            }
+        }
+        return "";
     }
 
     /** 字符串按列宽截断（null → null）。 */

@@ -102,9 +102,9 @@ public class KbAssumptionStoreDao extends JdbcTemplateDaoSupport {
                         + " value, value_semantic, base_assumption_id, valid_from, valid_to, reason,"
                         + " evidence_ref, is_unverified, expire_at, assumption_version, status,"
                         + " approved_by, trace_id, domain, version_no, is_deleted, create_by, update_by,"
-                        + " approved_time, create_time, update_time) "
+                        + " approved_time, create_time, update_time, value_ref) "
                         + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,"
-                        + " ?,?,?,?,?,?,?,?,?)"
+                        + " ?,?,?,?,?,?,?,?,?,?,?)"
                         + " ON CONFLICT (id) DO NOTHING",
                 row.getId(), row.getAssumptionKey(), row.getScenarioType(), row.getMetricCode(),
                 row.getDimScopeJson() == null ? "{}" : row.getDimScopeJson(), row.getValueType(),
@@ -116,13 +116,57 @@ public class KbAssumptionStoreDao extends JdbcTemplateDaoSupport {
                 row.getApprovedBy(), row.getTraceId(), row.getDomain(),
                 row.getVersionNo() <= 0 ? 1 : row.getVersionNo(), row.getIsDeleted(),
                 row.getCreateBy(), row.getUpdateBy(),
-                tsOrNull(row.getApprovedTime()), tsOrNull(row.getCreateTime()), tsOrNull(row.getUpdateTime()));
+                tsOrNull(row.getApprovedTime()), tsOrNull(row.getCreateTime()), tsOrNull(row.getUpdateTime()),
+                row.getValueRef());
+    }
+
+    /**
+     * 写数值事实子表（{@code ecos_dw.ecos_kb_assumption_value}，V177 R-8 ②）。
+     *
+     * <p><b>E39（2026-11-28 DIKCW 演练实证）</b>：V177 把假设拆成「定义态主表 + 数值事实子表」，
+     * 但创建路径只写了主表 {@code value} 列，<b>子表零行、{@code value_ref} 恒 NULL</b>——
+     * 拆表设计事实上只落了一半。凡按 {@code value_ref} 关联读值的下游（报表/口径核对）
+     * 都会读到空。本方法补齐子表写入，并回填主表 {@code value_ref}，使两表按 DDL 意图对齐。</p>
+     *
+     * <p>{@code uniq_kbau_assumption (assumption_id, is_deleted)} 保证一假设一条数值事实；
+     * 重复写按 ON CONFLICT DO NOTHING 幂等（重放不炸）。</p>
+     *
+     * @param row         主表行（须已含 id / assumptionKey / valueType / value / domain 等）
+     * @param subTableRef 回填给主表 {@code value_ref} 的子表行 id
+     */
+    public void insertValueFact(KbAssumptionDO row, String subTableRef) {
+        if (row.getValue() == null) {
+            // 无数值（纯定性假设）不写子表，主表 value_ref 保持 NULL——这是合法态，不是缺失
+            return;
+        }
+        String subId = subTableRef == null || subTableRef.isBlank()
+                ? java.util.UUID.randomUUID().toString() : subTableRef;
+        jdbcTemplate.update(
+                "INSERT INTO ecos_dw.ecos_kb_assumption_value "
+                        + " (id, assumption_id, assumption_key, value_type, value, value_semantic,"
+                        + " trace_id, domain, version_no, is_deleted, create_by, update_by,"
+                        + " create_time, update_time) "
+                        + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                        + "ON CONFLICT (assumption_id, is_deleted) DO NOTHING",
+                subId, row.getId(), row.getAssumptionKey(), row.getValueType(), row.getValue(),
+                row.getValueSemantic() == null ? "ABSOLUTE" : row.getValueSemantic(),
+                row.getTraceId(), row.getDomain() == null ? "default" : row.getDomain(),
+                row.getVersionNo() <= 0 ? "1" : String.valueOf(row.getVersionNo()),
+                row.getIsDeleted(),
+                row.getCreateBy() == null ? "system" : row.getCreateBy(),
+                row.getUpdateBy() == null ? "system" : row.getUpdateBy(),
+                tsOrNull(row.getCreateTime()), tsOrNull(row.getUpdateTime()));
+    }
+
+    /** 回填主表 {@code value_ref}（指向子表数值事实行 id）。 */
+    public void linkValueRef(String assumptionId, String valueRef) {
+        jdbcTemplate.update("UPDATE " + TABLE + " SET value_ref = ? WHERE id = ?",
+                valueRef, assumptionId);
     }
 
     private static Timestamp tsOrNull(long epochMillis) {
         return epochMillis > 0 ? new Timestamp(epochMillis) : null;
     }
-
     static String strOrNull(String s) {
         return s == null || s.isEmpty() ? null : s;
     }

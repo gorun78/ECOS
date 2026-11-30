@@ -199,15 +199,17 @@ public class EcosOntologyEventConsumer {
      * {@code kg_sync_log} FAILED 分支——「拉不到」就如实记录为失败，不再把缺口伪装成内容摘要。</p>
      */
     private String fetchAndHashSchema(String ontologyId, String versionId) {
-        Map<String, Object> resp;
-        try {
-            String url = buszhiBase + "/ontologies/" + ontologyId + "/versions/" + versionId;
-            @SuppressWarnings("unchecked")
-            Map<String, Object> fetched = restTemplate.getForObject(url, Map.class);
-            resp = fetched;
-        } catch (Exception e) {
-            throw new SchemaFetchException("schema 拉取失败（禁落 placeholder hash）: ontology="
-                    + ontologyId + " version=" + versionId + " err=" + e.getMessage(), e);
+        Map<String, Object> resp = fetchVersionDetail(ontologyId, versionId);
+        if (resp == null) {
+            // E90（2026-11-29 CLI 演练实测）：发布事件载荷的 {@code version} 是 versionNo（如 "1.0.4"），
+            // 而版本详情端点按 {@code versionId}（git-<sha> / 主键）取数 ⇒ 直接用 versionNo 拉恒 404。
+            // E78 修好后不再落 {} 占位摘要，但整条链路仍会 FAILED。此处按 versionNo 列举该本体版本、
+            // 匹配同 versionNo 的条目取 id 重拉；仍取不到才如实抛失败。
+            String resolvedId = resolveVersionIdByNo(ontologyId, versionId);
+            if (resolvedId != null && !resolvedId.equals(versionId)) {
+                log.info("E90: version {} 非 id 形态，已按 versionNo 解析为 id={}", versionId, resolvedId);
+                resp = fetchVersionDetail(ontologyId, resolvedId);
+            }
         }
         if (resp == null) {
             throw new SchemaFetchException("schema 拉取返回空响应（禁落 placeholder hash）: ontology="
@@ -215,8 +217,17 @@ public class EcosOntologyEventConsumer {
         }
         try {
             Object data = resp.get("data");
-            String schema = data == null ? "{}" : MAPPER.writeValueAsString(data);
+            // E78（2026-11-29 CLI 演练实测）：此前 data 为空时回落 "{}"，其 sha256 恰为
+            // 44136fa355b3678a…（常量占位指纹），与"本体内容"无关却照常落库 ⇒ 下游误判 schema 未变。
+            // 现改为：data 缺失/非对象即视为「拉不到」，抛 SchemaFetchException 如实记失败。
+            if (!(data instanceof Map) || ((Map<?, ?>) data).isEmpty()) {
+                throw new SchemaFetchException("schema 内容为空（禁落 {} 占位摘要）: ontology="
+                        + ontologyId + " version=" + versionId);
+            }
+            String schema = MAPPER.writeValueAsString(data);
             return sha256Hex(schema);
+        } catch (SchemaFetchException e) {
+            throw e;
         } catch (Exception e) {
             throw new SchemaFetchException("schema 序列化失败（禁落 placeholder hash）: ontology="
                     + ontologyId + " version=" + versionId + " err=" + e.getMessage(), e);
@@ -231,6 +242,81 @@ public class EcosOntologyEventConsumer {
 
         SchemaFetchException(String message, Throwable cause) {
             super(message, cause);
+        }
+    }
+
+    /**
+     * 拉一次版本详情；任何异常/空响应都返回 {@code null}（由上层决定是否按 versionNo 重解析后再试）。
+     *
+     * <p>E90：把「失败」与「404」统一折成 null，只在上层做一次 {@code versionNo → id} 兜底，
+     * 避免在 URL 拼接层猜形态。</p>
+     */
+    private Map<String, Object> fetchVersionDetail(String ontologyId, String versionId) {
+        try {
+            String url = buszhiBase + "/ontologies/" + ontologyId + "/versions/" + versionId;
+            @SuppressWarnings("unchecked")
+            Map<String, Object> fetched = restTemplate.getForObject(url, Map.class);
+            if (fetched == null) {
+                return null;
+            }
+            // 业务 404（HTTP 200 + code=404）也算「拉不到」，不得进入摘要计算
+            Object code = fetched.get("code");
+            if (code instanceof Number n && n.intValue() != 0) {
+                return null;
+            }
+            Object data = fetched.get("data");
+            if (!(data instanceof Map) || ((Map<?, ?>) data).isEmpty()) {
+                return null;
+            }
+            return fetched;
+        } catch (Exception e) {
+            log.debug("E90: 版本详情拉取未命中 ontology={} versionId={} err={}",
+                    ontologyId, versionId, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * 按 versionNo 列举该本体版本并解析出真实版本 id。
+     *
+     * <p>E90：发布事件只带 versionNo，版本详情端点只认 id；此处用列表端点做一次映射，
+     * 不做任何猜测性拼接（找不到就返回 null，让上层如实失败）。</p>
+     */
+    @SuppressWarnings("unchecked")
+    private String resolveVersionIdByNo(String ontologyId, String versionNo) {
+        try {
+            String url = buszhiBase + "/ontologies/" + ontologyId + "/versions";
+            Map<String, Object> resp = restTemplate.getForObject(url, Map.class);
+            if (resp == null) {
+                return null;
+            }
+            Object data = resp.get("data");
+            if (!(data instanceof List<?> list)) {
+                return null;
+            }
+            String matchedByNo = null;
+            for (Object item : list) {
+                if (!(item instanceof Map<?, ?> m)) {
+                    continue;
+                }
+                Object vNo = m.get("versionNo");
+                Object id = m.get("id");
+                if (id == null) {
+                    continue;
+                }
+                if (vNo != null && versionNo.equals(String.valueOf(vNo))) {
+                    // 同 versionNo 可能有多条（草稿 + 已发布 git- 归档）；优先 git- 形态（发布态）
+                    String idText = String.valueOf(id);
+                    if (idText.startsWith("git-")) {
+                        return idText;
+                    }
+                    matchedByNo = idText;
+                }
+            }
+            return matchedByNo;
+        } catch (Exception e) {
+            log.debug("E90: 版本列表拉取失败 ontology={} err={}", ontologyId, e.getMessage());
+            return null;
         }
     }
 
