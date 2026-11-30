@@ -1,0 +1,724 @@
+{
+  "buttons": [
+    {
+      "tag": "BUTTON",
+      "t": "决策面板经营决策·场景进展·资产速览",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "场景工作台场景编排·认知演练·资源装配",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "AI工作台Agent协同·模型目录·安全审计",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "知识工作台知识库管理·RAG检索·数据对象图谱导入",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "本体工作台本体建模·实体管理·关系图谱·术语标准",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "数据工作台数据源·管道·治理·血缘·调度",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "资源中心本体图谱入口·数据/知识/认知资产融合视图",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "控制面板",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "",
+      "title": "收起侧边栏",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "",
+      "title": "关闭标签页 决策面板",
+      "aria": "关闭标签页 决策面板"
+    },
+    {
+      "tag": "BUTTON",
+      "t": "",
+      "title": "关闭标签页 数据工作台",
+      "aria": "关闭标签页 数据工作台"
+    },
+    {
+      "tag": "BUTTON",
+      "t": "",
+      "title": "关闭标签页 本体工作台",
+      "aria": "关闭标签页 本体工作台"
+    },
+    {
+      "tag": "BUTTON",
+      "t": "",
+      "title": "关闭标签页 知识工作台",
+      "aria": "关闭标签页 知识工作台"
+    },
+    {
+      "tag": "BUTTON",
+      "t": "",
+      "title": "关闭标签页 场景工作台",
+      "aria": "关闭标签页 场景工作台"
+    },
+    {
+      "tag": "BUTTON",
+      "t": "中文",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "English",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "",
+      "title": "打开 ECOS Copilot",
+      "aria": "打开 ECOS Copilot"
+    },
+    {
+      "tag": "A",
+      "t": "返回工作台",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "算法池",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "场景模板",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "认知资产",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "保存",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "编辑",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "删除",
+      "title": "",
+      "aria": ""
+    }
+  ],
+  "inputs": [
+    {
+      "tag": "SELECT",
+      "type": "",
+      "ph": "",
+      "name": "",
+      "id": "",
+      "aria": "",
+      "opts": [
+        "石板雅白 (明亮)",
+        "智蓝星空 (暗黑)",
+        "极客终端 (炫绿)",
+        "皇家幽紫 (高贵)"
+      ]
+    },
+    {
+      "tag": "INPUT",
+      "type": "",
+      "ph": "算法名称",
+      "name": "",
+      "id": "",
+      "aria": ""
+    },
+    {
+      "tag": "SELECT",
+      "type": "",
+      "ph": "",
+      "name": "",
+      "id": "",
+      "aria": "",
+      "opts": [
+        "因果分析",
+        "预测分析",
+        "仿真分析"
+      ]
+    },
+    {
+      "tag": "INPUT",
+      "type": "",
+      "ph": "版本",
+      "name": "",
+      "id": "",
+      "aria": ""
+    },
+    {
+      "tag": "INPUT",
+      "type": "",
+      "ph": "执行承载（服务端路径）",
+      "name": "",
+      "id": "",
+      "aria": ""
+    }
+  ],
+  "tableHeads": [],
+  "headings": [
+    "场景引擎配置",
+    "登记算法",
+    "算法列表"
+  ],
+  "bodyText": "ECOS v2.0 企业认知操作系统 总览 决策面板 经营决策·场景进展·资产速览 工作区 场景工作台 场景编排·认知演练·资源装配 AI工作台 Agent协同·模型目录·安全审计 知识工作台 知识库管理·RAG检索·数据对象图谱导入 本体工作台 本体建模·实体管理·关系图谱·术语标准 数据工作台 数据源·管道·治理·血缘·调度 资源概览 资源中心 本体图谱入口·数据/知识/认知资产融合视图 控制面板 内核状态 运行中 认知引擎 — ECOS 总览 workbench 决策面板 数据工作台 本体工作台 知识工作台 场景工作台 石板雅白 (明亮) 智蓝星空 (暗黑) 极客终端 (炫绿) 皇家幽紫 (高贵) 中文 English admin 5 AD 返回工作台 场景引擎配置 算法池 场景模板 认知资产 登记算法 因果分析 预测分析 仿真分析 保存 算法列表 Dempster-Shafer 证据理论 · v1 workspace.config.algorithm.type.BELIEF · ACTIVE java:dempster-shafer 编辑 删除 概率图模型推断 · v1 workspace.config.algorithm.type.BELIEF · ACTIVE java:pgm-inference 编辑 删除 置信度校准 · v1 workspace.config.algorithm.type.BELIEF · ACTIVE java:confidence-calibration 编辑 删除 证据融合 · v1 workspace.config.algorithm.type.BELIEF · ACTIVE java:evidence-fusion 编辑 删除 贝叶斯推理 · v1 workspace.config.algorithm.type.BELIEF · ACTIVE java:bayes-update 编辑 删除 Do-calculus 后门调整 · v1 因果分析 · ACTIVE java:do-calculus-adjustment 编辑 删除 FCI 因果结构发现 · v1 因果分析 · ACTIVE python:causal-discovery-fci 编辑 删除 PC 因果结构发现 · v1 因果分析 · ACTIVE python:causal-discovery-pc 编辑 删除 倾向评分与 IPW · v1 因果分析 · ACTIVE python:propensity-score 编辑 删除 双重稳健估计 · v1 因果分析 · ACTIVE python:doubly-robust 编辑 删除 因果森林 · v1 因果分析 · ACTIVE python:causal-forest 编辑 删除 因果诊断 · v1 因果分析 · ACTIVE /cognitive/diagnose 编辑 删除 结构因果模型（线性） · v1 因果分析 · ACTIVE java:scm-linear 编辑 删除 AHP 层次分析 · v1 workspace.config.algorithm.type.DECISION · ACTIVE java:ahp 编辑 删除 TOPSIS 多准则排序 · v1 workspace.config.algorithm.type.DECISION · ACTIVE java:topsis 编辑 删除 动态规划 · v1 workspace.config.algorithm.type.DECISION · ACTIVE java:dynamic-programming 编辑 删除 多目标 Pareto · v1 workspace.config.algorithm.type.DECISION · ACTIVE java:multi-objective-pareto 编辑 删除 强化学习（表格） · v1 workspace.config.algorithm.type.DECISION · ACTIVE java:reinforcement-learning 编辑 删除 混合整数规划 · v1 workspace.config.algorithm.type.DECISION · ACTIVE python:mixed-integer-programming 编辑 删除 线性规划 · v1 workspace.config.algorithm.type.DECISION · ACTIVE java:linear-programming 编辑 删除 假设检验与多重校正 · v1 workspace.config.algorithm.type.DIAGNOSTIC · ACTIVE java:hypothesis-testing 编辑 删除 图中心性 · v1 workspace.config.algorithm.type.DIAGNOSTIC · ACTIVE java:graph-centrality 编辑 删除 图遍历 · v1 workspace.config.algorithm.type.DIAGNOSTIC · ACTIVE java:graph-traversal 编辑 删除 异常检测 · v1 workspace.config.algorithm.type.DIAGNOSTIC · ACTIVE java:anomaly-detection 编辑 删除 漂移与变点检测 · v1 workspace.config.algorithm.type.DIAGNOSTIC · ACTIVE java:drift-changepoint 编辑 删除 聚类与分群 · v1 workspace.config.algorithm.type.DIAGNOSTIC · ACTIVE java:clustering 编辑 删除 路径分析 · v1 workspac"
+}

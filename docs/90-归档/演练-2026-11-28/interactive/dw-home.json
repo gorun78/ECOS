@@ -1,0 +1,187 @@
+{
+  "buttons": [
+    {
+      "tag": "BUTTON",
+      "t": "决策面板经营决策·场景进展·资产速览",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "场景工作台场景编排·认知演练·资源装配",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "AI工作台Agent协同·模型目录·安全审计",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "知识工作台知识库管理·RAG检索·数据对象图谱导入",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "本体工作台本体建模·实体管理·关系图谱·术语标准",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "数据工作台数据源·管道·治理·血缘·调度",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "资源中心本体图谱入口·数据/知识/认知资产融合视图",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "控制面板",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "",
+      "title": "收起侧边栏",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "",
+      "title": "关闭标签页 决策面板",
+      "aria": "关闭标签页 决策面板"
+    },
+    {
+      "tag": "BUTTON",
+      "t": "",
+      "title": "关闭标签页 数据工作台",
+      "aria": "关闭标签页 数据工作台"
+    },
+    {
+      "tag": "BUTTON",
+      "t": "中文",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "English",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "",
+      "title": "打开 ECOS Copilot",
+      "aria": "打开 ECOS Copilot"
+    },
+    {
+      "tag": "BUTTON",
+      "t": "数据源同步",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "数据管道",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "数据质量",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "数据血缘",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "数据资产",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "引擎配置",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "连接",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "DIV",
+      "t": "ENT2-PG类型: PostgreSQL0 表/目录",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "",
+      "title": "编辑",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "",
+      "title": "删除",
+      "aria": ""
+    },
+    {
+      "tag": "DIV",
+      "t": "DemoPG类型: PostgreSQL0 表/目录",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "",
+      "title": "编辑",
+      "aria": ""
+    },
+    {
+      "tag": "BUTTON",
+      "t": "",
+      "title": "删除",
+      "aria": ""
+    }
+  ],
+  "inputs": [
+    {
+      "tag": "SELECT",
+      "type": "",
+      "ph": "",
+      "name": "",
+      "id": "",
+      "aria": "",
+      "opts": [
+        "石板雅白 (明亮)",
+        "智蓝星空 (暗黑)",
+        "极客终端 (炫绿)",
+        "皇家幽紫 (高贵)"
+      ]
+    }
+  ],
+  "tableHeads": [],
+  "headings": [
+    "数据源"
+  ],
+  "bodyText": "ECOS v2.0 企业认知操作系统 总览 决策面板 经营决策·场景进展·资产速览 工作区 场景工作台 场景编排·认知演练·资源装配 AI工作台 Agent协同·模型目录·安全审计 知识工作台 知识库管理·RAG检索·数据对象图谱导入 本体工作台 本体建模·实体管理·关系图谱·术语标准 数据工作台 数据源·管道·治理·血缘·调度 资源概览 资源中心 本体图谱入口·数据/知识/认知资产融合视图 控制面板 内核状态 运行中 认知引擎 — ECOS 产品功能 数据工作台 决策面板 数据工作台 石板雅白 (明亮) 智蓝星空 (暗黑) 极客终端 (炫绿) 皇家幽紫 (高贵) 中文 English admin 5 AD 数据工作台 数据源同步 数据管道 数据质量 数据血缘 数据资产 引擎配置 物理数据监控仪表 外部数据接口 2 数据源连接数 流批同步管道: 0 同步任务数 已融合对象数: — 数据源 连接 ENT2-PG 类型: PostgreSQL 0 表/目录 DemoPG 类型: PostgreSQL 0 表/目录 请选择一个物理数据源查看详情"
+}

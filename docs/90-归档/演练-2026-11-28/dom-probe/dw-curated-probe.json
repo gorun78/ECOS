@@ -1,0 +1,14 @@
+{
+  "status": 200,
+  "body": "{\"code\":0,\"message\":\"ok\",\"data\":{\"layer\":\"CURATED\",\"total\":1,\"resources\":[{\"resource_id\":\"fbe13d32-7c20-4b57-9de5-8d4145f9ece4\",\"resource_name\":\"ecos_dw.ecos_biz_stage_fact\",\"resource_type\":\"TABLE\",\"org_id\":null,\"org_name\":null,\"datasource_id\":\"unknown\",\"source_path\":\"ecos_dw.ecos_biz_stage_fact\",\"description\":null,\"tags\":null,\"status\":\"ACTIVE\",\"field_count\":null,\"record_count\":null,\"last_sync_tim",
+  "lsKeys": [
+    "ecos_user_sandbox",
+    "token",
+    "ecos_user_id",
+    "ecos_user_audit",
+    "auth_refresh_grace_until",
+    "ecos_user_clearance",
+    "username",
+    "roles"
+  ]
+}
