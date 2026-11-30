@@ -393,6 +393,26 @@ public class FactImportService {
         }
         checkOutcomeImpactAmounts(req);
 
+        // #11（2026-11-28）：无 idemKey 的重复提交按 (factId, outcome) 天然幂等——
+        // 演练第十一坑实测「同 factId+outcome 两次提交插两行」。命中首写行即回放，
+        // 不再触达/审计/二次 INSERT（与 idemKey 回放同语义，仅判据换成业务键）。
+        if (idemKey == null && actionOutcomeMapper != null) {
+            Map<String, Object> existing =
+                    actionOutcomeMapper.selectByFactAndOutcome(req.getFactId(), req.getOutcome());
+            // 注意：Mapper 返回 Map，空 Map 与 null 都视为「未命中」
+            if (existing != null && !existing.isEmpty()) {
+                Map<String, Object> replay = new LinkedHashMap<>();
+                replay.put("factId", req.getFactId());
+                replay.put("factType", type.name());
+                replay.put("outcome", req.getOutcome());
+                replay.put("outcomeId", str(existing.get("id")));
+                replay.put("alreadyRecorded", true);
+                log.info("[ActionOutcome] 天然幂等命中 factId={} outcome={} → 回放首写行 {}",
+                        req.getFactId(), req.getOutcome(), str(existing.get("id")));
+                return replay;
+            }
+        }
+
         String status = mapperGetDqStatus(type).apply(req.getFactId());
         guardPublished(type, req.getFactId(), status);
         int touched = mapperTouch(type).apply(req.getFactId(), currentActor());

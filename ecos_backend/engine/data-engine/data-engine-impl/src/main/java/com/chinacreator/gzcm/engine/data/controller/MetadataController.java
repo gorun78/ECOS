@@ -14,6 +14,7 @@ import com.chinacreator.gzcm.engine.data.service.MetadataCollectionService;
 import com.chinacreator.gzcm.engine.data.service.MetadataRowCountService;
 import com.chinacreator.gzcm.engine.data.metadata.AutoCollectScheduler;
 import com.chinacreator.gzcm.engine.data.metadata.ColumnCatalogQueryService;
+import com.chinacreator.gzcm.engine.data.metadata.CuratedFieldBackfillService;
 import com.chinacreator.gzcm.engine.data.metadata.MetadataAsyncTrigger;
 import com.chinacreator.gzcm.engine.data.metadata.MetadataCollectGitArchive;
 import com.chinacreator.gzcm.engine.data.metadata.MetadataCollectTaskParser;
@@ -65,6 +66,9 @@ public class MetadataController {
     /** 数据湖分层资源登记服务（B5-1：通用资源登记，供知识工作台登记解析文本）。 */
     private final DataLakeResourceService dataLakeResourceService;
 
+    /** E42（2026-11-28）：CURATED 资源字段元数据回采。 */
+    private final CuratedFieldBackfillService fieldBackfillService;
+
     private static final com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>> MAP_TYPE =
             new com.fasterxml.jackson.core.type.TypeReference<>() {};
 
@@ -77,7 +81,8 @@ public class MetadataController {
                               MetadataCollectGitArchive gitArchive,
                               MetadataService metadataService,
                               ColumnCatalogQueryService columnCatalogQuery,
-                              DataLakeResourceService dataLakeResourceService) {
+                              DataLakeResourceService dataLakeResourceService,
+                              CuratedFieldBackfillService fieldBackfillService) {
         this.collectionService = collectionService;
         this.taskService = taskService;
         this.scheduler = scheduler;
@@ -88,6 +93,7 @@ public class MetadataController {
         this.metadataService = metadataService;
         this.columnCatalogQuery = columnCatalogQuery;
         this.dataLakeResourceService = dataLakeResourceService;
+        this.fieldBackfillService = fieldBackfillService;
     }
 
     // ===== 既有端点（签名不变） =====
@@ -186,6 +192,53 @@ public class MetadataController {
             log.info("metadata/columns 入参被拒 tableRef={}: {}", tableRef, e.getMessage());
             return ApiResponse.badRequest(e.getMessage());
         }
+    }
+
+    // ===== E42（2026-11-28）：CURATED 资源字段元数据回采 =====
+
+    /**
+     * 回采单个资源的字段元数据（从 PG 目录读，写 {@code td_data_field}）。
+     *
+     * <p><b>为什么需要这个端点</b>：DIKCW 主链 D→K 的标准通路是由写通道落
+     * {@code ecos_dw} 事实表、登记为 CURATED 资源、再由 K 层抽取实例化入图谱。
+     * 但写通道只登记资源行、不采集列；而唯一的列采集入口只在<b>外部数据源</b>采集路径
+     * 被调用，扫不到本库 {@code ecos_dw} ⇒ 事实表字段元数据恒空 ⇒ K 抽取恒
+     * {@code FIELDS_INVALID} ⇒ {@code graph_node} 恒 0（演练实测）。</p>
+     *
+     * <p><b>幂等</b>：先删该资源全部字段行再插入，重跑不堆积。</p>
+     *
+     * @param resourceId 资源 ID
+     */
+    @PostMapping("/fields/backfill/{resourceId}")
+    public ApiResponse<CuratedFieldBackfillService.BackfillResult> backfillFields(
+            @PathVariable String resourceId) {
+        try {
+            CuratedFieldBackfillService.BackfillResult r = fieldBackfillService.backfill(resourceId);
+            if (r.ok()) {
+                return ApiResponse.success(r);
+            }
+            // 未回采：不是系统故障而是「条件不满足」（表不存在/无可定位信息），
+            // 按可读的 422 + 机读码回，出参仍带 result 供前端展示原因。
+            ApiResponse<CuratedFieldBackfillService.BackfillResult> body = ApiResponse.error(
+                    422, "ECOS-DATA-042", "字段回采未完成: " + r.skippedReason());
+            body.setData(r);
+            return body;
+        } catch (ValidationException e) {
+            return ApiResponse.badRequest(e.getMessage());
+        }
+    }
+
+    /**
+     * 按层批量回采字段元数据（默认 {@code CURATED}）。
+     *
+     * <p>供演练/运维在「写通道已落事实表」之后一次性补齐，避免逐资源点击。</p>
+     *
+     * @param layer 层名（默认 CURATED）
+     */
+    @PostMapping("/fields/backfill")
+    public ApiResponse<java.util.Map<String, CuratedFieldBackfillService.BackfillResult>> backfillFieldsByLayer(
+            @RequestParam(required = false, defaultValue = "CURATED") String layer) {
+        return ApiResponse.success(fieldBackfillService.backfillLayer(layer));
     }
 
     // ===== PMO-37 新增：手动触发异步采集 =====

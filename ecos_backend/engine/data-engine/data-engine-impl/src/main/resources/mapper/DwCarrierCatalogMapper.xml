@@ -14,4 +14,17 @@
         LIMIT 1
     </select>
 
+    <!-- E50：载体的列清单（写通道登记载体后同步登记到 td_data_field，供本体映射取列）。
+         只读 information_schema；表不存在 → 空列表。 -->
+    <select id="listColumns" resultType="map">
+        SELECT column_name   AS "columnName",
+               data_type     AS "dataType",
+               is_nullable   AS "isNullable",
+               ordinal_position AS "ordinalPosition"
+        FROM information_schema.columns
+        WHERE table_schema = #{schema}
+          AND table_name = #{table}
+        ORDER BY ordinal_position
+    </select>
+
 </mapper>

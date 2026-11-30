@@ -43,6 +43,19 @@ public interface DataResourceRepository {
 
     List<DataResource> search(@Param("keyword") String keyword);
 
+    /**
+     * E20 修复：采集落字段后回写 {@code td_data_resource.field_count}。
+     *
+     * <p>与 {@link #update} 分开：update 会把整行其余列（description/tags/status…）
+     * 一并覆盖，字段同步只应动计数一列。</p>
+     *
+     * @param resourceId 资源 ID
+     * @param fieldCount 字段数（0 = 已采集且确实无列）
+     * @return 影响行数
+     */
+    int updateFieldCount(@Param("resourceId") String resourceId,
+                         @Param("fieldCount") Integer fieldCount);
+
     int deleteById(@Param("id") String id);
 
     /**

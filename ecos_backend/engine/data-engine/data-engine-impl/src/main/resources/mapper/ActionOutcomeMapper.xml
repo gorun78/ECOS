@@ -35,6 +35,16 @@
         WHERE idempotency_key = #{idempotencyKey} AND is_deleted = 0
     </select>
 
+    <!-- #11（2026-11-28）：无 idemKey 时的天然幂等查重——同 factId+outcome 已有行即回放首写行，
+         防止「重复提交插两行」（演练第十一坑）。取创建序首行。 -->
+    <select id="selectByFactAndOutcome" resultType="java.util.LinkedHashMap">
+        SELECT <include refid="cols"/>
+        FROM ecos_dw.ecos_application_action_outcome
+        WHERE fact_id = #{factId} AND outcome = #{outcome} AND is_deleted = 0
+        ORDER BY create_time ASC
+        LIMIT 1
+    </select>
+
     <select id="selectByForecastRunId" resultType="java.util.LinkedHashMap">
         SELECT <include refid="cols"/>
         FROM ecos_dw.ecos_application_action_outcome

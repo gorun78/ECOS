@@ -36,6 +36,17 @@ public class WriteChannelRequest {
     /** 存储载体类型：PG/MINIO/DORIS/CLICKHOUSE/NEO4J/PG_VECTOR（可选，缺省按层推断）。 */
     private String storageKind;
 
+    /**
+     * 来源数据源 ID（可选，缺省 {@code "unknown"}）。
+     *
+     * <p><b>#9（2026-11-28）</b>：{@code td_data_resource.datasource_id} 在 V19 建表时是
+     * {@code NOT NULL}，而写通道登记载体时从不赋值 ⇒ 500（演练 §五 第九坑，当时以
+     * {@code DROP NOT NULL} 环境适配绕行）。真实语义应是「载体是从哪个数据源解析出来的」：
+     * 由调用方给出则原样落库，缺省填 {@code "unknown"} 而非留 NULL，使代码在
+     * <b>列 NOT NULL 与可空两种库态下都能成功</b>，不依赖环境补丁。</p>
+     */
+    private String datasourceId;
+
     /** 载体子类（可选）。 */
     private String layerBucket;
 
@@ -68,6 +79,9 @@ public class WriteChannelRequest {
 
     public String getStorageKind() { return storageKind; }
     public void setStorageKind(String storageKind) { this.storageKind = storageKind; }
+
+    public String getDatasourceId() { return datasourceId; }
+    public void setDatasourceId(String datasourceId) { this.datasourceId = datasourceId; }
 
     public String getLayerBucket() { return layerBucket; }
     public void setLayerBucket(String layerBucket) { this.layerBucket = layerBucket; }

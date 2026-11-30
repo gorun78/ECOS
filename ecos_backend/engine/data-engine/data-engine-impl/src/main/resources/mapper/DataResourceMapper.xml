@@ -86,6 +86,14 @@
         WHERE resource_id = #{resourceId}
     </update>
 
+    <!-- E20：字段采集后回写字段数（只动一列，避免整行覆盖） -->
+    <update id="updateFieldCount">
+        UPDATE td_data_resource
+        SET field_count = #{fieldCount},
+            update_time = NOW()
+        WHERE resource_id = #{resourceId}
+    </update>
+
     <!-- F02-05：按层统计已登记载体数（供 /engine/data/layers 的 declared 存在性校验）。
          IR04 显式列；IR05 #{} 占位；口径 = 该层登记了 carrier_ref 的资源数。 -->
     <select id="countRegisteredCarriersByLayer" resultType="int">

@@ -21,4 +21,19 @@ public interface DwCarrierCatalogMapper {
     String columnTypeOf(@Param("schema") String schema,
                         @Param("table") String table,
                         @Param("column") String column);
+
+    /**
+     * E50（2026-11-28 DIKCW 界面演练实证）：列清单。
+     *
+     * <p>写通道登记载体后，前端「本体映射」要按列做自动映射，而
+     * {@code GET /api/v1/datanet/metadata/fields/{resourceId}} 读的是
+     * {@code td_data_field}；此前只登记载体不登记列 ⇒ 映射下拉有表无列、智能映射 0 命中。
+     * 本方法只读 information_schema，无业务写。表不存在返回空列表。</p>
+     *
+     * @param schema 目标 schema
+     * @param table  目标表名
+     * @return 列元数据（column_name / data_type / is_nullable / ordinal_position）
+     */
+    java.util.List<java.util.Map<String, Object>> listColumns(@Param("schema") String schema,
+                                                              @Param("table") String table);
 }

@@ -167,8 +167,7 @@ class ActionOutcomeCarrierTest {
 
     @Test
     @DisplayName("幂等键重放 → 返回首写行 alreadyRecorded=true，零触达零二次 INSERT")
-    void idempotentReplayReturnsFirstRow() {
-        Map<String, Object> first = new LinkedHashMap<>();
+    void idempotentReplayReturnsFirstRow() {        Map<String, Object> first = new LinkedHashMap<>();
         first.put("id", "oc-first");
         first.put("outcome", "ACCEPTED");
         when(outcomeMapper.selectByIdempotencyKey("idem-1")).thenReturn(first);
@@ -180,6 +179,22 @@ class ActionOutcomeCarrierTest {
         assertEquals("oc-first", out.get("outcomeId"));
         assertEquals(Boolean.TRUE, out.get("alreadyRecorded"));
         verify(stageMapper, never()).touchUpdate(anyString(), anyString());
+        verify(outcomeMapper, never()).insertRow(any());
+    }
+
+    @Test
+    @DisplayName("#11：无 idemKey 同 factId+outcome 重放 → alreadyRecorded=true，零二次 INSERT")
+    void naturalIdempotencyByFactAndOutcome() {
+        Map<String, Object> first = new LinkedHashMap<>();
+        first.put("id", "oc-natural");
+        when(outcomeMapper.selectByFactAndOutcome(anyString(), anyString())).thenReturn(first);
+
+        ActionOutcomeRequest req = carrierReq();
+        req.setIdempotencyKey(null);
+        Map<String, Object> out = service.writeActionOutcome(req);
+
+        assertEquals("oc-natural", out.get("outcomeId"));
+        assertEquals(Boolean.TRUE, out.get("alreadyRecorded"));
         verify(outcomeMapper, never()).insertRow(any());
     }
 

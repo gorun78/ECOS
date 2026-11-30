@@ -25,6 +25,13 @@ public interface ActionOutcomeMapper {
     /** 幂等键查重（uniq_eaao_idem 命中；无行返回 null）。 */
     Map<String, Object> selectByIdempotencyKey(@Param("idempotencyKey") String idempotencyKey);
 
+    /**
+     * #11（2026-11-28）：无 idemKey 时的天然幂等查重——同 {@code factId + outcome} 已有活行
+     * 返回首写行（创建序），无行返回 null。防「重复提交插两行」（演练第十一坑）。
+     */
+    Map<String, Object> selectByFactAndOutcome(@Param("factId") String factId,
+                                              @Param("outcome") String outcome);
+
     /** 按预测运行键取回灌行（idx_eaao_run 命中；创建序）。 */
     List<Map<String, Object>> selectByForecastRunId(@Param("forecastRunId") String forecastRunId);
 

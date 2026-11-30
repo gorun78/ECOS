@@ -35,7 +35,9 @@ public class ResourceSyncService {
      * @param datasourceId 数据源 ID
      * @param resource     Connector 发现的资源
      * @param rowCnt       行数：null=OFF 不统计(保持 -1)；>=0 真实/估算；-1=未采集
-     * @return 落库后的资源 ID
+     * @return 落库后的资源 ID（<b>update 分支返回库内既有行 ID</b>——E20 修复：
+     *         此前返回 Connector 侧新生成但未落库的随机 UUID，调用方拿它写
+     *         {@code td_data_field} 会挂成孤儿行、回写 field_count 恒 0 行）
      */
     public String syncResource(String datasourceId, DataResource resource, Long rowCnt) {
         // 以 datasource + sourcePath 定位既有行
@@ -63,25 +65,27 @@ public class ResourceSyncService {
             }
             resource.setUpdateTime(now);
             resourceRepository.insert(resource);
-        } else {
-            existing.setResourceName(resource.getResourceName());
-            if (resource.getResourceType() != null) {
-                existing.setResourceType(resource.getResourceType());
-            }
-            if (resource.getSourcePath() != null) {
-                existing.setSourcePath(resource.getSourcePath());
-            }
-            if (resource.getDescription() != null) {
-                existing.setDescription(resource.getDescription());
-            }
-            if (rowCnt != null) {
-                existing.setRecordCount(rowCnt);
-            }
-            existing.setLastSyncTime(now);
-            existing.setUpdateTime(now);
-            resourceRepository.update(existing);
+            return resource.getResourceId();
         }
-        return resource.getResourceId();
+
+        existing.setResourceName(resource.getResourceName());
+        if (resource.getResourceType() != null) {
+            existing.setResourceType(resource.getResourceType());
+        }
+        if (resource.getSourcePath() != null) {
+            existing.setSourcePath(resource.getSourcePath());
+        }
+        if (resource.getDescription() != null) {
+            existing.setDescription(resource.getDescription());
+        }
+        if (rowCnt != null) {
+            existing.setRecordCount(rowCnt);
+        }
+        existing.setLastSyncTime(now);
+        existing.setUpdateTime(now);
+        resourceRepository.update(existing);
+        // E20：必须回库内既有行 ID（见方法 javadoc）
+        return existing.getResourceId();
     }
 
     /**

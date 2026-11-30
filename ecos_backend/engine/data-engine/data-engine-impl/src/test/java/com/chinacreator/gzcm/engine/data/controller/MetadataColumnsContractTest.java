@@ -42,7 +42,9 @@ class MetadataColumnsContractTest {
                 mock(com.chinacreator.gzcm.engine.data.metadata.MetadataCollectGitArchive.class),
                 mock(MetadataService.class),
                 query,
-                mock(DataLakeResourceService.class));
+                mock(DataLakeResourceService.class),
+                // E42（2026-11-28）：新增字段回采依赖；本契约测试不触达它，注入替身即可
+                mock(com.chinacreator.gzcm.engine.data.metadata.CuratedFieldBackfillService.class));
     }
 
     @Test

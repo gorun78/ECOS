@@ -51,6 +51,8 @@ public class MetadataCollectTaskExecutor implements ITaskExecutor {
     private final ConnectorFactory connectorFactory;
     private final MetadataRowCountService rowCountService;
     private final com.chinacreator.gzcm.engine.data.service.ResourceSyncService resourceSync;
+    /** E20：采集链路的 td_data_field 写面单源（列面同步）。 */
+    private final com.chinacreator.gzcm.engine.data.service.ColumnSyncService columnSync;
     private final MetadataCollectGitArchive gitArchive;
     /**
      * 用于取「解密回填密码后」的连接配置（PMO-49 起密码只存 password_enc）。
@@ -66,6 +68,7 @@ public class MetadataCollectTaskExecutor implements ITaskExecutor {
                                        ConnectorFactory connectorFactory,
                                        MetadataRowCountService rowCountService,
                                        com.chinacreator.gzcm.engine.data.service.ResourceSyncService resourceSync,
+                                       com.chinacreator.gzcm.engine.data.service.ColumnSyncService columnSync,
                                        MetadataCollectGitArchive gitArchive,
                                        @org.springframework.context.annotation.Lazy
                                        com.chinacreator.gzcm.engine.data.DataSourceService dataSourceService) {
@@ -73,6 +76,7 @@ public class MetadataCollectTaskExecutor implements ITaskExecutor {
         this.connectorFactory = connectorFactory;
         this.rowCountService = rowCountService;
         this.resourceSync = resourceSync;
+        this.columnSync = columnSync;
         this.gitArchive = gitArchive;
         this.dataSourceService = dataSourceService;
     }
@@ -125,16 +129,16 @@ public class MetadataCollectTaskExecutor implements ITaskExecutor {
                     ConnectorFactory.knownType(ds.getDatasourceType()) != null
                             ? ConnectorFactory.knownType(ds.getDatasourceType())
                             : ds.getDatasourceType();
+            // PMO-49：connection_config 中密码已剥离，须取解密回填后的配置方能建连
+            // （E20：列面同步复用同一个 connector + resolvedConfig，避免逐表重复解密/重复取 Bean）
+            final com.chinacreator.gzcm.runtime.access.connector.Connector connector =
+                    connectorFactory.getConnector(connectorType);
+            final String resolvedConfig =
+                    dataSourceService.getResolvedConnectionConfig(ds.getDatasourceId());
+            final String effectiveConfig =
+                    resolvedConfig != null ? resolvedConfig : ds.getConnectionConfig();
             List<com.chinacreator.gzcm.common.data.model.DataResource> resources = withRetry(
-                    () -> {
-                        com.chinacreator.gzcm.runtime.access.connector.Connector connector =
-                                connectorFactory.getConnector(connectorType);
-                        // PMO-49：connection_config 中密码已剥离，须取解密回填后的配置方能建连
-                        String resolvedConfig = dataSourceService.getResolvedConnectionConfig(ds.getDatasourceId());
-                        return connector.listResources(
-                                resolvedConfig != null ? resolvedConfig : ds.getConnectionConfig(),
-                                ds.getOrgId(), ds.getDatasourceName());
-                    });
+                    () -> connector.listResources(effectiveConfig, ds.getOrgId(), ds.getDatasourceName()));
             if (resources == null) {
                 throw new TaskExecutionException("Connector 返回空表清单");
             }
@@ -171,7 +175,11 @@ public class MetadataCollectTaskExecutor implements ITaskExecutor {
                                     r.getSourcePath() == null ? r.getResourceName() : r.getSourcePath(),
                                     countMethod)
                             : null;
-                    resourceSync.syncResource(datasourceId, r, rowCnt);
+                    String resourceId = resourceSync.syncResource(datasourceId, r, rowCnt);
+                    // E20：表清单落库后同步列面（字段元数据此前恒空，抽取 C4「映射字段无一命中」）
+                    String objectRef = r.getSourcePath() != null && !r.getSourcePath().isBlank()
+                            ? r.getSourcePath() : r.getResourceName();
+                    columnSync.syncResourceColumns(connector, effectiveConfig, resourceId, objectRef);
                     ok++;
                 } catch (Exception e) {
                     failed++;

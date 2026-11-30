@@ -69,7 +69,10 @@ public class MetadataTaskService {
         Map<String, Object> params = new HashMap<>();
         params.put("datasourceId", datasourceId);
         desc.setParameters(params);
-        desc.setAsync(true);
+        // #15（2026-11-28）：本类自带「先 parseTask 再后台 executeTask」两段式派发；
+        // 若再交给 runtime-task 的 async 派发会与 parseTask 竞态（计划未注册即执行）
+        // 并造成重复执行。故显式 async=false，由本类自持派发时序。
+        desc.setAsync(false);
 
         String taskId;
         try {

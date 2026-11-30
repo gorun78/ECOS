@@ -65,13 +65,26 @@ public class DwWriteChannelService {
     private final ObjectProvider<EventBusService> eventBusProvider;
     private final ApplicationEventPublisher eventPublisher;
 
+    /** #10（2026-11-28）：行载荷落表器。用 ObjectProvider 保持既有构造签名兼容（可缺件）。 */
+    private final ObjectProvider<DwWriteChannelRowWriter> rowWriterProvider;
+
+    /**
+     * E50（2026-11-28 DIKCW 界面演练实证）：列元数据登记器。
+     * <p>写通道登记载体后需把载体的列同步进 {@code td_data_field}，否则本体映射
+     * （{@code /api/v1/datanet/metadata/fields/{resourceId}}）有表无列、智能映射 0 命中。
+     * 用 ObjectProvider 保持构造签名兼容（可缺件）。</p>
+     */
+    private final ObjectProvider<com.chinacreator.gzcm.engine.data.dao.MetadataDao> metadataDaoProvider;
+
     public DwWriteChannelService(DwWriteChannelIdempotencyMapper idempotencyMapper,
                                  DwCarrierCatalogMapper catalogMapper,
                                  DataResourceRepository dataResourceRepository,
                                  DwSchemaQualifier schemaQualifier,
                                  OlapEngineResolver olapEngineResolver,
                                  ObjectProvider<EventBusService> eventBusProvider,
-                                 ApplicationEventPublisher eventPublisher) {
+                                 ApplicationEventPublisher eventPublisher,
+                                 ObjectProvider<DwWriteChannelRowWriter> rowWriterProvider,
+                                 ObjectProvider<com.chinacreator.gzcm.engine.data.dao.MetadataDao> metadataDaoProvider) {
         this.idempotencyMapper = idempotencyMapper;
         this.catalogMapper = catalogMapper;
         this.dataResourceRepository = dataResourceRepository;
@@ -79,6 +92,8 @@ public class DwWriteChannelService {
         this.olapEngineResolver = olapEngineResolver;
         this.eventBusProvider = eventBusProvider;
         this.eventPublisher = eventPublisher;
+        this.rowWriterProvider = rowWriterProvider;
+        this.metadataDaoProvider = metadataDaoProvider;
     }
 
     /**
@@ -132,20 +147,54 @@ public class DwWriteChannelService {
         // ── 6) 载体登记（td_data_resource，V260 新列；幂等首行才执行）──
         String operator = (request.getOperator() == null || request.getOperator().isBlank())
                 ? "system" : request.getOperator();
-        DataResource carrier = new DataResource();
-        carrier.setResourceId(newAppId());
-        carrier.setResourceName(target.getQualifiedName());
-        String normalizedKind = normalizeKind(request.getStorageKind());
-        carrier.setResourceType(normalizedKind != null
-                && OlapEngineResolver.OLAP_KINDS.contains(normalizedKind) ? "OLAP_TABLE" : "TABLE");
-        carrier.setSourcePath(target.getQualifiedName());
-        carrier.setStatus("ACTIVE");
-        carrier.setLayer(dl.name());
-        carrier.setLayerBucket(request.getLayerBucket());
-        carrier.setCarrierRef(carrierRef);
-        carrier.setStorageKind(normalizedKind);
-        carrier.setCreateBy(operator);
-        dataResourceRepository.insert(carrier);
+        // E45（2026-11-28 DIKCW 界面演练实证）：此前无条件 insert，同一 schema.table
+        // 每次写入都新增一条载体行（一次演练留 8 条重复）。同一载体的分层是「对这张表的
+        // 判定」，不该随写入次数增长 ⇒ 已有同 source_path 行时改为就地更新 layer/bucket/
+        // datasource/storage_gkind，没有才插入；并把 id 交回写入台账（若需要）。
+        DataResource existingCarrier = dataResourceRepository.findBySourcePath(target.getQualifiedName());
+        String carrierResourceId;
+        if (existingCarrier != null && existingCarrier.getResourceId() != null) {
+            existingCarrier.setLayer(dl.name());
+            existingCarrier.setLayerBucket(request.getLayerBucket());
+            existingCarrier.setCarrierRef(carrierRef);
+            existingCarrier.setStorageKind(normalizeKind(request.getStorageKind()));
+            existingCarrier.setUpdateBy(operator);
+            dataResourceRepository.update(existingCarrier);
+            carrierResourceId = existingCarrier.getResourceId();
+            log.info("写通道载体已存在，就地改层（不新增行）：resourceId={} table={} layer={}",
+                    carrierResourceId, target.getQualifiedName(), dl.name());
+        } else {
+            DataResource carrier = new DataResource();
+            carrierResourceId = newAppId();
+            carrier.setResourceId(carrierResourceId);
+            carrier.setResourceName(target.getQualifiedName());
+            String normalizedKind = normalizeKind(request.getStorageKind());
+            carrier.setResourceType(normalizedKind != null
+                    && OlapEngineResolver.OLAP_KINDS.contains(normalizedKind) ? "OLAP_TABLE" : "TABLE");
+            carrier.setSourcePath(target.getQualifiedName());
+            carrier.setStatus("ACTIVE");
+            carrier.setLayer(dl.name());
+            carrier.setLayerBucket(request.getLayerBucket());
+            carrier.setCarrierRef(carrierRef);
+            carrier.setStorageKind(normalizedKind);
+            // #9（2026-11-28）：datasource_id 在 V19 建表即 NOT NULL，此前从不赋值 ⇒ INSERT 500
+            // （演练第九坑曾以 DROP NOT NULL 环境适配绕行）。真实语义＝载体来源数据源；
+            // 调用方给出则原样落库，缺省 "unknown"，使代码在列 NOT NULL / 可空两种库态均成功。
+            carrier.setDatasourceId(
+                    (request.getDatasourceId() == null || request.getDatasourceId().isBlank())
+                            ? "unknown" : request.getDatasourceId().trim());
+            carrier.setCreateBy(operator);
+            dataResourceRepository.insert(carrier);
+        }
+        // E50：载体列同步进 td_data_field（本体映射取列的来源）。仅列清单为空时补登，
+        // 避免每次写入重刷；information_schema 不可得则跳过（不阻塞主流程）。
+        syncCarrierFieldsIfAbsent(carrierResourceId, target.getSchema(), target.getTable(), operator);
+        // E43（2026-11-28 DIKCW 界面演练实证）：domain 此前只落幂等台账，不落业务行 ⇒
+        // 事实行 domain 恒为 DDL 默认 'default'，与调用方传入的 dom_proj 不符，跨域隔离失真。
+        // 归位：请求 domain 缺省时按载体 schema 归属推导，再回落 "default"。
+        String effectiveDomain = (request.getDomain() == null || request.getDomain().isBlank())
+                ? (domain == DwSchemaQualifier.Domain.BUSINESS ? "dom_default" : "default")
+                : request.getDomain().trim();
 
         // ── 7) 幂等台账登记（MC01 应用侧 UUID；唯一索引兜并发）───────
         String writeId = newAppId();
@@ -165,9 +214,23 @@ public class DwWriteChannelService {
         record.setUpdateTime(LocalDateTime.now());
         record.setVersionNo("1");
         record.setIsDeleted(0);
-        record.setDomain((request.getDomain() == null || request.getDomain().isBlank())
-                ? "default" : request.getDomain());
+        record.setDomain(effectiveDomain);
         idempotencyMapper.insert(record);
+
+        // ── 7.5) 行载荷落表（#10，2026-11-28）──────────────────────────
+        // rows 非空才执行；列白名单/标识符校验失败即抛（属主折 400/403），禁静默跳过。
+        // 幂等台账已登记 ⇒ 重放腿在上面直接回放，不会二次插入。
+        // E43：domain 不在调用方 rows 里时按请求 domain 注入（否则 DDL 默认 'default' 覆盖调用方语义）。
+        DwWriteChannelRowWriter rowWriter = rowWriterProvider == null ? null : rowWriterProvider.getIfAvailable();
+        if (rowWriter != null && request.getRows() != null && !request.getRows().isEmpty()) {
+            java.util.Map<String, Object> effectiveRows = new java.util.LinkedHashMap<>(request.getRows());
+            effectiveRows.putIfAbsent("domain", effectiveDomain);
+            int inserted = rowWriter.insertOne(target.getSchema(), target.getTable(), effectiveRows);
+            log.info("写通道行落表完成：writeId={} target={} rows=1 inserted={} domain={}",
+                    writeId, target.getQualifiedName(), inserted, effectiveDomain);
+        } else if (request.getRows() != null && !request.getRows().isEmpty()) {
+            log.warn("写通道收到 rows 但落表器未装配（rowWriter=null），本次仅登记不落表：writeId={}", writeId);
+        }
 
         // ── 8) ST06 审计事件（ecos.audit，失败不阻塞）────────────────
         publishAudit(writeId, idempotencyKey, traceId, dl.name(), carrierRef,
@@ -196,6 +259,59 @@ public class DwWriteChannelService {
     /** 层载体存在性（D-9 口径：carrier_ref 非空才算登记了载体）。 */
     private boolean declared(String layer) {
         return dataResourceRepository.countRegisteredCarriersByLayer(layer) > 0;
+    }
+
+    /**
+     * E50：把载体表的列同步进 {@code td_data_field}（仅当该资源尚无字段行时）。
+     *
+     * <p>为什么需要：本体映射的列下拉走 {@code GET /api/v1/datanet/metadata/fields/{resourceId}}，
+     * 它只读 {@code td_data_field}；写通道此前只登记载体不登记列 ⇒ 有表无列、智能映射 0 命中，
+     * I 层（本体）与 K 层（抽取）在界面上无法贯通。</p>
+     *
+     * <p>失败不阻塞：元数据不可得（非 PG 载体 / 表未建）只记 WARN，写入本身已成功。</p>
+     */
+    private void syncCarrierFieldsIfAbsent(String resourceId, String schema, String table, String operator) {
+        try {
+            com.chinacreator.gzcm.engine.data.dao.MetadataDao metadataDao =
+                    metadataDaoProvider == null ? null : metadataDaoProvider.getIfAvailable();
+            if (metadataDao == null || resourceId == null || schema == null || table == null) {
+                return;
+            }
+            java.util.List<com.chinacreator.gzcm.common.data.model.DataField> existing =
+                    metadataDao.getFields(resourceId);
+            if (existing != null && !existing.isEmpty()) {
+                return;
+            }
+            java.util.List<java.util.Map<String, Object>> cols = catalogMapper.listColumns(schema, table);
+            if (cols == null || cols.isEmpty()) {
+                log.warn("写通道列同步：information_schema 无列（schema={} table={}），跳过", schema, table);
+                return;
+            }
+            java.util.List<com.chinacreator.gzcm.common.data.model.DataField> fields = new java.util.ArrayList<>();
+            int order = 0;
+            for (java.util.Map<String, Object> c : cols) {
+                com.chinacreator.gzcm.common.data.model.DataField f =
+                        new com.chinacreator.gzcm.common.data.model.DataField();
+                f.setFieldId(newAppId());
+                f.setResourceId(resourceId);
+                f.setFieldName(str(c.get("columnName")));
+                f.setDataType(str(c.get("dataType")));
+                f.setNullable(!"NO".equalsIgnoreCase(str(c.get("isNullable"))));
+                f.setPrimaryKey(false);
+                f.setSortOrder(order++);
+                fields.add(f);
+            }
+            int n = metadataDao.insertFields(resourceId, fields);
+            log.info("写通道列同步完成：resourceId={} schema={} table={} columns={} inserted={}",
+                    resourceId, schema, table, fields.size(), n);
+        } catch (Exception e) {
+            log.warn("写通道列同步失败（不阻塞写入）：resourceId={} schema={} table={} err={}",
+                    resourceId, schema, table, e.getMessage());
+        }
+    }
+
+    private static String str(Object v) {
+        return v == null ? null : String.valueOf(v);
     }
 
     private void publishAudit(String writeId, String idempotencyKey, String traceId,

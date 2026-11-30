@@ -28,6 +28,7 @@ final class WriteChannelTestFixtures {
         OlapEngineResolver olapEngineResolver;
         EventBusService eventBus;
         ApplicationEventPublisher eventPublisher;
+        DwWriteChannelRowWriter rowWriter;
         DwWriteChannelService service;
 
         /** 装配被测服务（在 stub 完 mock 行为之后调用）。 */
@@ -36,9 +37,19 @@ final class WriteChannelTestFixtures {
             ObjectProvider<EventBusService> busProvider = (ObjectProvider<EventBusService>)
                     mock(ObjectProvider.class);
             when(busProvider.getIfAvailable()).thenReturn(eventBus);
+            // #10：默认不装配落表器（既有用例 rows 为空，行为不变）；需要落表的用例自行 stub 注入
+            ObjectProvider<DwWriteChannelRowWriter> rowWriterProvider = (ObjectProvider<DwWriteChannelRowWriter>)
+                    mock(ObjectProvider.class);
+            when(rowWriterProvider.getIfAvailable()).thenReturn(rowWriter);
+            // E50：列元数据登记器默认不装配（既有用例不涉及列同步，行为不变）
+            @SuppressWarnings("unchecked")
+            ObjectProvider<com.chinacreator.gzcm.engine.data.dao.MetadataDao> metadataDaoProvider =
+                    (ObjectProvider<com.chinacreator.gzcm.engine.data.dao.MetadataDao>)
+                            mock(ObjectProvider.class);
             service = new DwWriteChannelService(
                     idempotencyMapper, catalogMapper, dataResourceRepository,
-                    schemaQualifier, olapEngineResolver, busProvider, eventPublisher);
+                    schemaQualifier, olapEngineResolver, busProvider, eventPublisher, rowWriterProvider,
+                    metadataDaoProvider);
             return service;
         }
     }
@@ -53,6 +64,8 @@ final class WriteChannelTestFixtures {
         ctx.olapEngineResolver = new OlapEngineResolver(); // 未配置 OLAP 引擎
         ctx.eventBus = eventBus;
         ctx.eventPublisher = mock(ApplicationEventPublisher.class);
+        // #10：默认 null（不落表）；需要落表的用例自行 ctx.rowWriter = mock(...)
+        ctx.rowWriter = null;
         return ctx;
     }
 

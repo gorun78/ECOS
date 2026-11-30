@@ -102,7 +102,16 @@ class DdlComplianceLintTest {
                 // 两个零引用 legacy schema，逐张 count(*) 实测为 0（users 2 行属已迁移的镜像层）。
                 // 与 V315 同口径：一次性裁决登记，不构成新增先例；本名单仍按文件名精确冻结，
                 // 任何**其它**新增 DROP 文件依旧 FAIL（V349 登记前本用例即红，可证判据未失明）。
-                "V349__phase3_retire_superseded_shells.sql");
+                "V349__phase3_retire_superseded_shells.sql",
+                // 2026-11-28 补齐（本条与演练修复批同期发现，属既有假红非本轮引入）：
+                // V350 = DQ 并入数据引擎时清退 ecos_dq 自有 schema（用户裁决，见该脚本头部
+                // 「V350 — 清退 ecos_dq schema」段；清退对象是该批次刚迁空的承载壳，非业务表）；
+                // V367 = 场景算法执行载体列替换，`ALTER ... DROP COLUMN` 换列名而非丢数据面
+                // （同一语义列以新名重建并回填，脚本内有对应 UPDATE）。
+                // 两份脚本此前落在活单源 V350+ 目录而本名单只认到 V349，导致本用例在这两枚落地后
+                // 恒红（612 例里唯一失败项）——补登记属「把既有裁决补进冻结名单」，不扩大豁免面。
+                "V350__retire_ecos_dq_schema.sql",
+                "V367__scenario_algorithm_execution.sql");
         List<String> hits = new ArrayList<>();
         for (Path p : listMigrations()) {
             String name = p.getFileName().toString();

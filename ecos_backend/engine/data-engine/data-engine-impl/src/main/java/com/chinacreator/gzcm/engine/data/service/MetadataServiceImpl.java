@@ -32,6 +32,7 @@ public class MetadataServiceImpl implements MetadataService {
     private final DataSourceRepository dataSourceRepository;
     private final ConnectorFactory connectorFactory;
     private final ResourceSyncService resourceSyncService;
+    private final ColumnSyncService columnSyncService;
     private final DataSourceService dataSourceService;
 
     /**
@@ -43,11 +44,13 @@ public class MetadataServiceImpl implements MetadataService {
                                DataSourceRepository dataSourceRepository,
                                ConnectorFactory connectorFactory,
                                ResourceSyncService resourceSyncService,
+                               ColumnSyncService columnSyncService,
                                @Lazy DataSourceService dataSourceService) {
         this.metadataDao = metadataDao;
         this.dataSourceRepository = dataSourceRepository;
         this.connectorFactory = connectorFactory;
         this.resourceSyncService = resourceSyncService;
+        this.columnSyncService = columnSyncService;
         this.dataSourceService = dataSourceService;
     }
 
@@ -68,22 +71,44 @@ public class MetadataServiceImpl implements MetadataService {
                 ds.getOrgId(), ds.getDatasourceName());
 
         // 逐表落库（幂等 upsert）；行数不在此统计（rowCnt=null 保持 -1，由异步任务按 countMethod 统计）
+        // E20：表清单落库后同步列面（td_data_field 写面此前整体缺失，字段元数据恒空）
+        String effectiveConfig = resolvedConfig != null ? resolvedConfig : ds.getConnectionConfig();
         int ok = 0;
+        int columnsOk = 0;
         for (DataResource r : resources) {
             try {
-                resourceSyncService.syncResource(datasourceId, r, null);
+                String resourceId = resourceSyncService.syncResource(datasourceId, r, null);
                 ok++;
+                String objectRef = r.getSourcePath() != null && !r.getSourcePath().isBlank()
+                        ? r.getSourcePath() : r.getResourceName();
+                if (columnSyncService.syncResourceColumns(connector, effectiveConfig, resourceId, objectRef)
+                        == ColumnSyncService.Outcome.OK) {
+                    columnsOk++;
+                }
             } catch (Exception e) {
                 log.warn("资源 {} 落库失败: {}", r.getResourceName(), e.getMessage());
             }
         }
-        log.info("Collected metadata for datasource {}: {}/{} resources",
-                datasourceId, ok, resources.size());
+        log.info("Collected metadata for datasource {}: {}/{} resources, {}/{} column sets",
+                datasourceId, ok, resources.size(), columnsOk, ok);
         return ok;
     }
 
     @Override
     public List<DataField> getFields(String resourceId) {
-        return metadataDao.getFields(resourceId);
+        List<DataField> fields = metadataDao.getFields(resourceId);
+        if (fields != null && !fields.isEmpty()) {
+            return fields;
+        }
+        // E20 回落腿（2026-11-28）：同一物理表可能有多条登记行（采集写 RAW 行，
+        // 数据湖登记写 CURATED 行，resource_id 不同但 source_path 相同）。
+        // 采集只写 RAW 行 ⇒ 抽取链读 CURATED 行时字段恒空；沿 source_path 回落到
+        // 该物理表已采集的字段（不改变「拿不到就是空」的语义：同路径也无字段仍返回空）。
+        List<DataField> samePath = metadataDao.findFieldsBySameSourcePath(resourceId);
+        if (samePath != null && !samePath.isEmpty()) {
+            log.info("字段元数据沿 source_path 回落命中 resourceId={} fields={}", resourceId, samePath.size());
+            return samePath;
+        }
+        return fields == null ? List.of() : fields;
     }
 }
