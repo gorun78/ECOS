@@ -75,3 +75,16 @@ ecos_backend/_win_tasks/
 /.tmp-*
 !/.tmp-matrix-lib.cjs
 !/.tmp-d142/
+
+# 本机演练备份产物（2026-11-30）：pg_dump 全库快照（7MB+ 二进制）与一次性重置 SQL 属本机
+# 灾备/回放素材，不是交付件也不是审查证据（docs/ 白名单亦禁二进制）。需要回放时按
+# 演练记录 §附录 的 SQL 重建，不要把 dump 塞进 Git 历史（不可逆的体积成本）。
+/_win_tasks/backup/
+
+# 演练截图（2026-11-30 用户裁决）：文档目录规范 R5 禁 .png 入 docs/（图片走外部 CDN）。
+# 界面回显证据以同目录 ui-evidence.jsonl 为准；需要看图时按 ecos-tests/tests/e2e/dikcw-*.spec.ts
+# 重跑即可再生同名截图到该目录，不入 Git。
+/docs/**/screens/
+
+# 同 R5：勘察目录下的偶发截图（dom-probe 等）同样不入库，只留 html/json/txt 文本勘察件
+/docs/**/*.png
