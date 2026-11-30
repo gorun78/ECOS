@@ -1032,4 +1032,53 @@ public class WorkspaceDataDao extends JdbcTemplateDaoSupport {
                 "SELECT config_key, config_value FROM sys_config WHERE config_group = ? ORDER BY config_key",
                 group);
     }
+
+    // ═══════════════ 场景行动提案（DecisionGateway 底座；表 `ecos_control.ecos_scenario_decision_record`） ═══════════════
+
+    /** E-W5（2026-11-30 正式演练）：插入行动提案（PROPOSED），返回受影响行数。 */
+    public int insertScenarioAction(String id, String scenarioId, String forecastRunId,
+                                    String ownerUserId, String dueDate, String approverUserId,
+                                    java.math.BigDecimal expectedImpact, String controlMetric,
+                                    String description, String proposedBy) {
+        return jdbcTemplate.update(
+                "INSERT INTO ecos_control.ecos_scenario_decision_record "
+                        + "(id, scenario_id, forecast_run_id, owner_user_id, due_date, approver_user_id, "
+                        + "expected_impact, control_metric, action_plan_json, compliance_verdict, "
+                        + "proposed_by, create_by, update_by, domain, version_no) "
+                        + "VALUES (?, ?, ?, ?, CAST(? AS date), ?, ?, ?, ?, 'PENDING', ?, ?, ? , 'default', '1')",
+                id, scenarioId, forecastRunId, ownerUserId, dueDate, approverUserId,
+                expectedImpact, controlMetric, description, proposedBy, proposedBy, proposedBy);
+    }
+
+    /** 按主键取提案行（列表/审批回读）。 */
+    public java.util.Map<String, Object> findScenarioActionById(String id) {
+        List<java.util.Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, scenario_id, forecast_run_id, owner_user_id, due_date, approver_user_id, "
+                        + "expected_impact, control_metric, action_plan_json, compliance_verdict, "
+                        + "proposed_by, accepted_by, accepted_at, create_time "
+                        + "FROM ecos_control.ecos_scenario_decision_record WHERE id = ? AND is_deleted = 0",
+                id);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /** 场景下的提案列表（按创建时间倒序）。 */
+    public List<java.util.Map<String, Object>> listScenarioActions(String scenarioId) {
+        return jdbcTemplate.queryForList(
+                "SELECT id, scenario_id, forecast_run_id, owner_user_id, due_date, approver_user_id, "
+                        + "expected_impact, control_metric, action_plan_json, compliance_verdict, "
+                        + "proposed_by, accepted_by, accepted_at, create_time "
+                        + "FROM ecos_control.ecos_scenario_decision_record "
+                        + "WHERE scenario_id = ? AND is_deleted = 0 ORDER BY create_time DESC",
+                scenarioId);
+    }
+
+    /** 审批：置 accepted_by/accepted_at + compliance_verdict=ACCEPTED。 */
+    public int acceptScenarioAction(String id, String approver) {
+        return jdbcTemplate.update(
+                "UPDATE ecos_control.ecos_scenario_decision_record "
+                        + "SET accepted_by = ?, accepted_at = CURRENT_TIMESTAMP, compliance_verdict = 'ACCEPTED', "
+                        + "update_by = ?, update_time = CURRENT_TIMESTAMP, version_no = CAST((CAST(version_no AS integer) + 1) AS varchar) "
+                        + "WHERE id = ? AND is_deleted = 0",
+                approver, approver, id);
+    }
 }
