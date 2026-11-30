@@ -217,7 +217,7 @@ class Mc02TypeWhitelistTest {
     // 同批补 V371（Context 来源 RLS 策略种子）+ V372（旧内置 Agent 元数据模型名对齐）两枚纯 DML，
     // ⇒ 按实测订正 314→320（Mc02/Mc03/Dr 三枚同步；MigrationVersionUniquenessTest 走
     // MAX_BASELINE_VERSION=372 口径，不参与本锚）。两枚均零 CREATE/ALTER 类型头 ⇒ 类型白名单零新增。
-    private static final int SCRIPT_FLOOR = 320;
+    private static final int SCRIPT_FLOOR = 321;
     // 2026-11-23 场景工作台简化续：V362（新读端点 RLS 策略种子，纯 INSERT 无 DDL）落地
     // ⇒ 按实测订正 309→310（Mc02/Mc03/Dr 三枚同步）。
     // 2026-11-13 产品级逐功能验证批：V330~V332 三枚入库 ⇒ 按实测订正 275→282（四枚同批锚）。

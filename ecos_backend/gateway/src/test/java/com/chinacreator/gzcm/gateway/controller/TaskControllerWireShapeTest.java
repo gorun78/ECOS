@@ -130,7 +130,7 @@ class TaskControllerWireShapeTest {
     void mutationReceiptShapes() throws Exception {
         assertEquals(List.of("taskId", "status"),
                 keys(data(controller.submitTask(new TaskController.SubmitTaskRequest(
-                        "n", "ETL", "d", Map.of(), null)).getData())));
+                        "n", "ETL", "d", Map.of(), null, null)).getData())));
         assertEquals(List.of("taskId", "result"),
                 keys(data(controller.executeTask("t9").getData())));
         assertEquals("ASYNC_EXECUTING",

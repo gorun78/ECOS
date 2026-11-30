@@ -75,11 +75,15 @@ public class EntityTableMappingQueryService {
     }
 
     // ── PMO-E2 通用委托方法（供 Controller 调用）──
+    // #22（2026-11-28）：读面统一解包 PG jsonb 包裹 {"type":"jsonb","value":"..."}；
+    // 写面不动（?::jsonb 传参路径正确）。解包只认严格包裹形态，标量列原样透传。
     public List<Map<String, Object>> queryForList(String sql, Object... args) {
-        return dao.queryForList(sql, args);
+        return com.chinacreator.gzcm.runtime.core.database.support.JsonbColumns
+                .unwrapRows(dao.queryForList(sql, args));
     }
     public Map<String, Object> queryForMap(String sql, Object... args) {
-        return dao.queryForMap(sql, args);
+        return com.chinacreator.gzcm.runtime.core.database.support.JsonbColumns
+                .unwrapRow(dao.queryForMap(sql, args));
     }
     public <T> T queryForObject(String sql, Class<T> type, Object... args) {
         return dao.queryForObject(sql, type, args);

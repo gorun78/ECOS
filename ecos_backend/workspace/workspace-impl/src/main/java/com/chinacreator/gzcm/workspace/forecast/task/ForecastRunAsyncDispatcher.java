@@ -109,7 +109,7 @@ public class ForecastRunAsyncDispatcher {
         description.setTaskName("forecast-run:" + command.getScenarioId());
         description.setTaskType(TASK_TYPE);
         description.setDescription("预测 run 异步计算（H-6，PRD-09 §七-1 阈值转异步）");
-        description.setAsync(Boolean.TRUE);
+        description.setAsync(Boolean.FALSE);   // #15：本派发器自持派发（workspaceTaskExecutor + executeTask），禁双派发
         Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put(PARAM_COMMAND, paramsOf(command));
         description.setParameters(parameters);

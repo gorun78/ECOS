@@ -45,6 +45,36 @@ public class TaskManagementServiceImpl implements ITaskManagementService {
     private ITaskStatusCallback statusCallback;
     private ITaskPersistenceService persistenceService;
 
+    /**
+     * #15：async 任务派发池。守护线程、有界队列（256）、拒绝即显式 FAILED
+     * （见 {@link #dispatchAsync}）。禁无界队列——队列无限增长会把 OOM 伪装成「任务排队中」。
+     */
+    private final java.util.concurrent.ThreadPoolExecutor asyncDispatchPool =
+            new java.util.concurrent.ThreadPoolExecutor(
+                    1, 4, 60L, java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.LinkedBlockingQueue<>(256),
+                    r -> {
+                        Thread t = new Thread(r, "task-async-dispatch");
+                        t.setDaemon(true);
+                        return t;
+                    },
+                    new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
+
+    /** #15：池关闭（容器停机时不再接受新派发，已在跑的允许收尾）。 */
+    @jakarta.annotation.PreDestroy
+    public void shutdownAsyncPool() {
+        asyncDispatchPool.shutdown();
+        try {
+            if (!asyncDispatchPool.awaitTermination(20, java.util.concurrent.TimeUnit.SECONDS)) {
+                logger.warn("async 派发池 20s 未收尾，强制关闭（已提交任务可能中断）");
+                asyncDispatchPool.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            asyncDispatchPool.shutdownNow();
+        }
+    }
+
     @Override
     public String submitTask(TaskDescription taskDescription) throws TaskManagementException {
         String id = taskDescription.getTaskId();
@@ -81,7 +111,77 @@ public class TaskManagementServiceImpl implements ITaskManagementService {
         }
         
         logger.info("任务已提交: taskId={}, taskName={}", id, taskDescription.getTaskName());
+        // #15 修复（2026-11-28）：async=true 的任务此前只落库 PENDING 后无人派发（全仓
+        // 无 async 消费点），提交方必须再手工 POST /task/{id}/execute。此处统一收敛：
+        // async=true ⇒ 提交即交给派发线程池异步执行（不阻塞调用方）；
+        // async=false ⇒ 保持原语义，由调用方自行 executeTask（同步派发）。
+        if (Boolean.TRUE.equals(taskDescription.getAsync())) {
+            dispatchAsync(id);
+        }
         return id;
+    }
+
+    /**
+     * #15：async 任务派发（单线程守护池，队列满时拒绝并标 FAILED，不静默丢任务）。
+     *
+     * <p>派发前把状态置为 RUNNING 由 {@link #executeTask} 内部完成；本方法只负责
+     * 把执行挪出调用线程，异常一律落 FAILED + ERROR 日志（禁吞）。</p>
+     */
+    private void dispatchAsync(String taskId) {
+        // E34（2026-11-28）：凭证必须在**提交线程**捕获。async 执行腿跑在池线程上，
+        // 那里没有请求上下文 ⇒ CallerCredentialSource.current() 恒 EMPTY ⇒ 下游跨 JVM
+        // 调用（如 KB_PROFILE_GENERATE → datanet curated/observations）403。
+        // CallerCredentialSource.runWith 的纪律原文就写了这一条：载体必须在请求线程取。
+        //
+        // 注意：`current()` 内部读 spring-web 的 RequestContextHolder，而 runtime-task 模块
+        // 不（也不该）依赖 spring-web 才被 set 进 classpath；缺依赖时 `current()` 会抛
+        // NoClassDefFoundError（实测：单测里 ClassNotFound）。故此处用反射 + Throwable 兜住，
+        // 缺 spring-web 的宿主（如纯 runtime-task 单测）降级为 EMPTY 而非炸掉派发。
+        final com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.Carrier caller =
+                captureCallerCredentialSafely();
+        try {
+            asyncDispatchPool.submit(() ->
+                    com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.runWith(caller, () -> {
+                        try {
+                            executeTask(taskId);
+                        } catch (Exception e) {
+                            logger.error("异步派发执行失败 taskId={}", taskId, e);
+                            try {
+                                setStatus(taskId, TaskStatus.Status.FAILED);
+                            } catch (Exception ignored) {
+                                // 状态收敛失败仅记录，不掩盖原始执行异常
+                                logger.warn("异步派发失败后状态收敛也失败 taskId={}", taskId);
+                            }
+                        }
+                    }));
+            logger.info("异步任务已派发: taskId={} activeAsync={} credentialRelayed={}",
+                    taskId, asyncDispatchPool.getActiveCount(), caller != null && caller.present());
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // 队列满/池关闭：显式失败，禁止任务永久停在 PENDING
+            logger.error("异步派发被拒绝（队列已满或池已关闭）taskId={}", taskId, e);
+            setStatus(taskId, TaskStatus.Status.FAILED);
+        }
+    }
+
+    /**
+     * 安全取调用方凭证载体（E34）。
+     *
+     * <p>{@code CallerCredentialSource.current()} 的读请求上下文腿依赖 spring-web
+     * （{@code RequestContextHolder}）。runtime-task 本不需要 web 运行时（它既被 gateway
+     * 聚合加载，也被单独 task 引擎宿主使用），但若 classpath 上没 spring-web，
+     * 直接调用会抛 {@link NoClassDefFoundError}，把「派发一个任务」变成致命错误。
+     * 故此处兜住 {@link Throwable}（含 Error，正是 NoClassDefFoundError 的父类），
+     * 缺依赖即降级为 EMPTY —— 语义正确（确实没有请求上下文），派发不被阻断。</p>
+     */
+    private static com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.Carrier
+            captureCallerCredentialSafely() {
+        try {
+            return com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.current();
+        } catch (LinkageError | RuntimeException e) {
+            // 缺 spring-web（NoClassDefFoundError）或类初始化失败 → 无凭证可得，非错误
+            logger.debug("调用方凭证捕获不可用（宿主缺请求上下文能力），按无凭证派发: {}", e.toString());
+            return com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.Carrier.EMPTY;
+        }
     }
 
     @Override

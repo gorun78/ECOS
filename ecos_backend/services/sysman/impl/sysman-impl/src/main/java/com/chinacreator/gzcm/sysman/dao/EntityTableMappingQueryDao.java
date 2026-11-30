@@ -22,7 +22,10 @@ public class EntityTableMappingQueryDao extends com.chinacreator.gzcm.runtime.co
             sql = "SELECT * FROM ecos_entity_table_mapping ORDER BY created_at DESC";
             params = new Object[]{};
         }
-        return jdbcTemplate.queryForList(sql, params);
+        // #22（2026-11-28）：jsonb 列经 pgjdbc 读回是 {"type":"jsonb","value":"..."} 包裹，
+        // 不透传包裹给调用方（否则下游按原生数组解析必失败）——DAO 出口统一解包
+        return com.chinacreator.gzcm.runtime.core.database.support.JsonbColumns
+                .unwrapRows(jdbcTemplate.queryForList(sql, params));
     }
 
     public Integer countExistingMapping(String entityCode, String datasourceId, String resourceName) {
@@ -41,8 +44,10 @@ public class EntityTableMappingQueryDao extends com.chinacreator.gzcm.runtime.co
     }
 
     public Map<String, Object> getMappingById(String id) {
-        return jdbcTemplate.queryForMap(
-            "SELECT * FROM ecos_entity_table_mapping WHERE id=?", id);
+        // #22：同一解包口径（写后回显走这里）
+        return com.chinacreator.gzcm.runtime.core.database.support.JsonbColumns
+                .unwrapRow(jdbcTemplate.queryForMap(
+                        "SELECT * FROM ecos_entity_table_mapping WHERE id=?", id));
     }
 
     public Integer countMappingById(String id) {

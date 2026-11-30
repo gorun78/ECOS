@@ -32,7 +32,22 @@ public class ServiceEndpointResolver {
 
     private static final Logger log = LoggerFactory.getLogger(ServiceEndpointResolver.class);
     private static final String MANIFEST_CLASSPATH = "/route-manifest.json";
-    private static final String HOST = "http://localhost";
+
+    /**
+     * 服务间寻址主机（E36，2026-11-28 DIKCW 演练实证）。
+     *
+     * <p><b>缺陷背景</b>：原为 {@code static final "http://localhost"} 硬编码。Windows 上
+     * {@code localhost} 同时解析出 {@code ::1} 与 {@code 127.0.0.1} 两条记录，而 JDK
+     * {@link java.net.http.HttpClient}（{@code JdkClientHttpRequestFactory}）按解析顺序先试
+     * {@code ::1}；Spring Boot 内嵌 Tomcat 默认只绑 IPv4（{@code 0.0.0.0}）⇒ 连接被拒
+     * ⇒ kb 抽取拉 DW 层资源恒 {@code ECOS-DATA-041 I/O error ... : null}，
+     * 而同一 URL 用 curl 打完全正常（curl 会回退到 IPv4，HttpClient 不会）。
+     *
+     * <p>现默认 {@code 127.0.0.1} 走 IPv4 字面量，跳过名称解析；需要跨机部署时用
+     * {@code ecos.route.host} 显式覆写（含协议头，如 {@code http://10.0.0.7}）。</p>
+     */
+    @org.springframework.beans.factory.annotation.Value("${ecos.route.host:http://127.0.0.1}")
+    private String host = "http://127.0.0.1";
 
     private final ObjectMapper mapper = new ObjectMapper();
     private volatile Map<String, ManifestRef> cache;
@@ -88,7 +103,7 @@ public class ServiceEndpointResolver {
         boolean useService = requested == RouteMode.SERVICE
                 && ref.route != null && ref.route.equals("service");
         int port = useService ? ref.servicePort : ref.monolithPort;
-        return Optional.of(HOST + ":" + port);
+        return Optional.of(host + ":" + port);
     }
 
     /** E.5 覆写位接线（gateway 单体内 {@code @Autowired @Lazy}；独立 JAR 未装配即 null＝未覆写）。 */

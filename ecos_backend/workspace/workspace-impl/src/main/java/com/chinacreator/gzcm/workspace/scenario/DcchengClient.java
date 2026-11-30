@@ -281,6 +281,19 @@ public class DcchengClient {
             return data;
         } catch (IllegalStateException e) {
             throw e;
+        } catch (org.springframework.web.client.HttpStatusCodeException e) {
+            // E88（2026-11-29 CLI 演练实测）：下游 4xx = 入参非法/资源不存在等**业务错误**，
+            // 此前一律被包装成 COGNITIVE_UNAVAILABLE ⇒ 排障误判为引擎宕机
+            // （实测「x/y 必须等长且至少 2 个点」显示为「认知引擎暂不可用」）。
+            // 处置：4xx 透传为 IllegalStateException（400 语义 + 下游原文），仅 5xx/IO 算服务不可用。
+            String downstream = e.getResponseBodyAsString();
+            log.warn("dccheng 下游错误 {}: status={} body={}", path, e.getStatusCode(),
+                    downstream == null ? "" : downstream);
+            if (e.getStatusCode().is4xxClientError()) {
+                throw new IllegalStateException("dccheng 业务错误 status=" + e.getStatusCode().value()
+                        + " body=" + (downstream == null ? "" : downstream));
+            }
+            throw new CognitiveEngineUnavailableException("cognitive 服务不可用: " + e.getMessage(), e);
         } catch (Exception e) {
             log.warn("dccheng 调用失败 {}: {}", path, e.getMessage());
             // #142/B4-3e-41（D-B4-71 属主侧第二批，workspace 域）：下游认知服务调用失败＝

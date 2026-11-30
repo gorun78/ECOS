@@ -205,7 +205,7 @@ class DrBaselineColumnsTest {
 // V349 零 CREATE TABLE、零列定义 ⇒ 对基线列名录零贡献。
     // 2026-11-26 场景工作台下一步落地：V367~V370 落地时本锚漏改（实测 318 ≠ 314 恒红），
     // 同批补 V371/V372 两枚纯 DML ⇒ 按实测订正 314→320（Mc02/Mc03/Dr 三枚同步）。
-    private static final int SCRIPT_FLOOR = 320;
+    private static final int SCRIPT_FLOOR = 321;
     // 2026-11-23 场景工作台简化续：V362（新读端点 RLS 策略种子，纯 INSERT 无 DDL）落地
     // ⇒ 按实测订正 309→310（Mc02/Mc03/Dr 三枚同步）。
     // 2026-11-13 产品级逐功能验证批：V330~V332 三枚入库 ⇒ 按实测订正 275→282（四枚同批锚）。

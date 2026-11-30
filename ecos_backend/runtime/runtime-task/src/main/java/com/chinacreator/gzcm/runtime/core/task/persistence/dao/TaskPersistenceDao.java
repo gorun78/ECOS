@@ -115,8 +115,8 @@ public class TaskPersistenceDao extends JdbcTemplateDaoSupport {
                 "VALUES (?, ?, ?, ?, NOW(), NOW()) " +
                 "ON CONFLICT (\"TASK_ID\") DO UPDATE SET " +
                 "  \"PLAN_CONTENT\"=EXCLUDED.\"PLAN_CONTENT\", " +
-                "  \"EXECUTION_MODE\"=COALESCE(EXCLUDED.\"EXECUTION_MODE\", \"EXECUTION_MODE\"), " +
-                "  \"TARGET_NODE_ID\"=COALESCE(EXCLUDED.\"TARGET_NODE_ID\", \"TARGET_NODE_ID\"), " +
+                "  \"EXECUTION_MODE\"=COALESCE(EXCLUDED.\"EXECUTION_MODE\", " + T_PLAN + ".\"EXECUTION_MODE\"), " +
+                "  \"TARGET_NODE_ID\"=COALESCE(EXCLUDED.\"TARGET_NODE_ID\", " + T_PLAN + ".\"TARGET_NODE_ID\"), " +
                 "  \"UPDATED_TIME\"=NOW()";
         jdbcTemplate.update(sql,
                 plan.getTaskId(),

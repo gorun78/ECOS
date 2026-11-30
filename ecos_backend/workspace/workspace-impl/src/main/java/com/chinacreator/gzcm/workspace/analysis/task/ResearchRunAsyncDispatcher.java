@@ -72,7 +72,7 @@ public class ResearchRunAsyncDispatcher {
         params.put(PARAM_SCENARIO_ID, scenarioId);
         params.put(PARAM_BODY, body);
         description.setParameters(params);
-        description.setAsync(true);
+        description.setAsync(false);   // #15：本派发器自持派发（命名执行器 + executeTask），禁双派发
 
         String taskId;
         try {

@@ -150,7 +150,9 @@ public class TaskController {
 
     /** 提交请求体（params 为自由 JSON 配置，键面由提交方定义）。 */
     public record SubmitTaskRequest(String taskName, String taskType, String description,
-                                    Map<String, Object> params, Integer priority) {
+                                    Map<String, Object> params, Integer priority,
+                                    // #15（2026-11-28）：缺省 false 保持旧语义；true ⇒ 提交即派发
+                                    Boolean async) {
     }
 
     /** 批量操作请求体。 */
@@ -230,6 +232,10 @@ public class TaskController {
         taskDesc.setParameters(body.params());
         if (body.priority() != null) {
             taskDesc.setPriority(body.priority());
+        }
+        // #15：透传 async（true ⇒ runtime-task 提交即派发；缺省 false 保持旧语义）
+        if (body.async() != null) {
+            taskDesc.setAsync(body.async());
         }
 
         try {

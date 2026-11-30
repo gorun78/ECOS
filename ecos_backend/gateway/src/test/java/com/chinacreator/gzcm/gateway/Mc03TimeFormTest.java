@@ -188,7 +188,7 @@ class Mc03TimeFormTest {
     // 同批补 V371/V372 两枚纯 DML ⇒ 按实测订正 314→320（Mc02/Mc03/Dr 三枚同步）。
     // 两枚正文零 :: cast / ON CONFLICT / RETURNING / gen_random_uuid / JSONB 运算符 / 带时区时间形态
     //（注释中的判据名会被 stripLineComments 剥离），对 GOVERNED_PG_SYNTAX_PIN 零贡献。
-    private static final int SCRIPT_FLOOR = 320;
+    private static final int SCRIPT_FLOOR = 321;
     // 2026-11-23 场景工作台简化续：V362（新读端点 RLS 策略种子，纯 INSERT 无 DDL）落地
     // ⇒ 按实测订正 309→310（Mc02/Mc03/Dr 三枚同步）。
     // 2026-11-13 产品级逐功能验证批：V330~V332 三枚入库 ⇒ 按实测订正 275→282（四枚同批锚）。
