@@ -130,6 +130,10 @@ public class OntologyService {
         entity.setName(dto.getName() != null ? dto.getName() : "");
         entity.setDescription(dto.getDescription() != null ? dto.getDescription() : "");
         entity.setEntityType(dto.getEntityType() != null ? dto.getEntityType() : "MASTER");
+        // E10（2026-11-28）：domainId 落库（此前 DTO 层面即被丢弃）
+        if (dto.getDomainId() != null && !dto.getDomainId().isBlank()) {
+            entity.setDomainId(dto.getDomainId());
+        }
         entity.setSortOrder(1);
         try {
             repository.insertEntity(entity);
@@ -137,7 +141,7 @@ public class OntologyService {
             log.warn("Entity unique constraint violation: {} in ontology {}", entity.getCode(), ontologyId);
             throw e;
         }
-        log.info("Ontology entity created: {} [{}]", id, entity.getCode());
+        log.info("Ontology entity created: {} [{}] domainId={}", id, entity.getCode(), entity.getDomainId());
         return entityToVO(entity);
     }
 
@@ -183,6 +187,10 @@ public class OntologyService {
     public Optional<OntologyEntityVO> updateEntity(String entityId, OntologyEntitySaveDTO dto) {        return repository.findEntityById(entityId).map(existing -> {
             repository.updateEntity(entityId, dto.getCode(), dto.getName(),
                 dto.getDescription(), dto.getEntityType());
+            // E11（2026-11-28）：DTO 带 domainId 时同步改域（domain_id 与 domain 双列一致）
+            if (dto.getDomainId() != null && !dto.getDomainId().isBlank()) {
+                repository.updateEntityDomain(entityId, dto.getDomainId());
+            }
             return repository.findEntityById(entityId).map(this::entityToVO).orElse(null);
         });
     }

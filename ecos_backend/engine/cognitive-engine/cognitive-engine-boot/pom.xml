@@ -17,6 +17,17 @@
             <artifactId>cognitive-engine-impl</artifactId>
             <version>1.0.0-SNAPSHOT</version>
         </dependency>
+        <!-- E83（2026-11-29 CLI 演练实测）：cognitive-engine-impl 的 CognitiveConfigQueryService
+             构造注入 ISysConfigService，全仓唯一实现是 sysman-impl 的 SysConfigService。
+             impl 只声明了 sysman-api（接口），独立 boot 的 classpath 里没有实现 ⇒ 启动即
+             "No qualifying bean of type ISysConfigService" ⇒ APPLICATION FAILED TO START。
+             与 services/aiming（同注释「独立 aiming 需 sysman-impl 在 classpath 才装配成功」）
+             及 security-engine-boot 同款处置；gateway 本就依赖 sysman-impl，不影响生产构件。 -->
+        <dependency>
+            <groupId>com.chinacreator.gzcm</groupId>
+            <artifactId>sysman-impl</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>

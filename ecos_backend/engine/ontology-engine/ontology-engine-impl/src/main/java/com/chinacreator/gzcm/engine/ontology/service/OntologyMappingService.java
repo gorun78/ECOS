@@ -545,19 +545,43 @@ public class OntologyMappingService {
 
     /** 解析 field_mappings JSONB（可能是 PGobject / String / Map），与 Controller 旧版行为一致。 */
     @SuppressWarnings("unchecked")
+    /**
+     * 把 {@code field_mappings} 列解析为扩展属性 Map。
+     *
+     * <p><b>E79/E80（2026-11-29 演练实测）</b>：本列存在两种历史形态 ——
+     * ① 对象 {@code {"fieldMappings":[...],"datasetId":...}}（旧写入腿）；
+     * ② 裸数组 {@code [{source,target},...]}（新写入腿直接把 fieldMappings 落列）。
+     * 此前仅按 Map 反序列化，遇到裸数组恒返回空 Map ⇒ 契约端点回显 {@code fieldMappings:[]}、
+     * {@code datasetId} 错位取到 {@code domainCode}（实测值 "TABLE"）⇒ K 层判定「映射字段无一命中」。
+     * 故此处对数组形态折叠为 {@code {"fieldMappings": <数组>}}，两种形态等价消费。</p>
+     */
     private Map<String, Object> parseFieldMappings(Object fmObj) {
         if (fmObj == null) {
             return new LinkedHashMap<>();
         }
-        if (fmObj instanceof Map) {
-            return new LinkedHashMap<>((Map<String, Object>) fmObj);
+        Object decoded = fmObj;
+        if (!(fmObj instanceof Map) && !(fmObj instanceof List)) {
+            String text = String.valueOf(fmObj);
+            if (text.isBlank()) {
+                return new LinkedHashMap<>();
+            }
+            try {
+                decoded = MAPPER.readValue(text, Object.class);
+            } catch (Exception e) {
+                log.warn("field_mappings 解码失败，按空处理: {}", e.getMessage());
+                return new LinkedHashMap<>();
+            }
         }
-        try {
-            return MAPPER.readValue(String.valueOf(fmObj),
-                new com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String, Object>>() {});
-        } catch (Exception e) {
-            return new LinkedHashMap<>();
+        if (decoded instanceof Map<?, ?> map) {
+            return new LinkedHashMap<>((Map<String, Object>) map);
         }
+        if (decoded instanceof List<?> list) {
+            // 裸数组形态：折叠为扩展属性对象（E79/E80）
+            Map<String, Object> folded = new LinkedHashMap<>();
+            folded.put("fieldMappings", list);
+            return folded;
+        }
+        return new LinkedHashMap<>();
     }
 
     /** 把扩展属性里的 fieldMappings（List/Map/其他）转成 {@code Map<String,Object>} 列表。 */

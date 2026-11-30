@@ -47,7 +47,10 @@ public class OntologyMappingDao extends JdbcTemplateDaoSupport {
         }
         sql.append(" ORDER BY created_at DESC");
 
-        return jdbcTemplate.queryForList(sql.toString(), params.toArray());
+        // #22（2026-11-28）：jsonb 列经 pgjdbc 读回是 {"type":"jsonb","value":"..."} 包裹，
+        // 下游（kb 抽取）按原生数组解析，DAO 出口统一解包（与 sysman 同口径）
+        return com.chinacreator.gzcm.runtime.core.database.support.JsonbColumns
+                .unwrapRows(jdbcTemplate.queryForList(sql.toString(), params.toArray()));
     }
 
     /**
@@ -55,8 +58,9 @@ public class OntologyMappingDao extends JdbcTemplateDaoSupport {
      */
     public Map<String, Object> findMappingById(String id) {
         try {
-            return jdbcTemplate.queryForMap(
-                    "SELECT " + MAPPING_COLUMNS + " FROM ecos_entity_table_mapping WHERE id=?", id);
+            return com.chinacreator.gzcm.runtime.core.database.support.JsonbColumns
+                    .unwrapRow(jdbcTemplate.queryForMap(
+                            "SELECT " + MAPPING_COLUMNS + " FROM ecos_entity_table_mapping WHERE id=?", id));
         } catch (EmptyResultDataAccessException e) {
             return null;
         }
@@ -110,15 +114,22 @@ public class OntologyMappingDao extends JdbcTemplateDaoSupport {
 
     /**
      * 按本体 ID 查询映射契约全量（方案 §5.3「实例抽取入口」）原始行。
+     *
+     * <p><b>表名禁带 schema 前缀（E13，2026-11-27 演练实测修复）</b>：实体真身由本引擎写入
+     * 连接 search_path 首项 {@code ecos_control}（同仓 {@code OntologyEngineHealthDao} /
+     * {@code OntologyKgSyncDao} / {@code AutoDiscoverDao} 均不带前缀）；此前此处硬编码
+     * {@code ecos_ontology.ecos_ontology_entity}（该 schema 同名表为空）⇒ 按 ontologyId
+     * 过滤恒空 ⇒ kb 实例抽取 entityCount=0、图谱永无节点。</p>
      */
     public List<Map<String, Object>> listMappingsByOntology(String ontologyId) {
         String sql = "SELECT " + MAPPING_COLUMNS_ALIASED + " FROM ecos_entity_table_mapping m "
                 + "WHERE m.entity_code IN ("
-                + "SELECT e.id FROM ecos_ontology.ecos_ontology_entity e WHERE e.ontology_id = ? AND e.is_deleted = 0 "
+                + "SELECT e.id FROM ecos_ontology_entity e WHERE e.ontology_id = ? AND e.is_deleted = 0 "
                 + "UNION "
-                + "SELECT e.code FROM ecos_ontology.ecos_ontology_entity e WHERE e.ontology_id = ? AND e.is_deleted = 0"
+                + "SELECT e.code FROM ecos_ontology_entity e WHERE e.ontology_id = ? AND e.is_deleted = 0"
                 + ") ORDER BY m.created_at DESC";
-        return jdbcTemplate.queryForList(sql, ontologyId, ontologyId);
+        return com.chinacreator.gzcm.runtime.core.database.support.JsonbColumns
+                .unwrapRows(jdbcTemplate.queryForList(sql, ontologyId, ontologyId));
     }
 
     /**

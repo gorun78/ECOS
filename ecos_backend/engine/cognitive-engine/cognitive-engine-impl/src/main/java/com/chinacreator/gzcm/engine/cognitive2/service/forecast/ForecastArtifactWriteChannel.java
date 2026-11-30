@@ -155,6 +155,10 @@ public class ForecastArtifactWriteChannel {
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
+        // #8（2026-11-28）：此前只设 Content-Type，跨 JVM 调 gateway/data-engine 无凭证 ⇒ 401/504。
+        // 复用公共单源 CallerCredentialSource（Authorization + 四枚信任头，逐字中继不伪造主语）。
+        // 若在异步线程调用（无请求上下文），applyTo 原样不加头，仍由被调方 fail-closed——语义不变。
+        com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.applyTo(headers);
 
         Map<String, Object> resp;
         try {
@@ -193,6 +197,11 @@ public class ForecastArtifactWriteChannel {
                                           String requestIdempotencyKey,
                                           String requestContentHash) {
         Map<String, Object> row = new LinkedHashMap<>();
+        // E89（2026-11-29 CLI 演练实测）：表 ecos_dw.ecos_application_forecast_run 的 id 列
+        // 为 VARCHAR(36) NOT NULL 且无默认值，此前 headerRow 只写 forecast_run_id（64）却漏 id
+        // ⇒ 写通道 INSERT 报「null value in column "id" violates not-null constraint」，
+        // W4 预测运行恒 503。MC01 要求应用侧生成 UUID（DDL 禁 gen_random_uuid()），此处补齐。
+        row.put("id", java.util.UUID.randomUUID().toString());
         row.put("forecast_run_id", artifact.forecastRunId());
         row.put("scenario_id", scenarioId);
         row.put("run_type", runType == null ? "FORECAST" : runType);

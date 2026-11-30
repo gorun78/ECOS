@@ -130,7 +130,9 @@ public class SecurityEngineClient {
      */
     @Autowired
     public SecurityEngineClient(
-            @Value("${service.security.base-url:http://localhost:18081}") String baseUrl,
+            // E30（2026-11-28）：默认值从 18081（= sysman，无 policy-engine 路由）改为 8080
+            // （gateway 承 PolicyEngineController）。保留可配覆盖。
+            @Value("${service.security.base-url:http://localhost:8080}") String baseUrl,
             @Value("${service.security.timeout-ms:5000}") int timeoutMs) {
         this.baseUrl = baseUrl;
         this.timeoutMs = timeoutMs;
@@ -139,6 +141,18 @@ public class SecurityEngineClient {
         factory.setConnectTimeout(timeoutMs);
         factory.setReadTimeout(timeoutMs);
         this.serviceRestTemplate = new RestTemplate(factory);
+        // E41（2026-11-28 DIKCW 演练实证）：本模板自建、原是**裸模板无拦截器**，
+        // 出站不带 Authorization + 四信任头 ⇒ security 侧按匿名 403（ECOS-AUTH-010），
+        // 而本类把 4xx 折成 503「security 进程不可用」——排障时指向错误方向。
+        // 挂内联中继拦截器（与 kb/cognitive 同口径的单源实现，不跨模块引用其 config 类）。
+        this.serviceRestTemplate.setInterceptors(java.util.List.of(
+                (request, body, execution) -> {
+                    org.springframework.http.HttpHeaders headers = request.getHeaders();
+                    if (!headers.containsKey(org.springframework.http.HttpHeaders.AUTHORIZATION)) {
+                        com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.applyTo(headers);
+                    }
+                    return execution.execute(request, body);
+                }));
     }
 
     /**
@@ -248,11 +262,33 @@ public class SecurityEngineClient {
             }
             return exec;
         } catch (Exception e) {
+            // E41（2026-11-28）：区分「security 活着但拒绝了我们」与「security 真不可用」。
+            // 原实现一律归 unavailable ⇒ 对外的 503 文案说"进程不可用"，而真实原因可能是
+            // 403 缺信任头/无策略。排障时这条误导把问题指向了完全错误的方向（实测踩到）。
+            if (isHttpForbidden(e)) {
+                log.warn("SecurityEngineClient.applyRls DENY(403): entityType={} table={} reason={}",
+                        entityType, table, e.getMessage());
+                return RlsExecutionContract.Execution.unavailable(
+                        subject + "(security 应答 403 拒绝——鉴权/信任头问题，非进程不可用)");
+            }
             log.warn("SecurityEngineClient.applyRls UNAVAILABLE: entityType={} table={} reason={}",
                     entityType, table, e.getMessage());
             return RlsExecutionContract.Execution.unavailable(
                     subject + "(" + e.getClass().getSimpleName() + ": " + e.getMessage() + ")");
         }
+    }
+
+    /** 判定异常链里是否携带 HTTP 403（Spring 的 HttpClientErrorException.Forbidden 等）。 */
+    private static boolean isHttpForbidden(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof org.springframework.web.client.HttpClientErrorException hcee) {
+                return hcee.getStatusCode().value() == 403;
+            }
+            if (t.getCause() == t) {
+                break;
+            }
+        }
+        return false;
     }
 
     // ═══════════════ 2. CLS — 列级安全 ═══════════════

@@ -255,33 +255,57 @@ public class DiagnosticAgentController {
      * 接受前端格式 {@code {agentId, message, promptTemplate?, datasetContext?}}
      * 返回 {@code {success, source, responseText, thoughtTrace, logId}}。
      * 失败经 {@code AiErrorAdvice} 归类为 ECOS-AI-* 响应。
+     *
+     * <p><b>E12 修复（2026-11-28）</b>：此前对<b>任意</b> agentId 都拼一句
+     * 「🤖 Agent xxx 已收到您的消息」并置 {@code success=true}——即对不存在的 agent
+     * 也"成功"，属伪回答。现改为：</p>
+     * <ul>
+     *   <li>agentId 不在目录（{@code ecos_control.ecos_agent} 或内置 {@code diagnostic}）
+     *       ⇒ 404，不伪造成功；</li>
+     *   <li>目录 agent ⇒ 仍返回数据回显（本端点定位为「诊断数据回显」，不做 LLM 推理；
+     *       真 LLM 对话走 {@code /api/v1/agent-loop/chat} 或 {@code /api/v1/copilot/chat}），
+     *       但在响应里明确标注 {@code source=diagnostic-echo} 且正文首行标注"数据回显"，
+     *       避免被当作 LLM 答复。</li>
+     * </ul>
      */
     @PostMapping("/chat")
     public ApiResponse<ChatVO> chat(@RequestBody Map<String, Object> body) {
         String agentId = (String) body.getOrDefault("agentId", "diagnostic");
         String message = (String) body.getOrDefault("message", "");
 
+        // E12：先确认 agent 存在（目录表或内置诊断 Agent），不存在即 404
+        boolean exists = diagnosticAgentService.query(
+                "SELECT id FROM ecos_control.ecos_agent WHERE id = ? LIMIT 1",
+                (rs, _i) -> rs.getString("id"), agentId).size() > 0;
+        if (!exists && !"diagnostic".equals(agentId)) {
+            return ApiResponse.notFound("Agent " + agentId + " 不存在");
+        }
+
         List<GoalDeviationVO> deviations = queryGoalDeviations();
         StringBuilder response = new StringBuilder();
-        response.append("🤖 **Agent ").append(agentId).append("** 已收到您的消息：\n\n");
+        // E12：明确标注数据回显模式（非 LLM 生成），避免伪回答被当真
+        response.append("[诊断数据回显模式 · 非 LLM 生成，LLM 对话请用 /api/v1/agent-loop/chat]\n\n");
+        response.append("Agent ").append(agentId).append(" 收到消息：\n\n");
         response.append("> ").append(message).append("\n\n");
 
         // 收集诊断数据
         if (!deviations.isEmpty()) {
-            response.append("📊 **当前目标偏差：**\n");
+            response.append("当前目标偏差：\n");
             for (GoalDeviationVO d : deviations) {
                 response.append(String.format("- %s: 偏差 %.1f%% (%s)\n",
                     d.name(), d.deviationPct(), d.status()));
             }
+        } else {
+            response.append("当前无目标偏差记录。\n");
         }
 
-        // 思维链
+        // 思维链（如实标注为数据查询链，而非推理链）
         List<ChatThoughtVO> thoughtTrace = new ArrayList<>();
-        thoughtTrace.add(new ChatThoughtVO("analysis", "分析用户查询: " + message));
+        thoughtTrace.add(new ChatThoughtVO("analysis", "读取入参 message（长度 " + message.length() + "）"));
         thoughtTrace.add(new ChatThoughtVO("data", "查询偏差数据: " + deviations.size() + " 条记录"));
-        thoughtTrace.add(new ChatThoughtVO("response", "生成诊断建议"));
+        thoughtTrace.add(new ChatThoughtVO("response", "组装数据回显文本（未调用 LLM）"));
 
-        ChatVO result = new ChatVO(true, agentId, "chat-" + System.currentTimeMillis(),
+        ChatVO result = new ChatVO(true, "diagnostic-echo", "chat-" + System.currentTimeMillis(),
                 response.toString(), thoughtTrace);
         return ApiResponse.success(result);
     }

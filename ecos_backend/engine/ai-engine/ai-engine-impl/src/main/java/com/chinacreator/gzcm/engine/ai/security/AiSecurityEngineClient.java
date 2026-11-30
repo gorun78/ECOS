@@ -82,7 +82,9 @@ public class AiSecurityEngineClient {
     private final int timeoutMs;
 
     public AiSecurityEngineClient(
-            @Value("${service.security.base-url:http://localhost:18081}") String baseUrl,
+            // E30（2026-11-28）：默认值从 18081（= sysman，无 policy-engine 路由 ⇒ 403/401）
+            // 改为 8080（gateway 承 PolicyEngineController，实测 allow:true/source=opa）。
+            @Value("${service.security.base-url:http://localhost:8080}") String baseUrl,
             @Value("${service.security.timeout-ms:2000}") int timeoutMs,
             ObjectProvider<EventBusService> eventBusProvider) {
         this.baseUrl = baseUrl;

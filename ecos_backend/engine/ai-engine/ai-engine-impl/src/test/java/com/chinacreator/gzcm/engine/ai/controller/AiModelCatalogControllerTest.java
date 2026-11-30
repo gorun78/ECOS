@@ -155,7 +155,7 @@ class AiModelCatalogControllerTest {
 
     @Test
     @DisplayName("#18 注册/升版 → 载体不可用时 501 承流 + written=false（E-3 改造后）")
-    void registerFaceFallsBackTo501WhenTableMissing() {
+    void registerFaceFallsBackTo501WhenTableMissing() throws Exception {
         LLMGateway gateway = mock(LLMGateway.class);
         Map<String, Object> body = new java.util.LinkedHashMap<>();
         body.put("modelKey", "deepseek-chat");
@@ -178,7 +178,7 @@ class AiModelCatalogControllerTest {
 
     @Test
     @DisplayName("#18 注册/升版 → 载体可用 + 鉴权通过时真实写入，升版自增（E-3）")
-    void registerFaceWritesWhenTableReady() {
+    void registerFaceWritesWhenTableReady() throws Exception {
         LLMGateway gateway = mock(LLMGateway.class);
         LlmModelRegistryDao dao = mock(LlmModelRegistryDao.class);
         when(dao.tableReady()).thenReturn(true);
@@ -220,7 +220,7 @@ class AiModelCatalogControllerTest {
 
     @Test
     @DisplayName("#18 注册/升版 → OPA 裁决拒绝时零写入（fail-closed，E-3 角色级）")
-    void registerFaceRejectsWhenOpaDenies() {
+    void registerFaceRejectsWhenOpaDenies() throws Exception {
         LLMGateway gateway = mock(LLMGateway.class);
         LlmModelRegistryDao dao = mock(LlmModelRegistryDao.class);
         when(dao.tableReady()).thenReturn(true);
@@ -249,7 +249,7 @@ class AiModelCatalogControllerTest {
 
     @Test
     @DisplayName("#18 注册/升版 → 裁决链未装配时 fail-closed 拒绝（禁静默放行）")
-    void registerFaceFailsClosedWithoutSecurityClient() {
+    void registerFaceFailsClosedWithoutSecurityClient() throws Exception {
         LlmModelRegistryDao dao = mock(LlmModelRegistryDao.class);
         when(dao.tableReady()).thenReturn(true);
 

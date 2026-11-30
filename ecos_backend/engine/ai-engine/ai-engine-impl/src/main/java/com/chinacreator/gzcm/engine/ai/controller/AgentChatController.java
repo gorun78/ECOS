@@ -98,7 +98,18 @@ public class AgentChatController {
             resp.put("toolCalls", List.of());
             resp.put("sources", List.of());
             resp.put("sessionId", sessionId);
-
+            // E12（2026-11-28）：执行器报 success=false 时，响应体必须如实反映，
+            // 不得用 ApiResponse.success 把「占位执行器没干活」包装成 200 成功。
+            boolean ok = result.isSuccess();
+            resp.put("success", ok);
+            if (!ok) {
+                resp.put("errorCode", "ECOS-AI-501");
+                resp.put("stub", true);
+                log.warn("Agent chat 返回非成功结果（执行器未产出真实回答） agentId={} sessionId={}",
+                        agentId, sessionId);
+                return ApiResponse.success(
+                        result.getOutput() == null ? "agent 运行时未装配" : result.getOutput(), resp);
+            }
             return ApiResponse.success(resp);
         } catch (AgentRuntimeCapabilityUnavailableException e) {
             // F06-15：仅保留具体类型捕获；其余未捕获异常由 AiErrorAdvice 分类为 ECOS-AI-* 响应

@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.chinacreator.gzcm.common.base.ApiResponse;
+import com.chinacreator.gzcm.engine.ontology.dto.OntologyEntityDetailVO;
 import com.chinacreator.gzcm.engine.ontology.dto.OntologyEntityVO;
 import com.chinacreator.gzcm.engine.ontology.dto.OntologyMappingCreateDTO;
 import com.chinacreator.gzcm.engine.ontology.dto.OntologyMappingValidateDTO;
@@ -166,13 +167,18 @@ public class OntologyMappingController {
             return ApiResponse.badRequest("ONT-MAP-003: Failed to serialize field mappings: " + e.getMessage());
         }
 
+        // E71（2026-11-28 DIKCW 界面演练实证）：界面传的 objectTypeId 是实体主键（如 ent501），
+        // 而 K 层实例抽取的 C1 校验集合取本体快照 entity_codes（= 实体业务 code，如 custom_obj_2297），
+        // 直接落主键 ⇒ 抽取必判 UNKNOWN_ENTITY_TYPE ⇒ 图谱恒 0 节点。
+        // 归位：写库前把「实体主键」归一为「实体业务 code」；已是 code 或查不到则原样保留。
+        String entityCode = normalizeEntityCode(objectId);
         // Q2 裁决：materialized 未传时由 Service 按默认 true 落库；W2：透传非结构化文档锚点（可空）
-        mappingService.insertMapping(id, objectId, sourceName, sourceType, sourceUri,
+        mappingService.insertMapping(id, entityCode, sourceName, sourceType, sourceUri,
                 fieldMappingsJson, dto.getMaterialized(),
                 dto.getDocAnchorJson(), dto.getDocAnchorType());
 
         // 同步到 OntologyMappingStore 供 OntologyService.entityToMap() 读取
-        Map<String, Object> apiMap = buildApiMap(id, objectId, sourceType, sourceName, sourceUri,
+        Map<String, Object> apiMap = buildApiMap(id, entityCode, sourceType, sourceName, sourceUri,
                 extendedAttrs, description, status);
         // W2 新增：锚点字段同步放入 In-mem Store Map，保持与 DB 列一致（读路径兼容旧消费方）
         if (dto.getDocAnchorJson() != null && !dto.getDocAnchorJson().isBlank()) {
@@ -185,8 +191,32 @@ public class OntologyMappingController {
         mappingStoreRef.store.put(objectId, apiMap);
 
         OntologyMappingVO created = mappingService.findMappingByIdVO(id);
-        log.info("Ontology mapping created: {} objectTypeId={} datasetId={}", id, objectId, datasetId);
+        log.info("Ontology mapping created: {} objectTypeId={} entityCode={} datasetId={}",
+                id, objectId, entityCode, datasetId);
         return ApiResponse.success(created);
+    }
+
+    /**
+     * E71：把实体主键归一为实体业务 code（K 层 C1 校验集合的取值口径）。
+     *
+     * <p>本引擎 {@code ecos_ontology_entity} 的 {@code id}（如 {@code ent501}）与 {@code code}
+     * （如 {@code custom_obj_2297}）是两套标识；映射契约 {@code entity_code} 列被 kb-engine
+     * 实例抽取直接读作「实体类型 code」。界面以主键作为 objectTypeId 传入，故此处按 id 查 code。
+     * 查不到（或入参已是 code / 非本引擎实体）时原样返回，保证 API 只增不改的兼容性。
+     */
+    private String normalizeEntityCode(String objectId) {
+        if (objectId == null || objectId.isBlank()) {
+            return objectId;
+        }
+        try {
+            OntologyEntityDetailVO detail = ontologyService.getEntityDetailVO(objectId);
+            if (detail != null && detail.getCode() != null && !detail.getCode().isBlank()) {
+                return detail.getCode();
+            }
+        } catch (Exception e) {
+            log.warn("映射实体 code 归一失败（原样保留 id）: objectId={} err={}", objectId, e.getMessage());
+        }
+        return objectId;
     }
 
     /**

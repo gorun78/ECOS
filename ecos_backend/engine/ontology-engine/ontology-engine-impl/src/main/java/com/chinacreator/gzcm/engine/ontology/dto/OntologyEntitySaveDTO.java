@@ -22,4 +22,11 @@ public class OntologyEntitySaveDTO {
 
     /** 实体类型（默认 MASTER） */
     private String entityType;
+
+    /**
+     * 所属域 id（E10 修复，2026-11-28）——此前 {@code POST /ontology/objects} 收到
+     * {@code domainId} 却无字段承载，直接丢弃，导致建对象恒落 default 域。
+     * 语义：null ＝ 未指定（不写入，库默认）；非 null ＝ 写入 {@code domain_id}。
+     */
+    private String domainId;
 }

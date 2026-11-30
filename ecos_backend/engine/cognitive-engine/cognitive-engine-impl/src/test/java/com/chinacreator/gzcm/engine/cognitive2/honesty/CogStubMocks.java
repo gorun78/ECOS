@@ -17,7 +17,14 @@ import static org.mockito.Mockito.when;
 
 /**
  * 认知健康探测门禁的依赖替身工厂（本模块无 MockMvc / Spring 上下文，Controller 级断言直接构造）。
+ *
+ * <p><b>为什么抑制 {@code removal} 告警</b>：健康探测的<b>被测面</b>就是
+ * {@code CognitiveEngineHealthController} 对历史门面 {@link
+ * com.chinacreator.gzcm.runtime.llm.LLMGatewayService} 的依赖探测（该接口按 ARCH_SPEC §七-2
+ * 保留 ≥2 迭代后删除）。替身必须 mock 同一类型才有诊断意义，换新门面就测不到这条腿。
+ * 待门面正式删除时本类与 {@code CognitiveHealthProbeTest} 需同批改造。</p>
  */
+@SuppressWarnings("removal")
 final class CogStubMocks {
 
     private CogStubMocks() {}

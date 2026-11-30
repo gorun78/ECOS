@@ -41,7 +41,11 @@ import static org.mockito.Mockito.when;
  * </ol>
  *
  * <p>本模块无 MockMvc（禁引入），Controller 级断言 = 直接构造 + Mockito 替身。</p>
+ *
+ * <p><b>为何抑制 {@code removal}</b>：被测面本身就是健康控制器对历史门面
+ * {@code LLMGatewayService} 的依赖探测，替身须为同一类型（同 {@link CogStubMocks}）。</p>
  */
+@SuppressWarnings("removal")
 class CognitiveHealthProbeTest {
 
     private static final List<String> COMPONENTS =

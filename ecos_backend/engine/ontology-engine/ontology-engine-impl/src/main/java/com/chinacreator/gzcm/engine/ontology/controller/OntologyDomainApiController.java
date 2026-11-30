@@ -251,6 +251,8 @@ public class OntologyDomainApiController {
         e.setName(dto.getName());
         e.setDescription(dto.getDescription());
         e.setEntityType(dto.getEntityType());
+        // E10（2026-11-28）：domainId 此前在此被丢弃，导致 POST /ontology/objects 建对象恒落 default 域
+        e.setDomainId(dto.getDomainId());
         return e;
     }
 

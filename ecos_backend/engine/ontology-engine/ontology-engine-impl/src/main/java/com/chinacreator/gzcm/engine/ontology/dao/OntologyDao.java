@@ -118,12 +118,17 @@ public class OntologyDao extends JdbcTemplateDaoSupport {
     }
 
     public int insertEntity(OntologyEntity entity) {
+        // E11（2026-11-28）：domain_id 与 domain 双列同写——此前只写 domain_id，
+        // domain 恒落 DDL 默认 'default'，实体改域后该列仍 default（双事实源分裂）。
+        // domain 取 domain_id 的映射域码（无 domain_id 时保持库默认，不显式写）。
         return jdbcTemplate.update("""
-            INSERT INTO ecos_ontology_entity (id, ontology_id, code, name, description, entity_type, sort_order, domain_id, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+            INSERT INTO ecos_ontology_entity (id, ontology_id, code, name, description, entity_type, sort_order, domain_id, domain, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?,
+                    COALESCE((SELECT d.code FROM ecos_domain d WHERE d.id = ?), 'default'),
+                    NOW(), NOW())
             """, entity.getId(), entity.getOntologyId(), entity.getCode(),
             entity.getName(), entity.getDescription(), entity.getEntityType(), entity.getSortOrder(),
-            entity.getDomainId());
+            entity.getDomainId(), entity.getDomainId());
     }
 
     public int updateEntity(String id, String code, String name, String description, String entityType) {
@@ -136,6 +141,24 @@ public class OntologyDao extends JdbcTemplateDaoSupport {
                 updated_at = NOW()
             WHERE id = ?
             """, code, name, description, entityType, id);
+    }
+
+    /**
+     * E11（2026-11-28）：改域——同时写 {@code domain_id} 与它的域码到 {@code domain}，
+     * 保证两列永不分裂（此前 old 列停在 'default'）。
+     *
+     * @param id       实体主键
+     * @param domainId 目标域主键（null = 清空归属，domain 回落 'default'）
+     * @return 影响行数
+     */
+    public int updateEntityDomain(String id, String domainId) {
+        return jdbcTemplate.update("""
+            UPDATE ecos_ontology_entity SET
+                domain_id = ?,
+                domain = COALESCE((SELECT d.code FROM ecos_domain d WHERE d.id = ?), 'default'),
+                updated_at = NOW()
+            WHERE id = ?
+            """, domainId, domainId, id);
     }
 
     public int deleteEntity(String id) {
@@ -379,12 +402,6 @@ public class OntologyDao extends JdbcTemplateDaoSupport {
     public List<OntologyEntity> findAllEntities() {
         return jdbcTemplate.query(
             "SELECT * FROM ecos_ontology_entity WHERE is_deleted = 0 ORDER BY sort_order", ENTITY_MAPPER);
-    }
-
-    public int updateEntityDomain(String entityId, String domainId) {
-        return jdbcTemplate.update(
-            "UPDATE ecos_ontology_entity SET domain_id = ?, updated_at = NOW() WHERE id = ?",
-            domainId, entityId);
     }
 
     public List<Map<String, Object>> findAllRelationshipEdges() {
