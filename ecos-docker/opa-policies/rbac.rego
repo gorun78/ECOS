@@ -179,3 +179,37 @@ allow {
     input.action == "ai:model:register"
     is_ai_model_admin
 }
+
+# ═══ KB 检索裁决面（2026-11-28 #17 收口，用户授权「按最小面补齐」）═══
+# 裁决链：KnowledgeRetrievalQueryService.search/answer
+# → KnowledgeNavSecurityEngineClient.evaluatePolicy(action, attrs)
+# → policy-engine/evaluate(policy=rbac) → 本包。
+#
+# 载荷形态：payload 由 KnowledgeNavSecurityEngineClient 构造 —— 顶层只有
+# {action, subject:{userId, tenantId, role}}（真实当前角色，strings 见 currentRoleOrDefault），
+# **没有**顶层 role，与 scenario:* / ai:guardrail:* 同形的"角色在 subject 里"。
+#
+# 无此规则时：default allow = false ⇒ kb.retrieval.search / kb.retrieval.answer
+# 恒 EVALUATED_DENY ⇒ 403 ECOS-KB-062，检索与问答两条腿都不可用
+# （2026-11-27 演练 §十一 #17 实测；rbac.rego 全 181 行零命中 "kb."）。
+#
+# 分级（用户裁决「读面与 scenario:read 同级」）：
+#   kb.retrieval.search / answer 属读面，已认证即可；
+#   写面（kb:write 等）不在本次授权面内，仍走各自裁决通道。
+# 判据只认"已认证"：subject.userId 非空且非 anonymous。当前客户端恒填
+# currentUserIdOrAnonymous()，anonymous 由该函数自身保证不会出现（无 token 时
+# 直接 unevaluated），此处仍显式判一次，防未来改客户端时误放匿名。
+is_authenticated_kb_subject {
+    input.subject.userId != ""
+    input.subject.userId != "anonymous"
+}
+
+allow {
+    input.action == "kb.retrieval.search"
+    is_authenticated_kb_subject
+}
+
+allow {
+    input.action == "kb.retrieval.answer"
+    is_authenticated_kb_subject
+}

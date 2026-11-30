@@ -68,7 +68,12 @@ public class KnowledgeNavSecurityEngineClient {
     private final EventBusService eventBus;
 
     public KnowledgeNavSecurityEngineClient(
-            @Value("${service.security.base-url:http://localhost:18081}") String baseUrl,
+            // E30（2026-11-28）：默认值原为 http://localhost:18081（单 JAR 时代的 security 名义端口），
+            // 但 v2 拓扑里 18081 是 **sysman**（无 policy-engine/evaluate 路由 ⇒ 401/404），
+            // security 的 PolicyEngineController 实际随 gateway:8080 承载。
+            // 实测：18081 直打 → 401；8080 → allow:true/EVALUATED_ALLOW/source=opa。
+            // 保留可配（service.security.base-url），只把默认值钉到真实载体。
+            @Value("${service.security.base-url:http://localhost:8080}") String baseUrl,
             @Value("${service.security.timeout-ms:5000}") int timeoutMs,
             @Autowired(required = false) RestTemplate serviceRestTemplate,
             @Autowired(required = false) EventBusService eventBus) {
