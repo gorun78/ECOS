@@ -75,7 +75,9 @@ const CASES: RouteCase[] = [
   { key: 'knowledge_view', hash: '#/knowledge_view', kind: 'render' },
   { key: 'agent_studio(redirect)', hash: '#/agent_studio', kind: 'redirect', expectHash: '#/ai-workbench' },
   { key: 'ai-workbench', hash: '#/ai-workbench', kind: 'render' },
-  { key: 'chatbot_studio', hash: '#/chatbot_studio', kind: 'render' },
+  // 2026-11-30 用户裁决：智能体回归 AI 工作台页内 Tab（?tab=chatbotStudio），
+  // /chatbot_studio 降级为旧书签兼容重定向 —— 不再是独立渲染页。
+  { key: 'chatbot_studio(redirect)', hash: '#/chatbot_studio', kind: 'redirect', expectHash: '#/ai-workbench?tab=chatbotStudio' },
   { key: 'workshop', hash: '#/workshop', kind: 'render' },
   { key: 'agent_mesh', hash: '#/agent_mesh', kind: 'render' },
   { key: 'agent-builder(no id)', hash: '#/agent-builder', kind: 'render' },
