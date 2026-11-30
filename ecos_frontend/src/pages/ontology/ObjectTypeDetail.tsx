@@ -13,6 +13,7 @@ import { useTheme } from '../../components/ThemeContext';
 import { Compass, Trash2, AlertTriangle, GitPullRequest } from 'lucide-react';
 import DynamicIcon from '../../components/ontology/DynamicIcon';
 import { fetchMappings, createMapping, updateMapping, fetchLineageImpact, updateEntity, reassignObjectDomain, fetchDwDatasetColumns, validateEntityMappings, buildDocAnchorPayload } from '../../services/ontologyApi';
+import { createProperty } from '../../services/ontology/ontologyModelApi';
 
 import type { ObjectType, PropertyType, Dataset, DatasetColumn, LinkType, ActionType, SharedProperty, InterfaceType, OntologyDomain, OntologyMappingRecord, LineageImpactResult } from '../../types/ontology';
 import type { DocAnchor, DocAnchorType, MappingValidationReport } from '../../types/ontology';
@@ -174,18 +175,40 @@ export default function ObjectTypeView({
         docAnchorType: anchorPayload.type,
       };
       if (mappingRecord) {
+        // E49 同批：更新腿同样补齐目标表三元组，避免「换数据源后仍指向旧表/空表」。
+        const updTarget = baseDataset?.name || '';
+        const updDot = updTarget.indexOf('.');
         const updated = await updateMapping(mappingRecord.id, {
           fieldMappings,
           propertyMappings: propMappings,
           description: mappingRecord.description,
+          sourceName: updDot > 0 ? updTarget.slice(updDot + 1) : updTarget,
+          sourceType: 'TABLE',
+          sourceUri: updTarget,
+          // E55（2026-11-28 DIKCW 界面演练实证）：K 层抽取只认 status=published 的映射契约，
+          // 而本轮之前前端无任何发布入口 ⇒ 选不出契约、抽取恒 0。保存即发布（工程内无审批流时等价）。
+          status: 'published',
           ...anchorFields,
         });
         setMappingRecord(updated);
       } else {
+        // E49（2026-11-28 DIKCW 界面演练实证）：此前只传 objectTypeId/datasetId/propertyMappings，
+        // 后端 sourceName/sourceType/sourceUri 缺省 ⇒ entity_table_mapping.resource_name（NOT NULL，默认 ''）
+        // 落空、datasource_id 落空、field_mappings 空 ⇒ 界面「映射已保存」但库内是空壳，I→K 链路取不到目标表。
+        // 归位：目标表名与 schema 从所选 DW 数据对象推导（CURATED 载体的 name 即 schema.table）。
+        const targetName = baseDataset?.name || '';
+        const dot = targetName.indexOf('.');
+        const targetSchema = dot > 0 ? targetName.slice(0, dot) : undefined;
+        const targetTable = dot > 0 ? targetName.slice(dot + 1) : targetName;
         const created = await createMapping({
           objectTypeId: objectType.id,
           datasetId: mapping.datasetId,
           propertyMappings: propMappings,
+          sourceName: targetTable,
+          sourceType: 'TABLE',
+          sourceUri: targetSchema ? `${targetSchema}.${targetTable}` : targetName,
+          // E55 同批：新建即发布，K 层抽取才能选中本契约
+          status: 'published',
           ...anchorFields,
         });
         setMappingRecord(created);
@@ -338,6 +361,20 @@ export default function ObjectTypeView({
     };
     onUpdate({ ...objectType, properties: [...objectType.properties, newProp] });
     setNewPropName('');
+    // E52（2026-11-28 DIKCW 界面演练实证）：此前只改本地状态，属性从不落库
+    // （ecos_ontology_property 0 行）⇒ 刷新即丢 + 智能映射无属性可匹配。
+    // 归位：同批 POST /api/v1/ecos/entities/{entityId}/properties；失败仅告警不回滚本地。
+    void createProperty(objectType.id, {
+      code: newProp.apiName,
+      name: newPropName,
+      description: t('ow.prop.defaultDescription'),
+      propertyType: newPropType.toUpperCase(),
+      requiredFlag: 0,
+      searchableFlag: 0,
+      sortOrder: objectType.properties.length + 1,
+    }).catch((err: unknown) => {
+      onToast?.('error', String((err as { message?: string } | undefined)?.message || err));
+    });
   };
 
   const handleRemoveProperty = (propId: string) => {

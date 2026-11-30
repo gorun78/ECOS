@@ -151,9 +151,16 @@ export async function createBelief(body: {
   domain: string;
   distribution: DistributionPoint[];
 }) {
+  // E59（2026-11-28 DIKCW 界面演练实证）：后端 BeliefSaveDTO 字段名为 discreteDistribution，
+  // 前端此前直传 distribution ⇒ 400「COG-400: discreteDistribution 必填且非空」，
+  // 界面「保存」后库内恒 0 行。此处按后端契约改名（响应侧仍回 distribution，兼容展示）。
   return apiFetchData(`${COGNITIVE_BASE}/beliefs`, {
     method: "POST",
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      variableName: body.variableName,
+      domain: body.domain,
+      discreteDistribution: body.distribution,
+    }),
   });
 }
 
@@ -168,9 +175,13 @@ export async function overrideBelief(variable: string, body: {
   distribution: DistributionPoint[];
   reason: string;
 }) {
+  // E59 同批：Override DTO 同为 discreteDistribution + overrideReason（前端曾发 distribution/reason）
   return apiFetchData(`${COGNITIVE_BASE}/beliefs/${encodeURIComponent(variable)}/override`, {
     method: "POST",
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      discreteDistribution: body.distribution,
+      overrideReason: body.reason,
+    }),
   });
 }
 

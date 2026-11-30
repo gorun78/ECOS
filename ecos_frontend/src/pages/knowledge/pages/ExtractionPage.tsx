@@ -119,6 +119,38 @@ export default function ExtractionPage() {
   /** 后端拉取可用（contract published loading 或 error） */
   const mappingsAvailable = mappings.length > 0 && !mappingsError;
 
+  // ── E57（2026-11-28 DIKCW 界面演练）：本体快照重建 ──
+  // 快照原先只由 Kafka「本体发布事件」写入，纯界面路径上恒为空 ⇒ 抽取 NO_SNAPSHOT。
+  // 这里提供界面按钮，由知识侧读本体最新已发布版本并写自己的快照表（不跨写本体表）。
+  const [snapOntologyId, setSnapOntologyId] = useState('ont001');
+  const [snapBusy, setSnapBusy] = useState(false);
+  const [snapMsg, setSnapMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const rebuildSnapshot = async () => {
+    const oid = snapOntologyId.trim();
+    if (!oid) return;
+    setSnapBusy(true);
+    setSnapMsg(null);
+    try {
+      const r = await apiFetchData<{ entityCount?: number; relationCount?: number; versionNo?: string }>(
+        '/api/v1/knowledge/extract/ontology-snapshot/rebuild',
+        { method: 'POST', body: JSON.stringify({ ontologyId: oid }) },
+      );
+      setSnapMsg({
+        ok: true,
+        text: t('knowledge.extract.snapshot.ok', {
+          entities: String(r?.entityCount ?? 0),
+          relations: String(r?.relationCount ?? 0),
+          version: String(r?.versionNo ?? '—'),
+        }),
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setSnapMsg({ ok: false, text: t('knowledge.extract.snapshot.fail', { msg }) });
+    } finally {
+      setSnapBusy(false);
+    }
+  };
+
   /** 轮询真实抽取状态（fetchExtractStatus），有界重试；未达终态不谎报完成。 */
   const pollExtractStatus = useCallback((taskId: string) => {
     const INTERVAL_MS = 3000;
@@ -261,7 +293,9 @@ export default function ExtractionPage() {
                 <select
                   value={selectedMappingId}
                   onChange={(e) => { setSelectedMappingId(e.target.value); setSubmitResult(null); }}
-                  disabled
+                  // E56（2026-11-28 DIKCW 界面演练实证）：此前恒 disabled ⇒ 即使有已发布契约，
+                  // 界面上也选不出来、抽取链路在 UI 上不可达。改为「无可用契约才禁用」。
+                  disabled={!mappingsAvailable}
                   className={`w-full px-2.5 py-1.5 text-[11px] rounded border outline-none disabled:opacity-50 ${styles.inputBg} ${styles.inputBorder} ${mappingsAvailable ? styles.inputText : styles.muted}`}
                   title={mappingsError || ''}
                 >
@@ -287,6 +321,33 @@ export default function ExtractionPage() {
                 <p className={`text-[10px] font-mono ${styles.warningText}`}>
                   {t('knowledge.extract.mapping_unavailable_hint')}
                 </p>
+              )}
+            </div>
+
+            {/* E57：本体快照重建（K 层抽取前置；界面可操作，不依赖 Kafka 发布事件） */}
+            <div className="space-y-1.5">
+              <label className={`text-[10px] font-bold uppercase tracking-wider ${styles.cardTextMuted}`}>
+                {t('knowledge.extract.snapshot.rebuild')}
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  value={snapOntologyId}
+                  onChange={(e) => setSnapOntologyId(e.target.value)}
+                  placeholder={t('knowledge.extract.snapshot.ontology_ph')}
+                  className={`w-40 px-2.5 py-1.5 text-[11px] rounded border outline-none ${styles.inputBg} ${styles.inputBorder} ${styles.inputText}`}
+                />
+                <button
+                  type="button"
+                  onClick={() => void rebuildSnapshot()}
+                  disabled={snapBusy}
+                  className={`px-2.5 py-1.5 text-[11px] rounded border cursor-pointer disabled:opacity-50 ${styles.accentBg} ${styles.accentSolidText} ${styles.accentBorder}`}
+                >
+                  {snapBusy ? t('knowledge.extract.snapshot.rebuilding') : t('knowledge.extract.snapshot.rebuild')}
+                </button>
+              </div>
+              <p className={`text-[10px] ${styles.cardTextMuted}`}>{t('knowledge.extract.snapshot.hint')}</p>
+              {snapMsg && (
+                <p className={`text-[10px] font-mono ${snapMsg.ok ? styles.accentText : styles.dangerText}`}>{snapMsg.text}</p>
               )}
             </div>
 

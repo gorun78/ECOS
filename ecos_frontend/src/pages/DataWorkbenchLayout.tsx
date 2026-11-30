@@ -22,6 +22,7 @@ import ConnectionsTab from './data-workbench/tabs/ConnectionsTab';
 import DataLineageTab from './data-workbench/tabs/DataLineageTab';
 import PipelineBuilderTab from './data-workbench/tabs/PipelineBuilderTab';
 import EngineConfigTab from './data-workbench/tabs/EngineConfigTab';
+import FactWriteTab from './data-workbench/tabs/FactWriteTab';
 import { AddConnectionModal, AddSyncModal } from './data-workbench/Modals';
 import { useDataWorkbench } from './data-workbench/hooks/useDataWorkbench';
 
@@ -42,7 +43,7 @@ function TabLoading() {
   );
 }
 
-type TabName = 'connections' | 'pipeline-builder' | 'health' | 'lineage' | 'data-assets' | 'engine-config';
+type TabName = 'connections' | 'pipeline-builder' | 'health' | 'lineage' | 'data-assets' | 'engine-config' | 'fact-write';
 
 /** 侧边栏条目：切换工作台内 tab。 */
 interface SideTabItem {
@@ -72,6 +73,8 @@ const TAB_CONFIG: SideTabItem[] = [
   { id: 'health', icon: 'ShieldAlert', i18nKey: 'dw.tab.health' },
   { id: 'lineage', icon: 'Workflow', i18nKey: 'dw.tab.lineage' },
   { id: 'data-assets', icon: 'Package', i18nKey: 'dw.tab.data_assets' },
+  // 2026-11-28 DIKCW 演练补齐：业务域写通道此前只有 REST 没有界面入口（D 层事实发布断链）
+  { id: 'fact-write', icon: 'Upload', i18nKey: 'dw.tab.fact_write' },
 ];
 
 /** 侧边栏底部入口（与主菜单同一样式与选中态）。 */
@@ -164,6 +167,7 @@ export default function DataWorkbenchLayout({
             </Suspense>
           )}
           {activeTab === 'engine-config' && <EngineConfigTab showToast={showToast} />}
+          {activeTab === 'fact-write' && <FactWriteTab showToast={showToast} />}
         </div>
       </div>
       {/* Modals */}

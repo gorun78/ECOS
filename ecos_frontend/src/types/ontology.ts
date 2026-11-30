@@ -363,6 +363,8 @@ export interface CreateMappingDTO {
   sourceName?: string;
   sourceUri?: string;
   description?: string;
+  /** E55：契约状态；K 层抽取只消费 published（后端缺省 ACTIVE） */
+  status?: string;
   /** 非结构化文档锚点 JSON 字符串（W2 新增，可选） */
   docAnchorJson?: string;
   /** 锚点类型：TABLE / DOC_ONLY / MIXED（W2 新增，可选） */

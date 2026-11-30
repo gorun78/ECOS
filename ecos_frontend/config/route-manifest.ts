@@ -112,6 +112,16 @@ export const ROUTE_MANIFEST: readonly RouteManifestEntry[] = Object.freeze([
   { prefix: "/api/v1/knowledge/stats", engine: "gateway", port: 8080, directInDev: false, directWhenFlag: false, alwaysGateway: false, streaming: false, viteFallback: true },
   { prefix: "/api/v1/knowledge/engine-config", engine: "gateway", port: 8080, directInDev: false, directWhenFlag: false, alwaysGateway: false, streaming: false, viteFallback: true },
   { prefix: "/api/v1/knowledge/health", engine: "gateway", port: 8080, directInDev: false, directWhenFlag: false, alwaysGateway: false, streaming: false, viteFallback: true },
+  // E57（2026-11-28 DIKCW）：本体快照重建端点在 gateway 进程内的 kb-engine；
+  // 若落 `/api/v1/knowledge` 兜底会直连 :18086(dccheng) ⇒ 404。故单列更具体前缀 → gateway。
+  { prefix: "/api/v1/knowledge/extract/ontology-snapshot", engine: "gateway", port: 8080, directInDev: false, directWhenFlag: false, alwaysGateway: false, streaming: false, viteFallback: true },
+  // E76（2026-11-28 DIKCW）：图谱构建/任务列表两条端点在 gateway 进程内的 kb-engine，且构建腿要
+  // 在 HTTP 线程捕获调用方凭证载体后传给 @Async 工作线程（CallerCredentialSource）。若落
+  // `/api/v1/knowledge` 兜底会 dev 直连 :18086 ⇒ 独立 JVM 无该凭据装配链 ⇒ 跨引擎只读恒 403、
+  // 界面点「全量构建」得到 0 节点（curl 打 :8080 则正常）。故与 E57 同款单列 → gateway。
+  // prod 仍走 BFF `/api` catch-all，行为不变。
+  { prefix: "/api/v1/knowledge/graph/build", engine: "gateway", port: 8080, directInDev: false, directWhenFlag: false, alwaysGateway: false, streaming: false, viteFallback: true },
+  { prefix: "/api/v1/knowledge/sync/jobs", engine: "gateway", port: 8080, directInDev: false, directWhenFlag: false, alwaysGateway: false, streaming: false, viteFallback: true },
   { prefix: "/api/v1/knowledge", engine: "kb", port: 18086, directInDev: true, directWhenFlag: false, alwaysGateway: false, streaming: false },
   { prefix: "/api/v1/security", engine: "security", port: 18081, directInDev: true, directWhenFlag: false, alwaysGateway: false, streaming: false },
   { prefix: "/api/v1/audit", engine: "security", port: 18081, directInDev: true, directWhenFlag: false, alwaysGateway: false, streaming: false },
