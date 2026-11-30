@@ -1,0 +1,60 @@
+{
+  "S3": {
+    "route": "/#/monitor",
+    "net": [
+      "200 /api/v1/security-profiles/user/u-admin",
+      "200 /api/v1/task/stats",
+      "200 /api/v1/workspace/scenarios",
+      "200 /api/v1/cognitive/assets/catalog",
+      "200 /api/monitor",
+      "200 /api/monitor",
+      "200 /api/v1/workspace/scenarios",
+      "200 /api/v1/cognitive/assets/catalog"
+    ],
+    "len": 693,
+    "txt": "基础指标 引擎监控 数字孪生 系统监控 实时系统指标、进程与告警概览 刷新 运行诊断 CPU CORES 4 Available CPU LOAD -1.00% System load HEAP USED 170 MB JVM heap HEAP MAX 768 MB Max heap ACTIVE ALERTS 0 Open alerts DQ ISSUES 0 Open DQ issues 系统指标 13:16 cpu : 31.4 memory : 40.4 12:46 12:51 12:56 13:01 13:06 13:11 13:16 13:21 13:26 13:31 13:36 13:41 0 20 40 60 80 进程监控 进程 类型 运行时间 计数 pool-2-thread-9 user WAITING 1 pool-2-thread-4 user WAITING 1 http-nio-8080-exec-1 daemon RUNNABLE 1 http-nio-8080-Poller daemon RUNNABLE 1 http-nio-8080-exec-4 daemon WAITING 1 http-nio-8080-exec-6 daemon WAITING 1 pool-2-thread-5 user WAITING 1 pool-2-thread-3 user WAITING 1 http-nio-8080-exec-10 daemon WAITING 1 pool-2-thread-6 user TIMED_WAITING 1"
+  },
+  "S4": {
+    "route": "/#/system-config",
+    "net": [
+      "200 /api/health",
+      "200 /api/v1/agent/copilot/agents",
+      "200 /api/v1/cognitive/health",
+      "200 /api/v1/security-profiles/user/u-admin",
+      "200 /api/v1/task/stats",
+      "200 /api/v1/system/config",
+      "200 /api/v1/system/config"
+    ],
+    "len": 19265,
+    "txt": "系统配置管理 参数审计 全局通用配置 · 11 配置键 描述 当前值 默认值 修改时间 恢复默认值 default_page_size 默认分页大小 默认每页数据条数 — — 恢复默认值 session_timeout_minutes 会话超时（分钟） 用户会话超时时间 120 — 恢复默认值 max_login_attempts 最大登录尝试次数 登录失败锁定阈值 5 — 恢复默认值 lockout_duration_minutes 锁定持续时间（分钟） 账号锁定时长 30 — 恢复默认值 password_min_length 密码最小长度 密码最小字符数 8 — 恢复默认值 password_expire_days 密码过期天数 密码有效期(天) 90 — 恢复默认值 password_history_count 密码历史数量 不允许重复的历史密码数量 5 — 恢复默认值 max_concurrent_sessions 最大并发会话数 同一用户最大同时在线数 3 — 恢复默认值 default_language 默认语言 系统默认语言 — — 恢复默认值 default_theme 默认主题 系统默认UI主题 — — 恢复默认值 login_require_captcha 登录需要验证码 登录是否开启验证码 true false — — 恢复默认值 安全配置 · 6 配置键 描述 当前值 默认值 修改时间 恢复默认值 password_require_upper 密码需含大写 密码必须包含大写字母 true false true — 恢复默认值 password_require_digit 密码需含数字 密码必须包含数字 true false true — 恢复默认值 password_require_special 密码需含特殊字符 密码必须包含特殊字符 true false false — 恢复默认值 audit_retention_days 审计保留天数 审计日志保留天数 180 — 恢复默认值 security.opa.url 安全·OPA 服务地址 OP"
+  },
+  "S5": {
+    "route": "/#/dq_dashboard",
+    "net": [
+      "200 /src/pages/data-quality/api/types.ts",
+      "200 /src/pages/data-quality/api/rules.ts",
+      "200 /src/pages/data-quality/api/_base.ts",
+      "200 /src/pages/data-quality/api/scores-schedules-alerts.ts",
+      "200 /api/v1/security-profiles/user/u-admin",
+      "200 /api/v1/task/stats",
+      "200 /api/v1/dq/rules",
+      "200 /api/v1/dq/rules"
+    ],
+    "len": 815,
+    "txt": "数据质量 企业级数据质量治理：规则中心 · 6 维度评估 · 模块自检（当前只读） 规则中心 6 维度评估 监控调度 告警中心 工单中心 模块自检 报告中心 规则中心 · 数据质量规则登记 共 20 条 · 当前显示 20 条 提交审核 20 全部类型 NOT_NULL 全部状态 生效 禁用 刷新 写操作尚未开放，当前仅提供只读查询 # 规则名称 类型 严重度 状态 1 状态机验证规则 NOT_NULL MEDIUM 提交审核 2 状态机验证规则 NOT_NULL MEDIUM 提交审核 3 状态机验证规则 NOT_NULL MEDIUM 提交审核 4 状态机验证规则 NOT_NULL MEDIUM 提交审核 5 状态机验证规则 NOT_NULL MEDIUM 提交审核 6 状态机验证规则 NOT_NULL MEDIUM 提交审核 7 状态机验证规则 NOT_NULL MEDIUM 提交审核 8 状态机验证规则 NOT_NULL MEDIUM 提交审核 9 状态机验证规则 NOT_NULL MEDIUM 提交审核 10 状态机验证规则 NOT_NULL MEDIUM 提交审核 11 状态机验证规则 NOT_NULL MEDIUM 提交审核 12 状态机验证规则 NOT_NULL MEDIUM 提交审核 13 状态机验证规则 NOT_NULL MEDIUM 提交审核 14 状态机验证规则 NOT_NULL MEDIUM 提交审核 15 状态机验证规则 NOT_NULL MEDIUM 提交审核 16 状态机验证规则 NOT_NULL MEDIUM 提交审核 17 状态机验证规则 NOT_NULL MEDIUM 提交审核 18 状态机验证规则 NOT_NULL MEDIUM 提交审核 19 状态机验证规则 NOT_NULL MEDIUM 提交审核 20 状态机验证规则 NOT_NULL MEDIUM 提交审核"
+  },
+  "S7": {
+    "route": "/#/biz_dashboard",
+    "net": [
+      "200 /api/health",
+      "200 /api/v1/agent/copilot/agents",
+      "200 /api/v1/cognitive/health",
+      "200 /api/v1/security-profiles/user/u-admin",
+      "200 /api/v1/cognitive/biz-dashboard",
+      "200 /api/v1/task/stats",
+      "200 /api/v1/cognitive/biz-dashboard"
+    ],
+    "len": 293,
+    "txt": "经营仪表盘 CEO晨会 · 项目型企业全景 经营诊断 刷新 部门数 12 项目总数 18 在建 7 · 合同总额 ¥2.33亿 月营收达标率 无数据 回款率 无数据 目标 3022.39% 组织机构 (12) 数字建造事业部 — 数字建造项目部 — 能源环保事业部 — 能源财务部 — 能源项目部 — 集团财务共享中心 — 项目概览 项目总数 18 在建项目 7 已完成 11 规划中 0 合同总额 ¥2.33亿 年度目标追踪 回款率 无数据 回款率 无数据 回款率 无数据 回款率 无数据 回款率 无数据 回款率 无数据 合同概览 合同总数 18 合同总金额 232725643.20"
+  }
+}

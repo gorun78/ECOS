@@ -1,0 +1,15 @@
+{
+  "log": [
+    "2246ms [reqfail] http://localhost:3000/api/v1/auth/me",
+    "4154ms login ok",
+    "4175ms nav decisions",
+    "4241ms poll0 owner=0 url=2b8/decisions?runId=run-677a66bf-75e0-4040-99b5-4f5deb75ef03",
+    "9257ms poll1 owner=1 url=2b8/decisions?runId=run-677a66bf-75e0-4040-99b5-4f5deb75ef03"
+  ],
+  "owner": 1,
+  "status": 200,
+  "body": "{\"code\":0,\"message\":\"ok\",\"data\":{\"actionId\":\"7421e3f2-7f0b-49bd-a53d-bf4753f4e84d\",\"status\":\"PROPOSED\",\"record\":{\"id\":\"7421e3f2-7f0b-49bd-a53d-bf4753f4e84d\",\"scenario_id\":\"sc_58137249-2b8\",\"forecast_run_id\":\"677a66bf-75e0-4040-99b5-4f5deb75ef03\",\"owner_user_id\":\"u-admin\",\"due_date\":\"2026-12-20\",\"app",
+  "missing": "",
+  "successShown": true,
+  "tail": " 5 项必填 提交提案 经营动作看板 刷新 当前 run 锚点：run-677a66bf-75e0-4040-99b5-4f5deb75ef03 负责人 截止日 预期影响额 控制指标 回链运行 状态 操作 — — — — 无回链 — — — — — — 无回链 — — — — — — 无回链 — — — — — — 无回链 — — — — — — 无回链 — — — — — — 无回链 — — — — — — 无回链 — — — — — — 无回链 — — 四联视图：当时预测 / 实际 / 误差 / 待复审假设 运行 run-677a66bf-75e0-4040-99b5-4f5deb75ef03 演示数据 该 run 尚无评估记录"
+}

@@ -1,0 +1,22 @@
+{
+  "url": "http://localhost:3000/#/knowledge_view?tab=engine_config",
+  "checkboxCount": 3,
+  "checkboxNearAllow": 1,
+  "buttons": [
+    "决策面板\n经营决策·场景进展·资产速览",
+    "场景工作台\n场景编排·认知演练·资源装配",
+    "AI工作台\nAgent协同·模型目录·安全审计",
+    "知识工作台\n知识库管理·RAG检索·数据对象图谱导入",
+    "本体工作台\n本体建模·实体管理·关系图谱·术语标准",
+    "数据工作台\n数据源·管道·治理·血缘·调度",
+    "资源中心\n本体图谱入口·数据/知识/认知资产融合视图",
+    "控制面板",
+    "",
+    "",
+    "",
+    "中文"
+  ],
+  "allowIdx": 593,
+  "segment": "extract.allow_direct_upload false 单资源最大页数 extract.max_pages 抽取分页行数 extract.page_limit 周期增量抽取 extract.periodic_enabled false 图谱默认域 knowledge.graph.defaultDomain 邻居展开最大度数 knowledge.graph.maxNeighborDegree 索引自动同步 knowledge.index.autoSyncEnabled true 索引批量条数 knowle",
+  "readonlyHint": true
+}

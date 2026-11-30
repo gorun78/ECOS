@@ -1,0 +1,11 @@
+{
+  "log": [],
+  "o4": {
+    "net": [
+      "200 /src/pages/workbench/scenario-engine/AlgorithmsPanel.tsx",
+      "200 /api/v1/workspace/algorithms",
+      "200 /api/v1/workspace/algorithms"
+    ],
+    "seg": "算法池 场景模板 认知资产 登记算法 因果分析 预测分析 仿真分析 保存 算法列表 Dempster-Shafer 证据理论 · v1 workspace.config.algorithm.type.BELIEF · ACTIVE java:dempster-shafer 编辑 删除 概率图模型推断 · v1 workspace.config.algorithm.type.BELIEF · ACTIVE java:pgm-inference 编辑 删除 置信度校准 · v1 workspace.config.algorithm.type.BELIEF · ACTIVE java:confidence-calibration 编辑 删除 证据融合 · v1 workspace.config.algorithm.type.BELIEF · ACTIVE java:evidence-fusion 编辑 删除 贝叶斯推理 · v1 wo"
+  }
+}

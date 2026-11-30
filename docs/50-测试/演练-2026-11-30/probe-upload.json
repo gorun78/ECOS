@@ -1,0 +1,7 @@
+{
+  "fileInputs": 2,
+  "docExists": true,
+  "uploadStatus": 200,
+  "uploadBody": "{\"code\":400,\"message\":\"临时文件上传未开启：请在引擎配置 → 知识抽取 中启用 allow_direct_upload\",\"timestamp\":1796009765394,\"success\":false}",
+  "docSegment": "文档导入 文档导入能力 文档导入 OCR 分块 实体关系抽取 解析后进入知识审核 上传文档 已排队 部门年底经营分析口径说明.md 尚无预览结果 — 点击「预览」获取真实计数（未预览不显示伪 0） 实体 — 关系 — 候选知识 — 候选计数端点未接入"
+}

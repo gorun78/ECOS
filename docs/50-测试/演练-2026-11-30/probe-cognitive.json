@@ -1,0 +1,28 @@
+{
+  "tabChips": [
+    "信念",
+    "假设",
+    "证据"
+  ],
+  "evBtnCount": 1,
+  "sectionTitles": [
+    "证据列表",
+    "登记证据"
+  ],
+  "placeholders": [
+    "来源定位（管道ID/URL/录入ID）",
+    "可信度 0~1（可选）",
+    "结构化事实载荷（JSON 对象）"
+  ],
+  "createBtns": [
+    "保存"
+  ],
+  "inputCount": 2,
+  "textareas": 1,
+  "selects": 1,
+  "afterSubmitSegment": "·数据/知识/认知资产融合视图 控制面板 内核状态 运行中 认知引擎 — ECOS 总览 workbench 决策面板 场景工作台 石板雅白 (明亮) 智蓝星空 (暗黑) 极客终端 (炫绿) 皇家幽紫 (高贵) 中文 English admin 5 AD 返回工作台 场景引擎配置 算法池 场景模板 认知资产 信念 假设 证据 分类维度只读展示；既有写动作按后端能力提供 证据列表 全部来源类型 SYSTEM_DATA NEWS EXPERT PIPELINE 全部状态 ACTIVE CONFLICTED ARCHIVED 查询 证据接口按 状态/来源类型 过滤（domain 仅展示） cog_ev_1 SYSTEM_DATA · CONFLICTED · 可信度 0.86 · 冲突 ecos_dw.ecos_biz_stage_fact#sf-001 cog_ev_8 SYSTEM_DATA · CONFLICTED · 可信度 0.86 ecos_dw.ecos_biz_stage_fact#sf-001 登记证据 SYSTEM_DATA NEWS EXPERT PIPELINE 保存",
+  "hasSuccessToast": false,
+  "posts": [
+    "POST /api/v1/cognitive/evidence"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "cbDisabled": false,
+  "cbCheckedBefore": false,
+  "cbCheckedAfter": true,
+  "saveBtnCount": 1,
+  "saveDisabled": false,
+  "segment": "置（scope 单源对齐后端 knowledge | cognitive | all，all 只读聚合） 知识引擎 (knowledge) 认知引擎 (cognitive) 全部聚合 (all，只读) 配置字段 12 项 允许临时文件上传 extract.allow_direct_upload true 复位 单资源最大页数 extract.max_pages 抽取分页行数 extract.page_limit 周期增量抽取 extract.periodic_enabled false 图谱默认域 knowledge.graph.defaultDomain 邻居展开最大度数 knowledge.graph.maxNeighborDegree 索引自动同步 knowledge.index.autoSyncEnabled true 索引批量条数 knowledge.index.batchSize 血缘最大层深 knowledge.l",
+  "readonlyHintText": " 单源对齐后端 knowledge | cognitive | all，all 只读聚合） 知识引擎 (knowledge) 认知引擎 (cognitive) 全部聚合 (all，只读) 配置字段 12 "
+}

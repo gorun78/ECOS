@@ -1,0 +1,10 @@
+{
+  "log": [
+    "4232ms login ok",
+    "4236ms nav profiles",
+    "12256ms metricInput=2",
+    "42336ms [fatal] TimeoutError: locator.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: /生成|查询|提交/ }).first()\u001b[22m\n\u001b[2m    - locator resolved to <button disabled type=\"button\" class=\"inline-flex items-center gap-1.5"
+  ],
+  "body": "{\"code\":0,\"message\":\"ok\",\"data\":[],\"timestamp\":1796023362228,\"success\":true}",
+  "metricInput": 2
+}

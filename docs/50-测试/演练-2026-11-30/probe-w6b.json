@@ -1,0 +1,8 @@
+{
+  "hasInput": 1,
+  "tail": "当前经营风险 比较两个经营方案 从常见任务开始 选择目标，无需先配置场景 预测今年利润 查看预测值、目标差距与主要影响因素 开始预测 找出经营风险 识别异常、影响范围和需要关注的事项 分析风险 比较经营方案 对比关键指标、假设和敏感性 比较方案 跟踪决策执行 查看行动进度、责任人和实际结果 查看行动 继续上次的工作 刷新 kb_extract_run:9d792c44-fbdf-473a-92b0-df8ce02793d4 KB_EXTRACT_RUN · Mon Nov 30 13:51:15 CST 2026 kb_extract_run:9c32185c-e589-4e01-b782-2a5c98d25f87 KB_EXTRACT_RUN · Mon Nov 30 13:42:55 CST 2026 kb_extract_run:bcf9f64c-d685-4bdc-9be9-c8aee9a9964e KB_EXTRACT_RUN · Mon Nov 30 12:17:13 CST 2026 kb_extract_run:e34282ea-9cbf-4705-b69c-490add2e733d KB_EXTRACT_RUN · Mon Nov 30 12:16:49 CST 2026 kb_extract_run:8fd127a8-e37f-478e-9ce7-0eb522e637a9 KB_EXTRACT_RUN · Mon Nov 30 12:11:55 CST 2026 需要你关注 刷新 场景缺少活跃 Mind no cognitive mind bound to scenario (E1 detect empty) 查看 沙盘资源不完整 missing: KNOWLEDGE_ARTICLE, DATASOURCE, SECURITY_POLICY, ONTOLOGY_ENTITY, AGENT_PROFILE, INTERFACE_REF 查看 场景绑定不可达 存在 4 个孤岛绑定，禁止激活 查看 认知判断治理与复核 查看 系统状态 引擎运行状态与认知资产目录（实时） 内核状态 运行中 认知引擎 运行中 任务引擎 44 总计 活跃场景 1 认知资产速览 认知引擎资产目录实时计数 A 权威业务事实：所属业务引擎/data-engine 写入，必须有来源与版本（最高权威性） B 治理后的认知资产（Hypothesis/Belief/Decision Basis/Cognitive Model 等）：仅按 PRD-05 对象目录、载体归属与审批规则持久化，受治理、不自动等于事实 C 运行时推理产物：默认不作为业务事实落盘，经 traceId/runId 关联审计事件（临时、可过期） C 11 页面数据均来自实时业务接口，不含演示内容。 ECOS Copilot 智能体驱动的协处理器已激活 数据智能体 本体智能体 知识智能体 AI 智能体 场景智能体 安全智能体 AIP 智能体 • 01:54 PM 您好！我是 ECOS Copilot 智能协处理器 🤖。 我会按您当前所在的模块自动切换对应智能体（数据 / 本体 / 知识 / AI / 场景 / 安全），并通过工具直接查询各引擎的真实数据。 您可以直接输入诉求，或展开下方的一键智能代理协同查看建议： 开发人员 (You) • 01:54 PM 按已批准口径 r_collection（回款率）给出 6 个部门的回款率，并指出风险最高的部门。 AIP 智能体 • 01:54 PM 这个问题需要一个已批准的统计口径才能给数。请指定口径（或先在本体域发布并批准口径），我再按该口径取数（诊断码 7af049a9-c4cc-4541-aaf0-09d7e9b51a1f） ⚡ 一键智能代理协同 4",
+  "hasNumber": false,
+  "net": [
+    "200 /api/v1/agent/copilot/chat"
+  ]
+}

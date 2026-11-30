@@ -1,0 +1,13 @@
+{
+  "log": [
+    "4523ms login ok",
+    "13157ms clicked fact tab",
+    "13192ms layer=APPLICATION",
+    "13246ms rows filled"
+  ],
+  "layerCount": 1,
+  "submitCount": 1,
+  "status": null,
+  "body": null,
+  "tail": "encyKey 重放不会新增行。 落层（layer） SOURCE RAW CURATED SEMANTIC APPLICATION 载体（carrierRef，schema.table） 全链路追踪 ID（traceId） 幂等键（idempotencyKey） 来源数据源（datasourceId，可选） 业务域（domain） 操作人（operator） 业务行载荷（rows，单个 JSON 对象，不是数组） rows 是单行 Map：后端 DTO 类型为 Map<String,Object>。传数组会 400「请求体必须为合法 JSON 格式」。 登记写入 同键重放（验幂等） 换新幂等键 写入结果 writeId 93374c34-5855-490a-91c2-84d89e3054a8 目标表 ecos_dw.ecos_biz_stage_fact 落层 APPLICATION 载体已声明 true 幂等重放命中 false traceId drill-1796023603534"
+}

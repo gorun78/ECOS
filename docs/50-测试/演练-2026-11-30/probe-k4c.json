@@ -1,0 +1,12 @@
+{
+  "log": [
+    "4481ms login ok",
+    "4881ms resp 200 GET /src/pages/knowledge/pages/components/govern/RetrievalTab.tsx",
+    "10599ms setInputFiles done",
+    "21276ms resp 200 POST /api/v1/knowledge/docs/ingest"
+  ],
+  "fileInputs": 2,
+  "ingestStatus": 200,
+  "ingestBody": "{\"code\":0,\"message\":\"ok\",\"data\":{\"docId\":\"19117d9626ae4f668943ac590feb4cd7\",\"source\":\"wiki\",\"objectKey\":\"raw/unstructured/wiki/19117d9626ae4f668943ac590feb4cd7/部门年底经营分析口径说明.md\",\"parseStatus\":\"done\",\"chunkCount\":2,\"vectorWritten\":0,\"vectorSkipped\":2,\"textSourcePath\":\"ecos_knowledge.kb_doc_chunk\",\"originalRegistered\":true,\"parsedRegistered\":true,\"errorMessage\":null,\"durationMs\":6088},\"timestamp\":179",
+  "seg": "企业知识 知识治理 规则 认知资产 引擎配置 引擎配置 ● 引擎就绪 ECOS / 企业知识 KC · 2026-09-12 企业知识 MD 导入 · 预览 · 语义实体上下文 上传中 100% · 部门年底经营分析口径说明.md 知识空间 产品知识 0 暂无文档 技术知识 0 暂无文档 项目知识 行业知识 制度与规范 请先选择文档 v1.0 选中左侧知识文档查看 MD 渲染 知识上下文（语义实体 / 相关知识 / 图谱） 语义实体 暂无语义实体 相关知识 暂无相关知识 图谱关系 图谱关联不可用"
+}

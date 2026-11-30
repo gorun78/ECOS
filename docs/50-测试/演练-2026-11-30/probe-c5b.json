@@ -1,0 +1,8 @@
+{
+  "log": [],
+  "toggleCount": 1,
+  "status": 200,
+  "body": "{\"code\":0,\"message\":\"ok\",\"data\":{\"decisionId\":\"4e3815890dd04ed084caa8ddfa640f6b\"},\"timestamp\":1796024351092,\"success\":true}",
+  "msg": "已登记决策",
+  "tail": " 总计 活跃场景 1 认知资产速览 认知引擎资产目录实时计数 A 权威业务事实：所属业务引擎/data-engine 写入，必须有来源与版本（最高权威性） B 治理后的认知资产（Hypothesis/Belief/Decision Basis/Cognitive Model 等）：仅按 PRD-05 对象目录、载体归属与审批规则持久化，受治理、不自动等于事实 C 运行时推理产物：默认不作为业务事实落盘，经 traceId/runId 关联审计事件（临时、可过期） C 11 页面数据均来自实时业务接口，不含演示内容。"
+}
