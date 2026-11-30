@@ -25,6 +25,7 @@ import TaskDetailPanel from "./TaskDetailPanel";
 import SystemStatusSection from "./SystemStatusSection";
 import ContinueWorkPanel from "./ContinueWorkPanel";
 import AttentionPanel from "./AttentionPanel";
+import DecisionRecordPanel from "./DecisionRecordPanel";
 import ForecastPane from "./tasks/ForecastPane";
 import RiskPane from "./tasks/RiskPane";
 import ComparePane from "./tasks/ComparePane";
@@ -114,6 +115,9 @@ export default function DecisionWorkspace() {
           <ContinueWorkPanel />
           <AttentionPanel scenarioId={selectedId || null} />
         </div>
+
+        {/* E-C5：决策记录入口（此前 recordDecision 零 UI 调用方） */}
+        <DecisionRecordPanel scenarioId={selectedId || null} />
 
         <SystemStatusSection />
 

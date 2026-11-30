@@ -78,6 +78,7 @@ import {
 } from './assets';
 import {
   uploadDocumentChunked,
+  ingestDocument,
   fetchExtractCandidates,
   fetchUploadEnabled,
   fetchTriggerStructuredExtract,
@@ -221,6 +222,7 @@ export const knowledgeApi = {
   kbClassifyAsset,
   // extract
   uploadDocumentChunked,
+  ingestDocument,
   fetchExtractCandidates,
   fetchUploadEnabled,
   fetchTriggerStructuredExtract,

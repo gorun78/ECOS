@@ -1750,5 +1750,9 @@
   "ontology.graph.drag_hint": "节点位置仅示意布局，不会回写为空间数据",
   "ontology.graph.select_node_aria": "选择对象类型 {label}",
   "ontology.graph.node_meta": "{count} 属性 · {id}",
-  "ontology.graph.title": "本体图谱"
+  "ontology.graph.title": "本体图谱",
+  "ow.publish.button": "发布本体版本",
+  "ow.publish.publishing": "发布中…",
+  "ow.publish.ok": "本体已发布 v{version}",
+  "ow.publish.fail": "发布失败：{msg}"
 }

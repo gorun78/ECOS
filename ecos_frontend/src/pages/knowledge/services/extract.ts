@@ -125,8 +125,33 @@ export async function uploadDocumentChunked(
   return { fileId, taskId: fileId };
 }
 
-export async function fetchExtractCandidates(fileId: string): Promise<{ candidates: Record<string, unknown>[] } | null> {
-  try {
+/**
+ * 非结构化文档入湖（E-K4c 修复，2026-11-30 正式演练）。
+ *
+ * <p>为什么新增：知识工作台「企业知识」页原先复用 {@link uploadDocumentChunked}（POST
+ * {@code /extract/upload}），该端点只把文件塞进 {@code extraction_drafts}，<b>不写</b>
+ * {@code kb_doc}/{@code kb_doc_chunk}/{@code knowledge_embedding} ⇒ 语义检索 K5 恒
+ * {@code vectorDegraded=true}。真正的入湖+分片+向量化端点是 {@code POST /docs/ingest}
+ * （B5-1，整体多部分上传），全库此前<b>无任何前端调用</b>。</p>
+ *
+ * <p>本函数只传 SDK 允许的三个表单字段（file/source/chunkSize），不臆造参数；返回后端
+ * {@code KnowledgeDocIngestResultVO}，由调用方决定如何提示。</p>
+ */
+export async function ingestDocument(
+  file: File,
+  opts?: { source?: string; chunkSize?: number },
+): Promise<Record<string, unknown>> {
+  const fd = new FormData();
+  fd.append('file', file);
+  if (opts?.source) fd.append('source', opts.source);
+  if (opts?.chunkSize) fd.append('chunkSize', String(opts.chunkSize));
+  // 只带 Bearer，不带 Content-Type（multipart boundary 由浏览器生成）
+  const res = await rawAuthedUrlFetch(`${KNOWLEDGE_BASE}/docs/ingest`, { method: 'POST', body: fd });
+  if (!res.ok) throw new Error(`docs/ingest failed: ${res.status}`);
+  return (await res.json()) as Record<string, unknown>;
+}
+
+export async function fetchExtractCandidates(fileId: string): Promise<{ candidates: Record<string, unknown>[] } | null> {  try {
     const data = await apiFetchData<{ candidates?: Record<string, unknown>[] } | null>(`${KNOWLEDGE_BASE}/extract/candidates/${encodeURIComponent(fileId)}`);
     if (!data) return null;
     return { candidates: (data.candidates || []) as Record<string, unknown>[] };

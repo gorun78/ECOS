@@ -258,7 +258,12 @@ export default function WikiPage() {
       setUploadFileName(file.name);
       setIsUploading(0.02); // 文件已选
       const onProgress = (fraction: number) => setIsUploading(Math.max(0.1, fraction));
-      await knowledgeApi.uploadDocumentChunked(file, onProgress);
+      // E-K4c（2026-11-30 正式演练）：改走 docs/ingest（整体上传 → 近源层 + kb_doc + 分片 + 向量）。
+      // 原 uploadDocumentChunked 打 /extract/upload，只写 extraction_drafts、不产 kb_doc/embedding，
+      // 导致「企业知识」上传后语义检索恒降级。docs/ingest 为整文件端点，故进度按「已提交」一档表示。
+      onProgress(0.25);
+      await knowledgeApi.ingestDocument(file, { source: 'wiki', chunkSize: 512 });
+      onProgress(1);
       setIsUploading(1); // 100%
       setUploadError(null);
       // 检视报告行 191：原 `kb:wiki:upload:done` 事件全库零监听（列表永不刷新，

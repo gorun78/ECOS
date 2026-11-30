@@ -122,6 +122,11 @@ export const ROUTE_MANIFEST: readonly RouteManifestEntry[] = Object.freeze([
   // prod 仍走 BFF `/api` catch-all，行为不变。
   { prefix: "/api/v1/knowledge/graph/build", engine: "gateway", port: 8080, directInDev: false, directWhenFlag: false, alwaysGateway: false, streaming: false, viteFallback: true },
   { prefix: "/api/v1/knowledge/sync/jobs", engine: "gateway", port: 8080, directInDev: false, directWhenFlag: false, alwaysGateway: false, streaming: false, viteFallback: true },
+  // E-K4b（2026-11-30 正式演练）：extract 门禁与上传、settings 读写都依赖 ISysConfigService 门面；
+  // 独立 JVM dccheng(:18086) 只有 sysman-api 契约、无该实现 ⇒ 门禁恒 false（curl 打 :8080 则正常）。
+  // 与 E76 同款：单列更具体前缀 → gateway（dev 直连失效点仅此二族，prod 走 BFF 不变）。
+  { prefix: "/api/v1/knowledge/extract", engine: "gateway", port: 8080, directInDev: false, directWhenFlag: false, alwaysGateway: false, streaming: false, viteFallback: true },
+  { prefix: "/api/v1/knowledge/settings", engine: "gateway", port: 8080, directInDev: false, directWhenFlag: false, alwaysGateway: false, streaming: false, viteFallback: true },
   { prefix: "/api/v1/knowledge", engine: "kb", port: 18086, directInDev: true, directWhenFlag: false, alwaysGateway: false, streaming: false },
   { prefix: "/api/v1/security", engine: "security", port: 18081, directInDev: true, directWhenFlag: false, alwaysGateway: false, streaming: false },
   { prefix: "/api/v1/audit", engine: "security", port: 18081, directInDev: true, directWhenFlag: false, alwaysGateway: false, streaming: false },

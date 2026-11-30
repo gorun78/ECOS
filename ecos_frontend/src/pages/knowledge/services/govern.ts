@@ -155,6 +155,10 @@ export interface KbAssumptionCreateReq {
   metric: string;
   dimScope?: string;
   value: number | string;
+  /** 取值类型：RATE / AMOUNT / DAYS（V177 DDL NOT NULL + ck_kba_vt 约束；缺省按 RATE） */
+  valueType?: 'RATE' | 'AMOUNT' | 'DAYS';
+  /** 生效起始期 YYYY-MM（V177 NOT NULL；缺省当月） */
+  validFrom?: string;
   valueSemantic?: string;
   baseAssumptionId?: string | null;
   reason?: string;
@@ -166,9 +170,28 @@ const ASSUMPTIONS_BASE = `${KNOWLEDGE_BASE}/assumptions`;
 
 /** 建假设 DRAFT —— 201 → {id, assumptionVersion, status:"DRAFT"} */
 export async function kbCreateAssumption(req: KbAssumptionCreateReq): Promise<KbAssumptionRow> {
+  // 2026-11-30 正式演练修（E-K6）：原实现原样透传 {scenarioType, metric, value, valueSemantic, reason}，
+  // 而后端 KbAssumptionDO/DDL(V177) 的契约是 metricCode + valueType/validFrom 必填、value 为 BigDecimal、
+  // valueSemantic 只接受 ABSOLUTE/DELTA（varchar(20)）。三处错位叠加 ⇒ 500 / value too long ⇒ 恒写不进。
+  // 这里做显式映射（不猜后端字段），并对语义做枚举收敛。
+  const now = new Date();
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const semanticRaw = (req.valueSemantic || '').trim().toUpperCase();
+  const semantic = semanticRaw === 'DELTA' ? 'DELTA' : 'ABSOLUTE';
   return kbFetchData<KbAssumptionRow>(ASSUMPTIONS_BASE, {
     method: 'POST',
-    body: JSON.stringify(req),
+    body: JSON.stringify({
+      scenarioType: req.scenarioType,
+      metricCode: req.metric,
+      dimScopeJson: req.dimScope,
+      value: req.value,
+      valueType: req.valueType || 'RATE',
+      validFrom: req.validFrom || month,
+      valueSemantic: semantic,
+      baseAssumptionId: req.baseAssumptionId ?? undefined,
+      reason: req.reason,
+      evidenceRef: req.evidenceRef,
+    }),
   });
 }
 

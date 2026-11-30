@@ -1750,5 +1750,9 @@
   "ontology.graph.drag_hint": "Node positions are a schematic arrangement only and are never written back as spatial data",
   "ontology.graph.select_node_aria": "Select object type {label}",
   "ontology.graph.node_meta": "{count} properties · {id}",
-  "ontology.graph.title": "Ontology Graph"
+  "ontology.graph.title": "Ontology Graph",
+  "ow.publish.button": "Publish Ontology",
+  "ow.publish.publishing": "Publishing…",
+  "ow.publish.ok": "Ontology published v{version}",
+  "ow.publish.fail": "Publish failed: {msg}"
 }

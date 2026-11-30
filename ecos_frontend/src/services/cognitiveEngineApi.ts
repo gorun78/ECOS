@@ -88,9 +88,14 @@ export async function createHypothesis(body: {
   metricRef?: string;
   evidenceIds?: string[];
 }) {
+  // 2026-11-30 正式演练修（E-C2，与 E-C1 同族）：后端 HypothesisSaveDTO 的
+  // hypothesisCode 为必填幂等键，前端此前不传 ⇒ 400 invalid parameter、库内 0 行。
+  const d = new Date();
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const hypothesisCode = `HY-${ymd}-${Math.random().toString(36).slice(2, 8)}`;
   return apiFetchData(`${COGNITIVE_BASE}/hypotheses`, {
     method: "POST",
-    body: JSON.stringify(body),
+    body: JSON.stringify({ hypothesisCode, ...body }),
   });
 }
 
@@ -122,9 +127,23 @@ export async function createEvidence(body: {
   blob: Record<string, unknown>;
   confidence?: number;
 }) {
+  // 2026-11-30 正式演练修（E-C1）：后端 EvidenceSaveDTO 契约为
+  //   evidenceCode 必填（幂等键）+ blob 为 String（JSON 文本，非对象）。
+  // 前端此前不传 evidenceCode、blob 直接传对象 ⇒ 恒 400 ECOS-COG-400P
+  // 「invalid parameter」，界面「保存」无任何回执、库内恒 0 行。
+  // evidenceCode 由前端生成（后端约定格式 EV-yyyyMMdd-xxx）。
+  const d = new Date();
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const evidenceCode = `EV-${ymd}-${Math.random().toString(36).slice(2, 8)}`;
   return apiFetchData(`${COGNITIVE_BASE}/evidence`, {
     method: "POST",
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      evidenceCode,
+      sourceType: body.sourceType,
+      sourceRef: body.sourceRef,
+      blob: JSON.stringify(body.blob),
+      confidence: body.confidence,
+    }),
   });
 }
 

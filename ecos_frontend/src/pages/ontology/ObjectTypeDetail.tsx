@@ -13,7 +13,7 @@ import { useTheme } from '../../components/ThemeContext';
 import { Compass, Trash2, AlertTriangle, GitPullRequest } from 'lucide-react';
 import DynamicIcon from '../../components/ontology/DynamicIcon';
 import { fetchMappings, createMapping, updateMapping, fetchLineageImpact, updateEntity, reassignObjectDomain, fetchDwDatasetColumns, validateEntityMappings, buildDocAnchorPayload } from '../../services/ontologyApi';
-import { createProperty } from '../../services/ontology/ontologyModelApi';
+import { createProperty, publishCurrentOntology } from '../../services/ontology/ontologyModelApi';
 
 import type { ObjectType, PropertyType, Dataset, DatasetColumn, LinkType, ActionType, SharedProperty, InterfaceType, OntologyDomain, OntologyMappingRecord, LineageImpactResult } from '../../types/ontology';
 import type { DocAnchor, DocAnchorType, MappingValidationReport } from '../../types/ontology';
@@ -60,6 +60,25 @@ export default function ObjectTypeView({
   onToast
 }: ObjectTypeViewProps) {
   const [activeTab, setActiveTab] = useState<'metadata' | 'properties' | 'mapping' | 'links' | 'actions' | 'lineage' | 'glossary'>('properties');
+  /** 正式演练 2026-11-30：本体版本发布（K 层快照重建的前置；此前前端无入口） */
+  const [publishing, setPublishing] = useState(false);
+  const [publishMsg, setPublishMsg] = useState<string>('');
+  const [publishOk, setPublishOk] = useState<boolean>(false);
+  const publishOntologyVersion = async () => {
+    setPublishing(true);
+    setPublishMsg('');
+    setPublishOk(false);
+    try {
+      const ontologyId = (objectType as unknown as { ontologyId?: string }).ontologyId || 'ont001';
+      const ver = await publishCurrentOntology(ontologyId);
+      setPublishOk(true);
+      setPublishMsg(t('ow.publish.ok', { version: String(ver.versionNo ?? ver.id) }));
+    } catch (e) {
+      setPublishMsg(t('ow.publish.fail', { msg: e instanceof Error ? e.message : String(e) }));
+    } finally {
+      setPublishing(false);
+    }
+  };
   const [newPropName, setNewPropName] = useState('');
   const [newPropType, setNewPropType] = useState<'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'timestamp' | 'geopoint'>('string');
   const [mappingRecord, setMappingRecord] = useState<OntologyMappingRecord | null>(null);
@@ -443,6 +462,11 @@ export default function ObjectTypeView({
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <button type="button" onClick={() => void publishOntologyVersion()} disabled={publishing}
+            data-testid="ontology-publish-version"
+            className={`text-xs ${styles.accentText} hover:bg-blue-50 px-2.5 py-1.5 rounded border ${styles.accentBorder} transition-colors flex items-center gap-1.5 font-semibold disabled:opacity-50`}>
+            <GitPullRequest size={13} />{publishing ? t('ow.publish.publishing') : t('ow.publish.button')}
+          </button>
           {onCreateProposal && (
             <button type="button" onClick={() => onCreateProposal(objectType.id)}
               className={`text-xs ${styles.accentText} hover:bg-blue-50 px-2.5 py-1.5 rounded border ${styles.accentBorder} transition-colors flex items-center gap-1.5 font-semibold`}>
@@ -461,6 +485,12 @@ export default function ObjectTypeView({
           </button>
         </div>
       </div>
+
+      {/* 发布结果回显（正式演练 2026-11-30：不渲染等于按钮无反馈） */}
+      {publishMsg && (
+        <div className={`px-6 py-2 text-xs border-b ${styles.cardBorder} ${publishOk ? styles.successText : styles.dangerText}`}
+          data-testid="ontology-publish-msg">{publishMsg}</div>
+      )}
 
       {/* Detail Tabs */}
       <div className={`flex px-6 border-b ${styles.cardBorder} ${styles.cardBg}`}>

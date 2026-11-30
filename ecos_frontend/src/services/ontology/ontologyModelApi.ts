@@ -445,3 +445,62 @@ export async function fetchOntologySources(): Promise<
 > {
   return apiFetchData(`${BASE}/ontology/sources`);
 }
+
+// ================================================================
+// 本体版本（正式演练 2026-11-30 补齐界面缺口）
+// 后端既有端点（OntologyVersionController @ /api/v1/ecos/ontologies）：
+//   POST /{ontologyId}/versions                    — 创建 Draft（内容取自当前权威库快照）
+//   POST /{ontologyId}/versions/{versionId}/publish — 发布
+// 前端此前无任何调用方 ⇒ K 层「重建本体快照」恒因「无已发布版本」被 400 拒（演练 E-I5）。
+// ================================================================
+
+export interface OntologyVersionVO {
+  id: string;
+  ontologyId?: string;
+  versionNo?: string | number;
+  status?: string;
+  [key: string]: unknown;
+}
+
+/** 列出版本（最新在前由后端保证） */
+export async function fetchOntologyVersions(ontologyId: string = DEFAULT_ONTOLOGY_ID): Promise<OntologyVersionVO[]> {
+  return apiFetchData<OntologyVersionVO[]>(ontPath(ontologyId, "/versions"));
+}
+
+/** 创建 Draft 版本（快照取自权威库当前内容） */
+export async function createOntologyVersion(
+  ontologyId: string = DEFAULT_ONTOLOGY_ID,
+  body: Record<string, unknown> = {}
+): Promise<OntologyVersionVO> {
+  return apiFetchData<OntologyVersionVO>(ontPath(ontologyId, "/versions"), {
+    method: "POST",
+    body: JSON.stringify({ description: "场景演练版本（界面发布）", ...body }),
+  });
+}
+
+/** 发布版本（Draft → Published；已发布 409 原样上浮） */
+export async function publishOntologyVersion(
+  versionId: string,
+  ontologyId: string = DEFAULT_ONTOLOGY_ID
+): Promise<OntologyVersionVO> {
+  return apiFetchData<OntologyVersionVO>(ontPath(ontologyId, `/versions/${versionId}/publish`), {
+    method: "POST",
+  });
+}
+
+/**
+ * 一键发布当前本体：优先发布已有 Draft；无 Draft 时先创建再发布。
+ * 返回实际发布的版本（status 必为 Published，否则抛错）。
+ */
+export async function publishCurrentOntology(
+  ontologyId: string = DEFAULT_ONTOLOGY_ID
+): Promise<OntologyVersionVO> {
+  const versions = await fetchOntologyVersions(ontologyId);
+  const draft = versions.find((v) => String(v.status ?? "").toLowerCase() === "draft");
+  const target = draft ?? (await createOntologyVersion(ontologyId));
+  const published = await publishOntologyVersion(String(target.id), ontologyId);
+  if (String(published.status ?? "").toLowerCase() !== "published") {
+    throw new Error(`发布未生效：status=${String(published.status)}`);
+  }
+  return published;
+}
