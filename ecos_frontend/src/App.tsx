@@ -4,12 +4,13 @@
  * @license SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import Sidebar from "./components/Sidebar";
 import Topbar from "./components/Topbar";
 import CommandPalette from "./components/CommandPalette";
 import AIPCopilotDrawer from "./components/copilot/AIPCopilotDrawer";
+import { CopilotContext } from "./components/copilot/CopilotContext";
 import { useMobileSidebar } from "./hooks/useMobileSidebar";
 import { useTheme } from "./components/ThemeContext";
 import { useLanguage } from "./components/LanguageContext";
@@ -55,6 +56,15 @@ export default function App() {
 
   // AIP Copilot drawer
   const [copilotOpen, setCopilotOpen] = useState(false);
+  // 2026-11-30 P2：跨页共享的开合句柄（业务工作台/场景管理页改唤起同一抽屉）
+  const copilotControl = useMemo(
+    () => ({
+      open: () => setCopilotOpen(true),
+      close: () => setCopilotOpen(false),
+      isOpen: copilotOpen,
+    }),
+    [copilotOpen],
+  );
 
   // Task stats polling
   const [taskStats, setTaskStats] = useState<TaskStats>({
@@ -294,11 +304,13 @@ export default function App() {
 
       {/* 2026-10-14 用户裁决：Copilot 悬浮按钮入口去除，入口改由 Topbar 右上角承担。 */}
 
-      {/* AIP Copilot drawer */}
-      <AIPCopilotDrawer
-        isOpen={copilotOpen}
-        onClose={() => setCopilotOpen(false)}
-      />
+      {/* AIP Copilot drawer（2026-11-30 P2：业务工作台/场景管理页经 CopilotContext 唤起同一抽屉） */}
+      <CopilotContext.Provider value={copilotControl}>
+        <AIPCopilotDrawer
+          isOpen={copilotOpen}
+          onClose={() => setCopilotOpen(false)}
+        />
+      </CopilotContext.Provider>
     </div>
   );
 }

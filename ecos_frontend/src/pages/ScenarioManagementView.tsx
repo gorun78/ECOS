@@ -22,7 +22,7 @@ import { Icon } from '../components/LucideIcon';
 import { useLanguage } from '../components/LanguageContext';
 import { showToastGlobal } from '../components/common/Toast';
 import { useTheme, type ThemeStyles } from '../components/ThemeContext';
-import { CopilotPanel } from '../components/CopilotPanel';
+import { useCopilot } from '../components/copilot/CopilotContext';
 import GitPanel from '../components/data-workbench/GitPanel';
 import { apiFetchData } from '../api';
 import { API_BASE } from '../services/httpClient';
@@ -132,7 +132,8 @@ export default function ScenarioManagementView({
   const [loadingScenarios, setLoadingScenarios] = useState(true);
   const [selectedScenarioId, setSelectedScenarioId] = useState('');
   const [activeTab, setActiveTab] = useState<TabKey>('fusion');
-  const [showCopilot, setShowCopilot] = useState(false);
+  // 2026-11-30 P2：双实现收敛 —— 本页不再内嵌旧 CopilotPanel，改为唤起全局抽屉
+  const copilot = useCopilot();
   const [showWizardModal, setShowWizardModal] = useState(false);
   const [wizardScenarioId, setWizardScenarioId] = useState<string | null>(null);
   const [wizardStep, setWizardStep] = useState(1);
@@ -437,11 +438,11 @@ export default function ScenarioManagementView({
           <KpiBox styles={styles} label={t('scenario.kpi.pending')} value={`${pendingCount}`} color={pendingCount > 0 ? styles.warningText : styles.accentText} />
           <div className="col-span-2 sm:col-span-4 flex justify-end mt-1">
             <button type="button"
-              onClick={() => setShowCopilot(!showCopilot)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded border transition-colors cursor-pointer text-xs font-bold ${showCopilot ? `${styles.accentBg} ${styles.cardText} ${styles.accentBorder}` : `${styles.cardBg} ${styles.cardTextMuted} ${styles.cardBorder} hover:opacity-80`}`}
+              onClick={() => (copilot.isOpen ? copilot.close() : copilot.open())}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded border transition-colors cursor-pointer text-xs font-bold ${copilot.isOpen ? `${styles.accentBg} ${styles.cardText} ${styles.accentBorder}` : `${styles.cardBg} ${styles.cardTextMuted} ${styles.cardBorder} hover:opacity-80`}`}
             >
               <MessageSquare size={12} />
-              {showCopilot ? t('scenario.copilot.close') : t('scenario.copilot.open')}
+              {copilot.isOpen ? t('scenario.copilot.close') : t('scenario.copilot.open')}
             </button>
           </div>
         </div>
@@ -633,11 +634,7 @@ export default function ScenarioManagementView({
         </div>
       )}
 
-      {showCopilot && (
-        <div className="absolute top-0 right-0 bottom-0 w-80 border-l border-[var(--border)] bg-[var(--card)] shadow-2xl z-40 flex flex-col overflow-hidden">
-          <CopilotPanel agentType="scenario" />
-        </div>
-      )}
+      {/* 2026-11-30 P2：旧内嵌 CopilotPanel 已删除，改由全局抽屉承载（CopilotContext） */}
     </div>
   );
 }

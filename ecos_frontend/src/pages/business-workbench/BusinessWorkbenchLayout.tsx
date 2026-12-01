@@ -10,7 +10,7 @@ import { showToastGlobal } from '../../components/common/Toast';
 import { apiFetchData } from '../../services/httpClient';
 import { API_BASE } from '../../services/httpClient';
 import { ECOS_ONTOLOGIES_BASE } from '../../services/ontologyApi';
-import { CopilotPanel } from '../../components/CopilotPanel';
+import { useCopilot } from '../../components/copilot/CopilotContext';
 import { useTheme } from '../../components/ThemeContext';
 
 // Types
@@ -78,7 +78,8 @@ export default function BusinessWorkbenchLayout({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [explorerActiveObjectTypeId, setExplorerActiveObjectTypeId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [showCopilot, setShowCopilot] = useState(false);
+  // 2026-11-30 P2：双实现收敛 —— 本页不再内嵌旧 CopilotPanel，改为唤起全局抽屉
+  const copilot = useCopilot();
 
   // --- Security State ---
   const showToast = useCallback((type: 'success' | 'info' | 'error', message: string) => {
@@ -374,9 +375,9 @@ export default function BusinessWorkbenchLayout({
           className={`px-3 py-1 text-xs border ${styles.inputBorder} rounded-md w-48 focus:outline-none focus:ring-1 ${styles.accentBorder}`}
         />
         <button
-          onClick={() => setShowCopilot(!showCopilot)}
+          onClick={() => (copilot.isOpen ? copilot.close() : copilot.open())}
           className={`flex items-center gap-1.5 px-2.5 py-1 rounded border transition-colors cursor-pointer text-xs ${
-            showCopilot
+            copilot.isOpen
               ? `${styles.accentBg} ${styles.inputText} ${styles.accentBorder}`
               : `${styles.inputBg} hover:opacity-90 ${styles.cardTextMuted} ${styles.inputBorder}`
           }`}
@@ -610,11 +611,7 @@ export default function BusinessWorkbenchLayout({
         )}
       </div>
 
-      {showCopilot && (
-        <div className="absolute top-12 right-0 bottom-0 w-80 border-l border-[var(--border)] bg-[var(--card)] shadow-2xl z-40 flex flex-col overflow-hidden">
-          <CopilotPanel agentType="ontology" />
-        </div>
-      )}
+      {/* 2026-11-30 P2：旧内嵌 CopilotPanel 已删除，改由全局抽屉承载（CopilotContext） */}
     </div>
   );
 }
