@@ -123,12 +123,12 @@ export default function Sidebar({
               }}
               className={`w-full py-2 px-3 rounded-lg flex items-center justify-between font-semibold transition-all text-xs border ${
                 selectedCategory === 'overview'
-                  ? `${styles.accentBg} text-white ${styles.accentBorder} shadow-sm`
+                  ? `${styles.accentBg} ${styles.accentSolidText} ${styles.accentBorder} shadow-sm`
                   : `${styles.sidebarText} ${styles.sidebarHoverBg} ${styles.sidebarBorder}`
               }`}
             >
               <div className="flex items-center gap-1.5 truncate">
-                <DynamicIcon name={selectedDomain ? "Layers" : "LayoutDashboard"} size={13} className={selectedDomain ? getDomainColorText(selectedDomain.color) : 'text-blue-500'} />
+                <DynamicIcon name={selectedDomain ? "Layers" : "LayoutDashboard"} size={13} className={selectedDomain ? getDomainColorText(selectedDomain.color) : styles.accentText} />
                 <span className="truncate">{selectedDomain ? selectedDomain.displayName.split(' (')[0] : t('ow.sidebar.overview')}</span>
               </div>
               <ChevronDown size={12} className="opacity-60" />
@@ -170,7 +170,7 @@ export default function Sidebar({
             }}
             className={`w-full py-1.5 rounded-md text-[10px] font-bold flex items-center justify-center gap-1 transition-all ${styles.cardBg} ${styles.cardText} shadow-xs cursor-pointer`}
           >
-            <LayoutDashboard size={11} className="text-blue-600" />
+            <LayoutDashboard size={11} className={styles.accentText} />
             <span>{t('ow.sidebar.configPanorama')}</span>
           </button>
         </div>
@@ -232,7 +232,7 @@ export default function Sidebar({
           onClick={() => onSelectCategory('glossary', null)}
           className={`w-full flex items-center gap-2 py-2 px-3 rounded-lg font-semibold text-xs transition-colors ${
             selectedCategory === 'glossary'
-              ? 'bg-blue-50 text-blue-700 border-l-2 border-blue-600'
+              ? `${styles.badgeBg} ${styles.badgeText} border-l-2 ${styles.accentBorder}`
               : `${styles.sidebarText} ${styles.sidebarHoverBg}`
           }`}
         >

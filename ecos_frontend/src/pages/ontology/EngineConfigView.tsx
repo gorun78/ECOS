@@ -192,7 +192,7 @@ export default function EngineConfigView({ showToast }: Props) {
             type="button"
             onClick={handleSave}
             disabled={saving || loading || changedKeys.length === 0}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-semibold ${styles.accentBg} text-white disabled:opacity-50`}
+            className={`flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-semibold ${styles.accentBg} ${styles.accentSolidText} disabled:opacity-50`}
           >
             <Save size={11} />
             {saving ? t('ow.engineConfig.saving') : t('ow.engineConfig.save')}
@@ -236,7 +236,7 @@ export default function EngineConfigView({ showToast }: Props) {
               return (
                 <div
                   key={key}
-                  className={`rounded-lg border px-3 py-2 ${styles.cardBorder} ${modified ? 'border-amber-400' : ''}`}
+                  className={`rounded-lg border px-3 py-2 ${styles.cardBorder} ${modified ? styles.warningBorder : ''}`}
                 >
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <div className="min-w-0">
@@ -244,7 +244,7 @@ export default function EngineConfigView({ showToast }: Props) {
                       <div className={`text-[10px] ${styles.cardTextMuted} font-mono truncate`}>{key}</div>
                     </div>
                     {modified && (
-                      <span className="shrink-0 text-[10px] font-semibold text-amber-600">●</span>
+                      <span className={`shrink-0 text-[10px] font-semibold ${styles.warningText}`}>●</span>
                     )}
                   </div>
                   <input

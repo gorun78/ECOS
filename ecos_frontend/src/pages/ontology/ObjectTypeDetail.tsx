@@ -464,18 +464,18 @@ export default function ObjectTypeView({
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => void publishOntologyVersion()} disabled={publishing}
             data-testid="ontology-publish-version"
-            className={`text-xs ${styles.accentText} hover:bg-blue-50 px-2.5 py-1.5 rounded border ${styles.accentBorder} transition-colors flex items-center gap-1.5 font-semibold disabled:opacity-50`}>
+            className={`text-xs ${styles.accentText} hover:opacity-80 px-2.5 py-1.5 rounded border ${styles.accentBorder} transition-colors flex items-center gap-1.5 font-semibold disabled:opacity-50`}>
             <GitPullRequest size={13} />{publishing ? t('ow.publish.publishing') : t('ow.publish.button')}
           </button>
           {onCreateProposal && (
             <button type="button" onClick={() => onCreateProposal(objectType.id)}
-              className={`text-xs ${styles.accentText} hover:bg-blue-50 px-2.5 py-1.5 rounded border ${styles.accentBorder} transition-colors flex items-center gap-1.5 font-semibold`}>
+              className={`text-xs ${styles.accentText} hover:opacity-80 px-2.5 py-1.5 rounded border ${styles.accentBorder} transition-colors flex items-center gap-1.5 font-semibold`}>
               <GitPullRequest size={13} />{t('ow.btn.createProposal')}
             </button>
           )}
           {onExploreData && (
             <button type="button" onClick={() => onExploreData(objectType.id)}
-              className={`text-xs ${styles.accentText} hover:bg-blue-50 px-2.5 py-1.5 rounded border ${styles.accentBorder} transition-colors flex items-center gap-1.5 font-semibold`}>
+              className={`text-xs ${styles.accentText} hover:opacity-80 px-2.5 py-1.5 rounded border ${styles.accentBorder} transition-colors flex items-center gap-1.5 font-semibold`}>
               <Compass size={13} />{t('ow.btn.exploreData')}
             </button>
           )}
@@ -567,7 +567,7 @@ export default function ObjectTypeView({
             <div className="flex items-center justify-between">
               <h3 className={`text-sm font-semibold ${styles.cardText}`}>{t('ow.section.impactAnalysis')}</h3>
               <button type="button" onClick={handleImpactAnalysis} disabled={impactLoading}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-[10px] font-semibold bg-amber-500 text-white hover:bg-amber-600 disabled:opacity-50`}>
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-[10px] font-semibold ${styles.warningBg} ${styles.warningText} disabled:opacity-50`}>
                 <AlertTriangle size={12} />{impactLoading ? '...' : t('ow.btn.impactAnalysis')}
               </button>
             </div>
