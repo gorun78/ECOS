@@ -50,8 +50,9 @@ test.describe('V-COP-007 Copilot 抽屉三态', () => {
     await expect(page.getByText(longText, { exact: false })).toBeVisible({ timeout: 20_000 });
 
     // 回包必须到达（成功或明确失败都行，但不能一直挂在"发送中"）
-    // 注：失败文案含"智能体执行失败：ECOS-AI-503"与"未能从 AIP 获得应答"两处 ⇒ 用 first()
-    await expect(page.getByText(/未能从 AIP 获得应答|智能体执行失败|网关离线|AIP 网关离线/).first())
+    // 2026-11-30：Copilot 已切 SSE（/agent-loop/chat），终态文案不再是旧 JSON 的
+    // 「未能从 AIP 获得应答」。断言改为「必须有可追溯的失败信息」：错误码 / traceId / 诊断码任一即可。
+    await expect(page.getByText(/ECOS-[A-Z]+-\d+|traceId|诊断码|未能从 AIP 获得应答|智能体执行失败|网关离线/).first())
       .toBeVisible({ timeout: 60_000 });
 
     await expectNoErrorBoundary(page);
@@ -63,6 +64,8 @@ test.describe('V-COP-007 Copilot 抽屉三态', () => {
     await injectAuth(page.context(), token);
 
     // 主动把协处理器通道打成网络失败——这是"引擎不可用"的真实注入方式（非 mock 返回值）
+    // 2026-11-30：实时通道已切 agent-loop；两条通道都要掐断才算「引擎不可用」
+    await page.route('**/api/v1/agent-loop/**', (route) => route.abort('failed'));
     await page.route('**/api/v1/agent/copilot/**', (route) => route.abort('failed'));
     await page.route('**/api/v1/aip/**', (route) => route.abort('failed'));
     watchPageHealth(page, { expectDegraded: [/\/api\/v1\/agent\/copilot/, /\/api\/v1\/aip/] });
@@ -71,8 +74,8 @@ test.describe('V-COP-007 Copilot 抽屉三态', () => {
     await input(page).fill('降级态探针：请回答一个普通问题');
     await page.getByRole('button', { name: 'RUN AGENT' }).click();
 
-    // 必须出现离线/失败文案
-    await expect(page.getByText(/AIP 网关离线|智能体执行失败|未能从 AIP 获得应答/).first())
+    // 必须出现离线/失败文案（2026-11-30：通道切 SSE，网络失败归 transport 类）
+    await expect(page.getByText(/AIP 网关离线|智能体执行失败|未能从 AIP 获得应答|传输失败|接收中断|网络不可达|ECOS-[A-Z]+-\d+/).first())
       .toBeVisible({ timeout: 45_000 });
 
     // 反向探针：不得出现"成功"结论
