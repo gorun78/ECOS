@@ -76,19 +76,16 @@ spring.kafka:
   listener:
     ack-mode: batch
 
-# JWT RS256 Keys — SEC-P0-2: 私钥环境变量注入, 公钥硬编码
+# JWT RS256 Keys
+# 2026-12-01：公钥此前是死硬编码 PEM 块，不读任何环境变量 ⇒ 与私钥注入（${JWT_PRIVATE_KEY}）
+# 形成"私钥可换、公钥不可换"的错配：换了私钥的部署签出的 token，本服务永远验不过
+# （ECOS-AUTH-002），且各服务 yml 里的公钥互不相同（sysman vEI22S… / gateway oL1kfb…），
+# 再叠加 JwtTokenProvider 的"私钥缺失即随机生成临时密钥对"兜底，表现为随机 401。
+# 修法与私钥同口径：${JWT_PUBLIC_KEY:缺省} —— 注入优先，缺省保持原硬编码值不变行为。
+# 缺省写成单行 Base64 DER（JwtTokenProvider#decodePemOrBase64 两种格式都认）。
 jwt:
   private-key: ${JWT_PRIVATE_KEY:}
-  public-key: |
-    -----BEGIN PUBLIC KEY-----
-    MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvEI22S2DKpNWUkfxmxix
-    zetUGcNX0Q41eHuBqt4zeUmv5rPvsP41AjkF6NffpyGsUrICWYDuhNcLa/R95zFN
-    BH+4UKhQ1DbN8PZ6ongCHTIk9+u4SsvwrO4yzqt5pxIklc9h8P7hdsZk+gYYYGYb
-    /wiAVpPIp3ZlBQhUXo63udUdfRN337eS3WvF93eO4axNJUCGXe6Wn6SBWjB1kSIk
-    dG0Hp9x5kuUZM1G/v2CoOoQx0Az/IszAVGF9SCFwDnd6heyYLwquNkiUj+8NCIrC
-    9pHS3/Q9xhJ0/EnxTqQu7waAV8hIQXXH0ntbPjooI7QdN44HbMSPkRSF0ecKkdx3
-    4wIDAQAB
-    -----END PUBLIC KEY-----
+  public-key: ${JWT_PUBLIC_KEY:MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvEI22S2DKpNWUkfxmxixzetUGcNX0Q41eHuBqt4zeUmv5rPvsP41AjkF6NffpyGsUrICWYDuhNcLa/R95zFNBH+4UKhQ1DbN8PZ6ongCHTIk9+u4SsvwrO4yzqt5pxIklc9h8P7hdsZk+gYYYGYb/wiAVpPIp3ZlBQhUXo63udUdfRN337eS3WvF93eO4axNJUCGXe6Wn6SBWjB1kSIkdG0Hp9x5kuUZM1G/v2CoOoQx0Az/IszAVGF9SCFwDnd6heyYLwquNkiUj+8NCIrC9pHS3/Q9xhJ0/EnxTqQu7waAV8hIQXXH0ntbPjooI7QdN44HbMSPkRSF0ecKkdx34wIDAQAB}
 
 management:
   endpoints:

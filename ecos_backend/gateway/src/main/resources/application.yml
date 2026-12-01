@@ -202,14 +202,8 @@ management:
 
 # JWT RS256 Keys — SEC-P0-2: 私钥从环境变量读取，不提交到 Git
 jwt:
-  private-key: ${JWT_PRIVATE_KEY:}  # 从环境变量注入，格式: PEM (含换行符用\n表示)
-  public-key: |
-    -----BEGIN PUBLIC KEY-----
-    MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoL1kfb9FZgEVwH1hTPHE
-    fb/QtrAZ1uq2mdj9q6EtBnrm+ZiVGnlFASyVCxWAVXSdRycunVLM2ietCMnL243v
-    qFGhH3V6qoCTMFrbhRDWT5XUjsqswpows6K6iewlZrehLnqWOXA55NUrIyivxtJt
-    05oKu7yIEAJ5ryUgxLJgmAys2s4HO/qthIRJFGOCdeJbUxdZNSH4m4wbDM2ujLO+
-    PXr5DBG2Q8N3fGBkH++oaRrTyqm3LRiM48x33HjMptNxhq+ll6gUbvACpVKCUZUx
-    3k8M/SWbRZNy/GE2ITecY4AjDGelfwDCFBtd7Md5fybID1Y4F7bWF54tmMVCTmPd
-    MwIDAQAB
-    -----END PUBLIC KEY-----
+  private-key: ${JWT_PRIVATE_KEY:}  # 从环境变量注入，格式: PEM 或单行 Base64 DER
+  # 2026-12-01：公钥同样支持注入（${JWT_PUBLIC_KEY:缺省}）。理由见 sysman/application.yml 同段注释：
+  # 私钥可注入而公钥死硬编码会造成跨服务密钥错配（各服务 yml 公钥互不相同），
+  # 表现为 token 时灵时不灵的 401。缺省值保持原硬编码内容，不改既有部署行为。
+  public-key: ${JWT_PUBLIC_KEY:MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoL1kfb9FZgEVwH1hTPHEfb/QtrAZ1uq2mdj9q6EtBnrm+ZiVGnlFASyVCxWAVXSdRycunVLM2ietCMnL243vqFGhH3V6qoCTMFrbhRDWT5XUjsqswpows6K6iewlZrehLnqWOXA55NUrIyivxtJt05oKu7yIEAJ5ryUgxLJgmAys2s4HO/qthIRJFGOCdeJbUxdZNSH4m4wbDM2ujLO+PXr5DBG2Q8N3fGBkH++oaRrTyqm3LRiM48x33HjMptNxhq+ll6gUbvACpVKCUZUx3k8M/SWbRZNy/GE2ITecY4AjDGelfwDCFBtd7Md5fybID1Y4F7bWF54tmMVCTmPdMwIDAQAB}
