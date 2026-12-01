@@ -274,6 +274,14 @@ export async function streamAgentLoopChat(
         void reader.cancel().catch((): void => undefined);
         break;
       }
+      // 2026-11-30：收到 done 即终止读流。
+      // 后端 SseEmitter 在 done 之后是否立刻关闭连接不受前端控制（经 BFF 转发时可能悬住），
+      // 若继续等 `reader.read()` 的 done，`run()` 会永不 resolve ⇒ 已收到的终稿无法落气泡。
+      // 帧序终态校验在下方按已收帧集合照常执行，不因提前退出而放宽。
+      if (outcome.completed) {
+        void reader.cancel().catch((): void => undefined);
+        break;
+      }
     }
   } catch (e: unknown) {
     outcome.failure = isAbortError(e)

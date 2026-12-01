@@ -51,6 +51,21 @@
   animation: slide-in-left 0.25s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
+/* 右侧滑入（Copilot 抽屉）。
+   2026-11-30：抽屉早已引用 `animate-slide-in`，但本文件只定义了 `-left` 变体 ⇒
+   类名悬空、开合没有动画。此处补齐右侧变体，并遵循 prefers-reduced-motion。 */
+@keyframes slide-in {
+  from { transform: translateX(100%); opacity: 0; }
+  to   { transform: translateX(0); opacity: 1; }
+}
+.animate-slide-in {
+  animation: slide-in 0.22s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-slide-in { animation: none; }
+  .animate-slide-in-left { animation: none; }
+}
+
 /* Custom scrollbar adjustments for a clean tech feel
    检视报告 §4.8 P2：track/thumb 原为写死的深色十六进制（#0e111a/#1c2230），
    slate-light 浅色主题下所有 .scrollbar-thin 容器出现"浅色内容 + 深色滚动槽"的

@@ -1,39 +1,38 @@
 /**
- * ECOS Copilot — Intelligent Co-Processor Drawer (主壳)
+ * ECOS Copilot — 智能协处理器抽屉（主壳）
  *
- * 组成（Wave-2A 拆分 + 2026-11-09 Copilot 批）：
- *   - useAipAutomation:      既有 12 场景自动化执行流（保留，关键字/预设命中时使用）
- *   - CopilotAgentSwitcher:  6 个内置智能体切换（默认按当前页面路由自动选择）
- *   - CopilotMessageList:    消息列表 + typing 指示器
- *   - CopilotSuggestions:    底部「一键智能代理协同」动态建议区（默认收起）
- *   - CopilotInputBar:       自然语言输入栏
+ * <p>本文件只负责**布局与可访问性**；能力实现按职责拆到同目录拆分件：</p>
+ * <ul>
+ *   <li>`useCopilotSession`  — 智能体选择 / 消息 / slash / 场景路由 / SSE 发送 / 导出 / 重试</li>
+ *   <li>`useCopilotChat`     — 七帧承流 + JSON 兜底 + 四类失败 + 停止</li>
+ *   <li>`useDrawerResize`    — 可拖宽（相对位移，不读视口）</li>
+ *   <li>`useDialogA11y`      — role=dialog / Esc / 焦点陷阱 / 打开聚焦</li>
+ *   <li>`CopilotHeader` / `CopilotStepBanner` / `CopilotContextChips` / `CopilotMessageList` / `CopilotInputBar`</li>
+ * </ul>
  *
- * 对话路由：命中预设场景 → 既有自动化流；否则 → 当前智能体经
- * `/api/v1/agent/copilot/chat`（agent-loop + 引擎工具白名单）真实执行。
- *
- * 中文显示全部经 `copilot.*` i18n namespace。
+ * <p>方案依据：`docs/30-设计/ECOS-Copilot智能体交互界面优化方案-2026-11-30.md`。
+ * **会话边界**：`/agent-loop/chat` 的 SSE 分支不落库 ⇒ 无服务端历史，消息 `persisted` 恒 false。</p>
  *
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useRef } from 'react';
 import { useLocation } from 'react-router-dom';
-import {
-  Bot,
-  Loader2,
-  X
-} from 'lucide-react';
 import { useLanguage } from '../LanguageContext';
 import { useTheme } from '../ThemeContext';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import CopilotAgentSwitcher from './CopilotAgentSwitcher';
 import CopilotSuggestions from './CopilotSuggestions';
 import CopilotMessageList from './CopilotMessageList';
 import CopilotInputBar from './CopilotInputBar';
-import { useAipAutomation } from './useAipAutomation';
-import { AgentScenarioType, scenarioPrompt } from './AgentScenarioData';
-import { fetchCopilotAgents, copilotAgentChat, type CopilotAgentInfo } from '../../services/copilotApi';
-import { readApiError } from '../../services/httpClient';
+import CopilotHeader from './CopilotHeader';
+import CopilotStepBanner from './CopilotStepBanner';
+import CopilotContextChips from './CopilotContextChips';
+import DegradationBanner from '../common/status/DegradationBanner';
+import { useCopilotSession } from './useCopilotSession';
+import { useDrawerResize } from './useDrawerResize';
+import { useDialogA11y } from './useDialogA11y';
 
 interface AIPCopilotDrawerProps {
   isOpen: boolean;
@@ -42,54 +41,6 @@ interface AIPCopilotDrawerProps {
   onViewModeChange?: (mode: 'ontology' | 'explorer' | 'integration' | 'knowledge' | 'aip' | 'security' | 'workshop') => void;
   securityTab?: 'overview' | 'orgs' | 'dac' | 'mac' | 'pbac' | 'row_col' | 'audit';
   onSecurityTabChange?: (tab: 'overview' | 'orgs' | 'dac' | 'mac' | 'pbac' | 'row_col' | 'audit') => void;
-}
-
-/**
- * Detect scenario type from a free-form user query,
- * by matching key Chinese/English keywords (logic keywords only, not display text).
- *
- * 2026-11-14：只剩 4 条真实安全场景。原先的 pipeline/ontology/health/lineage 与 4 条 ws_* 
- * 分支已删除（纯 sleep 演示流，无后端调用）；未命中安全关键字一律**不走自动化**，
- * 落到真实 chat（agent-loop）。
- */
-function detectScenarioType(
-  viewMode: 'ontology' | 'explorer' | 'integration' | 'knowledge' | 'aip' | 'security' | 'workshop',
-  query: string,
-): AgentScenarioType | null {
-  if (viewMode === 'security' || query.includes('安全') || query.includes('隔离') || query.includes('信任') || query.includes('审计') || query.includes('GDPR') || query.includes('脱敏') || query.includes('掩膜') || query.includes('行列') || query.includes('财务') || query.includes('越权') || query.includes('日志')) {
-    if (query.includes('GDPR') || query.includes('零信任') || query.includes('欧盟')) return 'sec_gdpr';
-    if (query.includes('脱敏') || query.includes('行列') || query.includes('ssn') || query.includes('过滤') || query.includes('pilots')) return 'sec_row_col';
-    if (query.includes('审计') || query.includes('日志') || query.includes('拦截') || query.includes('扫描') || query.includes('越权')) return 'sec_audit';
-    return 'sec_finance';
-  }
-  return null;
-}
-
-/**
- * Match a free-form query against the 4 real security scenario prompts
- * (logic — string compare, not display).
- */
-function isScenarioQuery(t: (k: string) => string, query: string): boolean {
-  if (query.startsWith('/')) return true;
-  const typeList: AgentScenarioType[] = ['sec_gdpr', 'sec_row_col', 'sec_finance', 'sec_audit'];
-  return typeList.some((type) => query.includes(scenarioPrompt(t, type).slice(0, 15)));
-}
-
-/** 当前路由 → 默认智能体（前缀最长匹配；无命中回 AI 智能体）。 */
-function resolveAgentForRoute(agents: CopilotAgentInfo[], pathname: string): CopilotAgentInfo | undefined {
-  let best: CopilotAgentInfo | undefined;
-  let bestLen = -1;
-  for (const agent of agents) {
-    for (const route of agent.routes ?? []) {
-      if (pathname === route || pathname.startsWith(route + '/')) {
-        if (route.length > bestLen) {
-          best = agent;
-          bestLen = route.length;
-        }
-      }
-    }
-  }
-  return best ?? agents.find((a) => a.id === 'agent-ai') ?? agents[0];
 }
 
 export default function AIPCopilotDrawer({
@@ -103,250 +54,99 @@ export default function AIPCopilotDrawer({
   const { t } = useLanguage();
   const { styles } = useTheme();
   const location = useLocation();
-  const [inputText, setInputText] = useState('');
-  const [agents, setAgents] = useState<CopilotAgentInfo[]>([]);
-  const [manualAgentId, setManualAgentId] = useState<string | null>(null);
-  const [suggestOpen, setSuggestOpen] = useState(false);
-  const [chatSending, setChatSending] = useState(false);
-  /** Copilot 会话 id（同一次应用中保持上下文） */
-  const sessionIdRef = useRef(`copilot-${Date.now()}`);
+  const isMobile = useMediaQuery('(max-width: 767px)');
 
-  const {
-    messages,
-    isTyping,
-    currentStep,
-    setMessages,
-    runAgentAutomation,
-  } = useAipAutomation({
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const messageListRef = useRef<HTMLDivElement | null>(null);
+
+  /** 拖宽（P0-3）：相对位移推导，不读视口尺寸 */
+  const { widthStyle, startResize, resetWidth } = useDrawerResize(isMobile);
+  /** 可访问性（P0-1）：Esc 关闭 + 焦点陷阱 + 打开聚焦 */
+  useDialogA11y(isOpen, panelRef, onClose);
+
+  const session = useCopilotSession({
+    pathname: location.pathname,
+    viewMode,
     onViewModeChange,
     onSecurityTabChange,
-    showToast: () => {},
   });
-  // 6 内置智能体目录（服务端单源）；不可用时保持空列表（不伪造智能体）
-  useEffect(() => {
-    let cancelled = false;
-    fetchCopilotAgents()
-      .then((list) => { if (!cancelled) setAgents(list); })
-      .catch(() => { if (!cancelled) setAgents([]); });
-    return () => { cancelled = true; };
-  }, []);
+  const { meta } = session;
 
-  /**
-   * 清空对话（2026-11-25 用户要求：切换智能体时清空对话框内容）。
-   *
-   * <p>对话上下文属于「一个智能体的一次会话」，跨智能体留痕会造成两种失真：
-   * ① 上一个智能体的工具调用过程/结论被误读成本智能体说的；
-   * ② 后端 sessionId 仍复用 ⇒ 新智能体的 agent-loop 会带着旧会话历史继续跑。</p>
-   *
-   * <p>三件事同批做：清掉除首条欢迎语外的全部消息（欢迎语是本组件固有开场，不是对话内容）、
-   * 换新 sessionId（新智能体开新会话，绝不复用旧上下文）、清空输入框与建议面板残态。</p>
-   */
-  const resetConversation = useCallback(() => {
-    setMessages((prev) => prev.filter((m) => m.id === 'welcome'));
-    sessionIdRef.current = `copilot-${Date.now()}`;
-    setInputText('');
-    setSuggestOpen(false);
-  }, [setMessages]);
-
-  /** 手动切换智能体：只记手动覆盖，实际清空由下方「生效智能体变化」单点触发（点同一个不白清）。 */
-  const handleAgentSelect = useCallback((agentId: string) => {
-    setManualAgentId(agentId);
-  }, []);
-
-  // 路由变化 → 回到该页面的默认智能体（清掉手动覆盖）。
-  // 这里只负责「解除手动覆盖」，不直接清对话：是否算切换由下方生效值判定。
-  useEffect(() => {
-    setManualAgentId(null);
-  }, [location.pathname]);
-
-  const routeAgent = useMemo(
-    () => resolveAgentForRoute(agents, location.pathname),
-    [agents, location.pathname],
-  );
-  const selectedAgentId = manualAgentId && agents.some((a) => a.id === manualAgentId)
-    ? manualAgentId
-    : (routeAgent?.id ?? 'agent-ai');
-  const selectedAgent = agents.find((a) => a.id === selectedAgentId);
-
-  /**
-   * 生效智能体变化 → 清空对话（2026-11-25 用户要求：「切换智能体时清空对话框内容」）。
-   *
-   * <p>挂在**生效值**而非点击事件上，一次覆盖两条切换路径：手动点切换器、路由变化导致的
-   * 默认智能体回落（例如从数据工作台切到本体工作台）。点当前已在用的智能体时值不变，
-   * 不会白清一次。挂载首帧同样跳过 —— 此时本就是初始欢迎语，重置只会白扔一次 sessionId。</p>
-   */
-  const prevAgentIdRef = useRef(selectedAgentId);
-  useEffect(() => {
-    if (prevAgentIdRef.current === selectedAgentId) return;
-    prevAgentIdRef.current = selectedAgentId;
-    resetConversation();
-  }, [selectedAgentId, resetConversation]);
-
-  // 动态建议：当前智能体能力建议 + 本会话最近用户提问（用户数据驱动）
-  const suggestions = useMemo(() => {
-    const defaults = selectedAgent?.quickQuestions ?? [];
-    const recentTopics = messages
-      .filter((m) => m.sender === 'user')
-      .slice(-3)
-      .map((m) => m.text.replace(/\s+/g, ' ').trim())
-      .filter(Boolean)
-      .map((text) => (text.length > 28 ? `${text.slice(0, 28)}…` : text))
-      .map((topic) => t('copilot.suggestions.followUp', { topic }));
-    return Array.from(new Set([...recentTopics, ...defaults])).slice(0, 4);
-  }, [selectedAgent, messages, t]);
-
-  const suggestionHint = useMemo(() => {
-    const userCount = messages.filter((m) => m.sender === 'user').length;
-    if (userCount > 0) {
-      return t('copilot.suggestions.hintUser', { count: userCount });
-    }
-    return t('copilot.suggestions.hintAgent', { name: selectedAgent?.name ?? 'ECOS Copilot' });
-  }, [messages, selectedAgent, t]);
-
-  const busy = isTyping || !!currentStep || chatSending;
-
-  /**
-   * 统一发送：命中预设场景 → 既有自动化流；否则 → 当前智能体真实对话（agent-loop + 工具）。
-   */
-  const sendQuery = useCallback(async (raw: string) => {
-    const query = raw.trim();
-    if (!query || busy) return;
-
-    const scenario = isScenarioQuery(t, query) ? detectScenarioType(viewMode, query) : null;
-    if (scenario) {
-      await runAgentAutomation(scenario, query);
-      return;
-    }
-
-    const now = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    setMessages((prev) => [...prev, {
-      id: `user-${Date.now()}`,
-      sender: 'user',
-      text: query,
-      timestamp: now(),
-    }]);
-    setChatSending(true);
-    try {
-      const res = await copilotAgentChat({
-        agentId: selectedAgentId,
-        message: query,
-        sessionId: sessionIdRef.current,
-      });
-      const tools = Array.from(new Set(
-        (res.toolCalls ?? [])
-          .map((tc) => tc.toolName)
-          .filter((name): name is string => !!name),
-      ));
-      let text = res.answer && res.answer.trim() ? res.answer : t('copilot.chat.noAnswer');
-      if (tools.length > 0) {
-        text += `\n\n> ${t('copilot.chat.toolCalls')}: ${tools.join(', ')}`;
-      }
-      if (res.success === false) {
-        text = `${t('copilot.chat.agentFail')}${res.errorCode ?? ''}\n\n${text}`.trim();
-      }
-      setMessages((prev) => [...prev, {
-        id: `agent-qa-${Date.now()}`,
-        sender: 'agent',
-        text,
-        timestamp: now(),
-      }]);
-    } catch (e) {
-      // 2026-11-24 修复「AIP 网关离线」误报：原实现把**任何**异常都渲染成「网关离线」，
-      // 而实际上后端返回的是 503 GUARDRAIL_FAIL_CLOSED / 500 PARSE_FAILURE 等有明确分类的
-      // 业务错误（真因被掩盖，用户按「网关离线」去查网络方向必然查不到）。
-      // 现按 readApiError 单源口径分态：① 无 status ⇒ 真·传输失败（网络/网关不可达）；
-      // ② 有 status ⇒ 后端已应答，如实报 HTTP 状态 + 后端 message，并带 traceId 供追溯。
-      const err = readApiError(e);
-      const offline = err.status === undefined;
-      const detail = offline
-        ? `${t('copilot.chat.gatewayOffline')}\n\n> ${err.message}`
-        : `${t('copilot.chat.backendRejected')} (HTTP ${err.status})\n\n> ${err.message}${
-            err.traceId ? `\n\n\`traceId: ${err.traceId}\`` : ''
-          }`;
-      setMessages((prev) => [...prev, {
-        id: `agent-err-${Date.now()}`,
-        sender: 'agent',
-        text: detail,
-        timestamp: now(),
-      }]);
-    } finally {
-      setChatSending(false);
-    }
-  }, [busy, t, viewMode, selectedAgentId, runAgentAutomation, setMessages]);
-
-  const handleSendMessage = useCallback(async (e: React.FormEvent) => {
-    e.preventDefault();
-    const query = inputText.trim();
-    if (!query) return;
-    setInputText('');
-    await sendQuery(query);
-  }, [inputText, sendQuery]);
+  // securityTab 目前仅由自动化流内部消费；保留 prop 形态以兼容既有调用方（API 只增不改）
+  void securityTab;
 
   if (!isOpen) return null;
 
   return (
-    <div className={`fixed inset-y-0 right-0 w-96 ${styles.cardBg} shadow-2xl border-l ${styles.cardBorder} flex flex-col z-50 animate-slide-in select-none`}>
-      {/* 1. Drawer Header */}
-      <div className={`h-14 ${styles.sidebarBg} text-white flex items-center justify-between px-4 shrink-0`}>
-        <div className="flex items-center gap-2">
-          <span className="p-1.5 rounded-lg bg-indigo-600 text-white flex items-center justify-center animate-pulse">
-            <Bot size={15} />
-          </span>
-          <div>
-            <h3 className="text-xs font-black tracking-wide font-sans text-white">{t('copilot.header.title')}</h3>
-            <span className="text-[9px] text-indigo-400 font-mono">{t('copilot.header.subtitle')}</span>
-          </div>
-        </div>
-        <button type="button"
-          onClick={onClose}
-          aria-label={t('common.close')}
-          className={`p-1.5 text-[var(--text-muted)] hover:text-white hover:bg-black/20 rounded-lg transition-colors cursor-pointer`}
-        >
-          <X size={16} />
-        </button>
-      </div>
+    <div
+      ref={panelRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="copilot-drawer-title"
+      data-testid="copilot-drawer"
+      style={widthStyle}
+      className={`fixed inset-y-0 right-0 ${styles.cardBg} shadow-2xl border-l ${styles.cardBorder} flex flex-col z-50 animate-slide-in`}
+    >
+      {/* 拖宽手柄（桌面；双击复位） */}
+      {!isMobile && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t('copilot.header.resize')}
+          onMouseDown={startResize}
+          onDoubleClick={resetWidth}
+          data-testid="copilot-resize-handle"
+          className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-current/10 transition-colors"
+        />
+      )}
 
-      {/* 2. Built-in agent switcher (route-driven default) */}
+      <CopilotHeader transport={meta.transport} onClose={onClose} />
+
       <CopilotAgentSwitcher
-        agents={agents}
-        selectedId={selectedAgentId}
-        onSelect={handleAgentSelect}
-        disabled={busy}
+        agents={session.agents}
+        selectedId={session.selectedAgentId}
+        onSelect={session.handleAgentSelect}
+        disabled={session.busy}
       />
 
-      {/* 3. Live Agent Steps Indicator Banner */}
-      {currentStep && (
-        <div className="bg-indigo-900/90 text-indigo-100 px-3 py-2 flex items-center gap-2 text-[10px] font-mono shrink-0 border-b border-indigo-950">
-          <Loader2 size={12} className="animate-spin text-indigo-400" />
-          <span className="flex-1 font-bold">{currentStep}</span>
-          <span className="bg-indigo-950 px-1.5 py-0.5 rounded text-[8px] text-indigo-400">Agent Action</span>
+      <CopilotContextChips pathname={location.pathname} />
+
+      {/* 降级横幅（如实：轮询 ≠ 实时） */}
+      {meta.degradedToPoll && (
+        <div className="px-3 pt-2 shrink-0" data-testid="copilot-degraded">
+          <DegradationBanner active reasons={[t('copilot.step.degradedReason')]} />
         </div>
       )}
 
-      {/* 4. Messages Chat History */}
+      <CopilotStepBanner step={session.currentStep} />
+
       <CopilotMessageList
-        messages={messages as any}
-        isTyping={isTyping || chatSending}
+        messages={session.messages}
+        isTyping={session.isTyping && !meta.running}
+        scrollRef={messageListRef}
+        liveText={meta.running ? meta.liveContent : undefined}
+        liveStepCount={meta.running ? meta.liveSteps.length : 0}
+        onRetry={session.retryFailedTurn}
       />
 
-      {/* 5. Dynamic suggestions — collapsed by default */}
       <CopilotSuggestions
-        open={suggestOpen}
+        open={session.suggestOpen}
         title={t('copilot.chat.quickHeader')}
-        hint={suggestionHint}
-        items={suggestions}
+        hint={session.suggestionHint}
+        items={session.suggestions}
         emptyText={t('copilot.suggestions.empty')}
-        disabled={busy}
-        onToggle={() => setSuggestOpen((v) => !v)}
-        onAsk={(text) => { void sendQuery(text); }}
+        disabled={session.busy}
+        onToggle={() => session.setSuggestOpen((v: boolean) => !v)}
+        onAsk={(text) => { void session.sendQuery(text); }}
       />
 
-      {/* 6. Natural Language Input Bar */}
       <CopilotInputBar
-        value={inputText}
-        onChange={setInputText}
-        onSubmit={handleSendMessage}
-        disabled={busy}
+        value={session.inputText}
+        onChange={session.setInputText}
+        onSubmit={session.handleSendMessage}
+        disabled={session.isTyping || !!session.currentStep}
+        running={meta.running}
+        onStop={session.stop}
       />
     </div>
   );

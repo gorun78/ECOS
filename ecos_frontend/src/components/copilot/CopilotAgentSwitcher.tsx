@@ -50,7 +50,7 @@ export default function CopilotAgentSwitcher({ agents, selectedId, onSelect, dis
               disabled={disabled}
               className={`shrink-0 inline-flex items-center gap-1.5 px-2 py-1 rounded-full border text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                 active
-                  ? `${styles.accentBg} text-white ${styles.accentBorder}`
+                  ? `${styles.accentBg} ${styles.accentSolidText} ${styles.accentBorder}`
                   : `${styles.cardTextMuted} ${styles.cardBorder} ${styles.cardBg} hover:opacity-80`
               }`}
             >
