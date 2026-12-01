@@ -152,13 +152,16 @@ public final class CallerCredentialSource {
         // 身份写入点见 sysman JwtAuthenticationFilter（认证后、控制器前）；属性名两侧字面量对齐。
         String attrUser = attribute(request, "ECOS_INJECTED_USER");
         String attrTenant = attribute(request, "ECOS_INJECTED_TENANT");
-        if (attrUser == null && attrTenant == null) {
+        // 2026-12-01：role 此前无属性回落（网关也只写了 user/tenant）⇒ role 恒 null
+        // ⇒ 护栏载荷 subject.roles=[] ⇒ OPA ai:guardrail:* 规则恒 false ⇒ ECOS-AI-403。
+        String attrRole = attribute(request, "ECOS_INJECTED_ROLE");
+        if (attrUser == null && attrTenant == null && attrRole == null) {
             return fromHeaders;
         }
         return new Carrier(
                 fromHeaders.authorization(),
                 fromHeaders.user() != null ? fromHeaders.user() : attrUser,
-                fromHeaders.role(),
+                fromHeaders.role() != null ? fromHeaders.role() : attrRole,
                 fromHeaders.tenant() != null ? fromHeaders.tenant() : attrTenant,
                 fromHeaders.domain());
     }

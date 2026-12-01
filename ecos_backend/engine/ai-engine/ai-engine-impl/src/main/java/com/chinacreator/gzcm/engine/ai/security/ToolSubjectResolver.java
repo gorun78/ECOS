@@ -1,6 +1,7 @@
 package com.chinacreator.gzcm.engine.ai.security;
 
 import com.chinacreator.gzcm.common.context.TenantContextHolder;
+import com.chinacreator.gzcm.common.security.caller.CallerCredentialSource;
 import com.chinacreator.gzcm.engine.ai.guardrail.ToolAdjudicationRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -73,6 +74,28 @@ public class ToolSubjectResolver {
                 userId = principalName(auth.getPrincipal());
             }
         }
+
+        // D148 同族缺口（2026-12-01 活体实证）：SSE 腿跑在 ForkJoinPool.commonPool 线程，
+        // UserContext（ThreadLocal）与 SecurityContextHolder 都不跨线程 ⇒ 上面两级全取不到，
+        // 护栏判 FAIL_CLOSED(ECOS-AI-503)。CallerCredentialSource 是刻意保留的**唯一**跨线程
+        // 通道（请求线程 current() 取一次、工作线程 runWith 作用域内可见）。
+        // 纪律不变：只读服务端已验签/已中继的凭证，绝不读请求体自报值；取不到仍返回空主体。
+        if (userId == null || userId.isBlank() || tenantId == null || tenantId.isBlank()) {
+            CallerCredentialSource.Carrier caller = CallerCredentialSource.current();
+            if (userId == null || userId.isBlank()) {
+                userId = caller.user();
+            }
+            if (tenantId == null || tenantId.isBlank()) {
+                tenantId = caller.tenant();
+            }
+            if (roles.isEmpty() && caller.role() != null && !caller.role().isBlank()) {
+                // 载体里的 role 是逗号分隔串（HeaderAuthInterceptor 口径）
+                for (String r : caller.role().split(",")) {
+                    if (!r.isBlank()) roles.add(r.trim());
+                }
+            }
+        }
+
         return new ToolAdjudicationRequest.Subject(userId, new ArrayList<>(roles), department, tenantId);
     }
 

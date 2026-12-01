@@ -3,6 +3,7 @@ package com.chinacreator.gzcm.engine.ai.controller;
 import com.chinacreator.gzcm.common.base.ApiResponse;
 import com.chinacreator.gzcm.common.error.AiError;
 import com.chinacreator.gzcm.common.error.AiErrorClass;
+import com.chinacreator.gzcm.common.security.caller.CallerCredentialSource;
 import com.chinacreator.gzcm.common.stream.SseFrameContract;
 import com.chinacreator.gzcm.common.trace.AgentLoopTrace;
 import com.chinacreator.gzcm.engine.ai.dto.AgentChatResultVO;
@@ -151,7 +152,15 @@ public class AgentLoopController {
         AgentLoopSseFrames frames = new AgentLoopSseFrames(traceId,
                 (event, data) -> emitter.send(SseEmitter.event().name(event).data(data, MediaType.APPLICATION_JSON)));
 
-        CompletableFuture.runAsync(() -> {
+        // D148 同类缺口（2026-12-01 活体实证）：调用方凭证只能在请求线程取。
+        // CompletableFuture 的池线程没有 RequestContextHolder，且 SecurityContextHolder 默认
+        // MODE_THREADLOCAL 也不传染 ⇒ 护栏/工具腿出站时不带 X-ECOS-USER/TENANT，
+        // security-engine 的 HeaderAuthInterceptor 回 403 ECOS-AUTH-010，再被护栏折成
+        // GUARDRAIL_FAIL_CLOSED(503「安全服务暂不可用」)——把「没身份」报成「安全服务挂了」。
+        // 取一次、带进池线程、作用域退出即清（与 OagController 同一单源用法）。
+        CallerCredentialSource.Carrier caller = CallerCredentialSource.current();
+
+        CompletableFuture.runAsync(() -> CallerCredentialSource.runWith(caller, () -> {
             try {
                 runStream(body, frames);
                 emitter.complete();
@@ -169,7 +178,7 @@ public class AgentLoopController {
                 failClosedTail(frames, error);
                 emitter.completeWithError(e);
             }
-        });
+        }));
 
         emitter.onCompletion(() -> log.debug("[AgentLoop] SSE stream completed"));
         emitter.onTimeout(() -> log.warn("[AgentLoop] SSE stream timed out after {}ms", SSE_TIMEOUT_MS));

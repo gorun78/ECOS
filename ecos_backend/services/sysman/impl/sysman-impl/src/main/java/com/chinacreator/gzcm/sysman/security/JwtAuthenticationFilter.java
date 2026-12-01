@@ -202,6 +202,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         // JwtInjectedAttributeTest 双向守门）。
         request.setAttribute("ECOS_INJECTED_USER", userId);
         request.setAttribute("ECOS_INJECTED_TENANT", tenantId);
+        // 2026-12-01 实测补漏：D112 只写了 USER/TENANT，**role 从未写过任何属性**。
+        // 后果链：CallerCredentialSource.role 恒 null → 护栏载荷 subject.roles=[] →
+        // OPA rbac.rego 的 `ai:guardrail:*`（要求 count(input.subject.roles) > 0）恒 false
+        // → EVALUATED_DENY → 界面 ECOS-AI-403「当前权限不支持该操作」。
+        // 从已验签的 authorities 逐字写入（不读请求体自报值）。空集合不写，保持"缺失态"可分辨。
+        if (allAuthorities != null && !allAuthorities.isEmpty()) {
+            request.setAttribute("ECOS_INJECTED_ROLE", String.join(",", allAuthorities));
+        }
         log.debug("JWT authenticated: userId={}, tenant={} (source={}), authorities={}",
                 userId, tenantId, tenantSource, allAuthorities);
 

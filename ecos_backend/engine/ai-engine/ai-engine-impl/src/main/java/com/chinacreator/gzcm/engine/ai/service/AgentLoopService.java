@@ -2,6 +2,7 @@ package com.chinacreator.gzcm.engine.ai.service;
 
 import com.chinacreator.gzcm.common.error.AiError;
 import com.chinacreator.gzcm.common.error.AiErrorClass;
+import com.chinacreator.gzcm.common.security.caller.CallerCredentialSource;
 import com.chinacreator.gzcm.common.trace.AgentLoopTrace;
 import com.chinacreator.gzcm.engine.ai.GuardrailsService;
 import com.chinacreator.gzcm.engine.ai.SkillService;
@@ -944,22 +945,33 @@ public class AgentLoopService {
         private final StringBuilder buffer = new StringBuilder();
         private boolean failed;
         private String failureMessage;
+        /**
+         * 2026-12-01 实测补漏：承流段护栏跑在 LLM provider 的 OkHttp 回调线程上
+         * （日志线程名 {@code OkHttp http://...}），而 {@code CallerCredentialSource}
+         * 的作用域只覆盖外层 runStream 所在线程，回调线程取到 EMPTY ⇒ 输出护栏
+         * FAIL_CLOSED ⇒ 整段回答被拒（ECOS-AI-503）。
+         * 构造时（仍在工作线程内、作用域有效）捕获一次，回调线程逐次绑定。
+         */
+        private final CallerCredentialSource.Carrier caller;
 
         private GuardedDeltaStreamer(Consumer<String> sink) {
             this.sink = sink;
+            this.caller = CallerCredentialSource.current();
         }
 
         void accept(String delta) {
             if (failed || delta == null || delta.isEmpty()) {
                 return;
             }
-            buffer.append(delta);
-            drain(false);
+            CallerCredentialSource.runWith(caller, () -> {
+                buffer.append(delta);
+                drain(false);
+            });
         }
 
         void finish() {
             if (!failed) {
-                drain(true);
+                CallerCredentialSource.runWith(caller, () -> drain(true));
             }
         }
 

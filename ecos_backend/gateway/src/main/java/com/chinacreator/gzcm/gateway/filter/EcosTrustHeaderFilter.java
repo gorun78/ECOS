@@ -51,6 +51,14 @@ public class EcosTrustHeaderFilter extends OncePerRequestFilter {
     public static final String ATTR_INJECTED = "EcosTrustHeaderFilter.injected";
     public static final String ATTR_INJECTED_USER   = "ECOS_INJECTED_USER";
     public static final String ATTR_INJECTED_TENANT = "ECOS_INJECTED_TENANT";
+    /**
+     * 2026-12-01：角色也必须写回。此前只写 USER/TENANT，roles 仅在 trace 日志里出现过，
+     * 下游 {@code CallerCredentialSource} 中继时 role 恒 null ⇒ 护栏载荷
+     * {@code subject.roles=[]} ⇒ OPA rbac.rego 的 {@code ai:guardrail:*}
+     * 规则（要求 {@code count(input.subject.roles) > 0}）恒 false ⇒ EVALUATED_DENY
+     * ⇒ 界面报 ECOS-AI-403「当前权限不支持该操作」。
+     */
+    public static final String ATTR_INJECTED_ROLE   = "ECOS_INJECTED_ROLE";
 
     /** 信任头：不可由客户端伪造、不由 service 直接消费。剥离后重注入（W02 修复 F-6）。 */
     private static final String[] TRUST_HEADERS = {
@@ -172,6 +180,10 @@ public class EcosTrustHeaderFilter extends OncePerRequestFilter {
         request.setAttribute(ATTR_INJECTED, Boolean.TRUE);
         request.setAttribute(ATTR_INJECTED_USER, userId);
         request.setAttribute(ATTR_INJECTED_TENANT, tenantId);
+        // 2026-12-01：roles 一并写回（此前只进 trace 日志，下游中继拿不到 ⇒ 护栏 DENY）
+        if (roles.length() > 0) {
+            request.setAttribute(ATTR_INJECTED_ROLE, roles.toString());
+        }
         if (log.isTraceEnabled()) {
             log.trace("injected user={} tenant={} roles={} path={}",
                     userId, tenantId, roles, request.getRequestURI());
