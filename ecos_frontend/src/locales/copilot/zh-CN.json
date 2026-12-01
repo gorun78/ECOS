@@ -76,5 +76,6 @@
   "copilot.chat.noAnswer": "未能从 AIP 获得应答。",
   "copilot.chat.agentFail": "智能体执行失败：",
   "copilot.chat.gatewayOffline": "❌ **无法连接协处理器端点**\n\n请求未到达后端（网络层失败）。请检查后端是否已启动。",
-  "copilot.chat.backendRejected": "⚠️ **后端已应答但拒绝了本次对话**"
+  "copilot.chat.backendRejected": "⚠️ **后端已应答但拒绝了本次对话**",
+  "copilot.agent.select": "选择智能体"
 }

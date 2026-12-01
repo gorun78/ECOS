@@ -102,13 +102,6 @@ export default function AIPCopilotDrawer({
 
       <CopilotHeader transport={meta.transport} onClose={onClose} />
 
-      <CopilotAgentSwitcher
-        agents={session.agents}
-        selectedId={session.selectedAgentId}
-        onSelect={session.handleAgentSelect}
-        disabled={session.busy}
-      />
-
       <CopilotContextChips pathname={location.pathname} />
 
       {/* 降级横幅（如实：轮询 ≠ 实时） */}
@@ -147,6 +140,14 @@ export default function AIPCopilotDrawer({
         disabled={session.isTyping || !!session.currentStep}
         running={meta.running}
         onStop={session.stop}
+        agentSlot={(
+          <CopilotAgentSwitcher
+            agents={session.agents}
+            selectedId={session.selectedAgentId}
+            onSelect={session.handleAgentSelect}
+            disabled={session.busy}
+          />
+        )}
       />
     </div>
   );

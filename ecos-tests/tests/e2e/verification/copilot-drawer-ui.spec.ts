@@ -156,4 +156,60 @@ test.describe('Copilot 抽屉界面契约', () => {
     const text = await page.locator('[data-testid="copilot-message-list"]').innerText();
     expect(text).toContain('未知指令');
   });
+
+  test('C-UI-07 智能体选择为输入框旁下拉（不占顶部横条）', async ({ page }) => {
+    await login(page);
+    await openDrawer(page);
+
+    const trigger = page.locator('[data-testid="copilot-agent-trigger"]');
+    await expect(trigger).toHaveCount(1);
+    await expect(trigger).toHaveAttribute('aria-haspopup', 'listbox');
+
+    // 必须与输入框同处一个 form（即位于输入栏内，而非抽屉顶部横条）
+    expect(
+      await page.evaluate(() => {
+        const t = document.querySelector('[data-testid="copilot-agent-trigger"]');
+        const i = document.querySelector('[data-testid="copilot-input"]');
+        return !!(t && i && t.closest('form') === i.closest('form'));
+      }),
+      '下拉按钮必须与输入框在同一输入栏内',
+    ).toBe(true);
+
+    // 收起态：列表不存在，且抽屉顶部不再有一排智能体按钮
+    await expect(page.locator('[data-testid="copilot-agent-menu"]')).toHaveCount(0);
+    const topRowButtons = await page.evaluate(() => {
+      const drawer = document.querySelector('[data-testid="copilot-drawer"]');
+      const list = document.querySelector('[data-testid="copilot-message-list"]');
+      if (!drawer || !list) return -1;
+      // 消息区之前的所有按钮里，统计「智能体」字样的按钮（下拉自身在消息区之后，不计入）
+      // 消息区之前是否有「智能体」按钮（下拉触发按钮在输入栏，需排除自身）
+      const trigger = document.querySelector('[data-testid="copilot-agent-trigger"]');
+      return [...drawer.querySelectorAll<HTMLButtonElement>('button')].filter(
+        (b) => !list.contains(b) && b !== trigger && !b.closest('form') && /智能体/.test(b.innerText || ''),
+      ).length;
+    });
+    expect(topRowButtons, '抽屉顶部不应再有智能体横排按钮').toBe(0);
+
+    // 展开：六个选项、aria-expanded 同步
+    await trigger.click();
+    const menu = page.locator('[data-testid="copilot-agent-menu"]');
+    await expect(menu).toBeVisible();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(menu.locator('[role="option"]')).toHaveCount(6);
+
+    // 选择后：菜单收起、触发按钮文案变为所选智能体
+    const second = menu.locator('[role="option"]').nth(1);
+    const secondName = (await second.innerText()).trim().split('\n')[0].trim();
+    await second.click();
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toContainText(secondName);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    // Esc 收起菜单且不关闭抽屉
+    await trigger.click();
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(page.locator('[data-testid="copilot-drawer"]')).toBeVisible();
+  });
 });

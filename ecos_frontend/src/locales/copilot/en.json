@@ -76,5 +76,6 @@
   "copilot.chat.noAnswer": "No answer received from AIP.",
   "copilot.chat.agentFail": "Agent execution failed: ",
   "copilot.chat.gatewayOffline": "❌ **Copilot endpoint unreachable**\n\nThe request never reached the backend (network-layer failure). Check whether the backend is running.",
-  "copilot.chat.backendRejected": "⚠️ **Backend responded but rejected this conversation**"
+  "copilot.chat.backendRejected": "⚠️ **Backend responded but rejected this conversation**",
+  "copilot.agent.select": "Select agent"
 }

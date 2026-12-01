@@ -29,12 +29,14 @@ interface CopilotInputBarProps {
   running?: boolean;
   /** 停止本地接收 */
   onStop?: () => void;
+  /** 智能体选择器插槽（2026-12-01 用户裁决：由顶部条移到输入框旁） */
+  agentSlot?: React.ReactNode;
 }
 
 /** 自增高上限（约 6 行），超出后内部滚动 */
 const MAX_HEIGHT_PX = 132;
 
-export default function CopilotInputBar({ value, onChange, onSubmit, disabled, running, onStop }: CopilotInputBarProps) {
+export default function CopilotInputBar({ value, onChange, onSubmit, disabled, running, onStop, agentSlot }: CopilotInputBarProps) {
   const { t } = useLanguage();
   const { styles } = useTheme();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -60,6 +62,7 @@ export default function CopilotInputBar({ value, onChange, onSubmit, disabled, r
       onSubmit={onSubmit}
       className={`border-t ${styles.appBorder} p-3 ${styles.cardBg} shrink-0 flex items-end gap-2`}
     >
+      {agentSlot}
       <textarea
         ref={textareaRef}
         rows={1}
