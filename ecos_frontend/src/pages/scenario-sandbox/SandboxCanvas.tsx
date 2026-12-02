@@ -37,6 +37,7 @@ import {
   type Edge as RfEdge,
   type Node as RfNode,
   type NodeTypes,
+  ReactFlowInstance,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
@@ -394,10 +395,58 @@ export default function SandboxCanvas({ scenarioId }: SandboxCanvasProps) {
     [fetchAvailable]
   );
 
+  // ── T-6.4（2026-12-01）拖拽落位：Palette → 画布 ──────────
+  // dataTransfer 只携带 category（禁携带业务数据）；落位坐标经 ReactFlowInstance
+  // 屏幕→流坐标换算；落点模式复用 palette 实体选择弹窗（保持「只加真实资源」红线），
+  // 点选弹窗仍为备选（A2：不破坏乐观锁保存——落位只走 setNodePosition + dirtyLayout）。
+  const [rfInstance, setRfInstance] = useState<ReactFlowInstance | null>(null);
+  const dropFlowPosRef = useRef<{ x: number; y: number } | null>(null);
+
+  const onPaletteDragStart = useCallback(
+    (e: React.DragEvent, cfg: (typeof CATEGORIES)[number]) => {
+      e.dataTransfer.setData("application/x-ecos-sandbox-category", cfg.category);
+      e.dataTransfer.effectAllowed = "copy";
+    },
+    []
+  );
+
+  const onCanvasDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  }, []);
+
+  const onCanvasDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      const category = e.dataTransfer.getData("application/x-ecos-sandbox-category");
+      if (!category) return;
+      const cfg = CATEGORIES.find((c) => c.category === category);
+      if (!cfg) return;
+      // 记录落点（弹窗选中实体后 addResourceNode 再 setNodePosition 到落点）
+      if (rfInstance) {
+        dropFlowPosRef.current = rfInstance.screenToFlowPosition({
+          x: e.clientX,
+          y: e.clientY,
+        });
+      } else {
+        dropFlowPosRef.current = null;
+      }
+      void openPaletteModal(cfg);
+    },
+    [rfInstance, openPaletteModal]
+  );
+
+
   const handlePalettePick = useCallback(
     (item: SdResourcePickerState["items"][number]) => {
       if (!palette) return;
-      addResourceNode(palette.category, String(item.id), item.name);
+      const dropPos = dropFlowPosRef.current;
+      dropFlowPosRef.current = null;
+      const newId = addResourceNode(palette.category, String(item.id), item.name);
+      // T-6.4：拖拽落位——新节点移到落点（点选模式无落点保持默认位）
+      if (dropPos && newId) {
+        setNodePosition(newId, dropPos);
+      }
       setPalette(null);
     },
     [palette, addResourceNode]
@@ -598,8 +647,10 @@ export default function SandboxCanvas({ scenarioId }: SandboxCanvasProps) {
               <button
                 key={cfg.category}
                 type="button"
+                draggable
+                onDragStart={(e) => onPaletteDragStart(e, cfg)}
                 onClick={() => void openPaletteModal(cfg)}
-                className={`flex items-center gap-2 px-2 py-1.5 rounded font-medium text-xs ${styles.sidebarHoverBg} ${styles.sidebarText} text-left cursor-pointer`}
+                className={`flex items-center gap-2 px-2 py-1.5 rounded font-medium text-xs ${styles.sidebarHoverBg} ${styles.sidebarText} text-left cursor-grab active:cursor-grabbing`}
                 title={t(cfg.i18nKey)}
               >
                 <Icon size={14} className={styles.sidebarActiveText} />
@@ -616,11 +667,17 @@ export default function SandboxCanvas({ scenarioId }: SandboxCanvasProps) {
 
         {/* 画布区用 section 而非 main：App.tsx:270 已有全局 <main>，嵌套两个 main
             属 HTML 语义错误（2026-11-13 缺陷 D4，Playwright strict mode 直接暴露）。 */}
-        <section className="relative flex-1 min-w-0" aria-label="场景沙箱画布">
+        <section
+          className="relative flex-1 min-w-0"
+          aria-label="场景沙箱画布"
+          onDragOver={onCanvasDragOver}
+          onDrop={onCanvasDrop}
+        >
           <ReactFlow
             nodes={rfNodes as unknown as RfNode[]}
             edges={rfEdges as unknown as RfEdge[]}
             nodeTypes={nodeTypes}
+            onInit={(inst) => setRfInstance(inst)}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}

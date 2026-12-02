@@ -13,7 +13,7 @@
  * <p>场景上下文（数据/知识资产）由后端在假设检索阶段读取；心智模型决定运行路径。
  * 依赖不可用时如实降级提示，不伪造结果。</p>
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Brain, GitCompare, Play, Search, Sparkles } from 'lucide-react';
 import { useLanguage } from '../../../../components/LanguageContext';
 import { useTheme } from '../../../../components/ThemeContext';
@@ -31,6 +31,7 @@ import {
   type QuestionRunResult,
 } from '../../../../services/scenarioQuestionRunClient';
 import QuestionRunResultPanel from './QuestionRunResultPanel';
+import { subscribeRunEvents, type RunNodeEvent } from '../../../../services/scenarioRunEventStream';
 import RetrospectiveDrawer from './RetrospectiveDrawer';
 
 interface Props {
@@ -55,6 +56,8 @@ export default function QuestionRunPanel({ scenarioId }: Props) {
   const [algorithmInputsText, setAlgorithmInputsText] = useState('');
   const [retroRunId, setRetroRunId] = useState<string | null>(null);
   const [result, setResult] = useState<QuestionRunResult | null>(null);
+  // T-3.2：运行事件流（实时节点进度；终态以落库为准）
+  const [liveEvents, setLiveEvents] = useState<RunNodeEvent[]>([]);
   const [history, setHistory] = useState<QuestionRunRecord[]>([]);
   const [baseA, setBaseA] = useState('');
   const [baseB, setBaseB] = useState('');
@@ -70,6 +73,22 @@ export default function QuestionRunPanel({ scenarioId }: Props) {
   }, [scenarioId]);
 
   useEffect(() => { void loadHistory(); }, [loadHistory]);
+
+  // T-3.2（2026-12-01）：运行完成后按 runId 订阅事件流（断线续传/去重由客户端负责；
+  // 服务端回放已发生的步骤 ⇒ 同步执行模型的「过程回看」与未来异步模型的「实时」共用一条通道）。
+  const disposeRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!result?.runId) return;
+    setLiveEvents([]);
+    disposeRef.current = subscribeRunEvents({
+      runId: result.runId,
+      onEvent: (e) => setLiveEvents((prev) => [...prev, e]),
+    });
+    return () => {
+      disposeRef.current?.();
+      disposeRef.current = null;
+    };
+  }, [result?.runId]);
 
   const analyze = async () => {
     const q = question.trim();
@@ -374,7 +393,7 @@ export default function QuestionRunPanel({ scenarioId }: Props) {
       )}
 
       {/* ③ 执行过程与结果 */}
-      <QuestionRunResultPanel result={result} onOpenRetro={result ? () => setRetroRunId(result.runId) : undefined} />
+      <QuestionRunResultPanel result={result} liveEvents={liveEvents} onOpenRetro={result ? () => setRetroRunId(result.runId) : undefined} />
 
       {retroRunId && (
         <RetrospectiveDrawer

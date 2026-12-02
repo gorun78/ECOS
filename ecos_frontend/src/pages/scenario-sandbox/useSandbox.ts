@@ -7,7 +7,8 @@
  *   - addResourceNode / removeResourceNode（自动建 bind edge）
  *   - setNodePosition / addManualEdge / removeEdge（画布手势回写单一事实源，保存不丢内容）
  *   - updateHubData / addMindVariant / removeMindVariant（PATCH active 切换）
- *   - runInsight（stub 占位，P3b T25 接真端点）
+ *   - runInsight（真端点：POST /v1/workspace/scenarios/{id}/runs → dccheng 认知四件套，
+ *     降级时 degraded=true；T-1.4 核实 2026-12-01：原注释 "stub 占位" 已过时，实为真调用）
  *   - dirtyLayout + saveLayout（2s debounce on nodes/edges 变化）
  *   - saveError（409 版本号冲突 banner）
  *
@@ -163,7 +164,7 @@ export interface UseSandboxReturn {
   /** 拉 6 类资源的可用项 */
   fetchAvailable(cat: SandboxAvailableCategory): Promise<SdResourceItem[]>;
   /** 新增 resource 节点 + 自动 bind edge */
-  addResourceNode(category: ResourceCategory, targetId: string, targetName: string): void;
+  addResourceNode(category: ResourceCategory, targetId: string, targetName: string): string;
   /** 移除 resource 节点（同时移除相关 bind edge） */
   removeResourceNode(nodeId: string): void;
   /** 给一个未 bind 的 resource 建 bind edge */
@@ -422,6 +423,8 @@ export function useSandbox(scenarioId: string | null): UseSandboxReturn {
         buildBindEdge(node.id, NODE_ID_HUB),
       ]);
       setDirtyLayout(true);
+      // T-6.4：返回新节点 id，供拖拽落位 setNodePosition（调用方不消费亦无影响）
+      return node.id;
     },
     []
   );
@@ -600,7 +603,7 @@ export function useSandbox(scenarioId: string | null): UseSandboxReturn {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dirtyLayout]);
 
-  // ── runInsight（P3b stub）───────────────────────────────
+  // ── runInsight（真端点；T-1.4 核实 2026-12-01 原 "stub" 标注过时）────────
 
   // 4 类 insight 节点的懒创建：首次调用时建
   const runInsightFn = useCallback(

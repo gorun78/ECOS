@@ -207,7 +207,7 @@ export async function runInsight(
   scenarioId: string,
   ep: CognitiveEp,
   mindId?: string
-): Promise<{ summary: string; payloadHash: string; ok: boolean; degraded?: boolean; runId?: string }> {
+): Promise<{ summary: string; payloadHash: string; ok: boolean; degraded?: boolean; runId?: string; citations?: Array<{ sourceType: string; sourceRef: string; detail?: string }> }> {
   // runTypes 映射：沙盘「四件套」按钮 → run 的 runTypes 枚举
   const runTypesMap: Record<CognitiveEp, string[]> = {
     diagnose: ["DIAGNOSE"],
@@ -232,6 +232,8 @@ export async function runInsight(
       status?: string;
       degraded?: boolean;
       diagnosis?: { rootCause?: string; suggestions?: string[]; confidence?: number };
+      // T-3.6：后端由真实执行事实派生的引用（空=无引用，不伪造）
+      citations?: Array<{ sourceType: string; sourceRef: string; detail?: string }>;
     };
     const summary = data?.diagnosis?.rootCause
       ?? (data?.diagnosis?.confidence !== undefined ? `confidence=${data.diagnosis.confidence}` : "")
@@ -243,6 +245,7 @@ export async function runInsight(
       ok: true,
       degraded: Boolean(data?.degraded),
       runId: data?.runId,
+      citations: Array.isArray(data?.citations) ? data.citations : [],
     };
   } catch (e) {
     // 引擎 / 后端不可达：返回 fallback，UI 走 outline 分支（§0.6.4.3 不静默回 stub-hash）

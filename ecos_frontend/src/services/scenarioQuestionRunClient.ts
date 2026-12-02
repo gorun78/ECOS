@@ -20,6 +20,16 @@ export interface ExecStep {
   elapsedMs: number;
 }
 
+/** 编排节点级轨迹（T-2.4，2026-12-01）：源数据来自 ai-engine nodeTraces 原样透传。 */
+export interface NodeTrace {
+  nodeId?: string;
+  label?: string;
+  status?: string;
+  elapsedMs?: number;
+  outputSummary?: string;
+  [key: string]: unknown;
+}
+
 /** 假设/信念条目。 */
 export interface Hypothesis {
   text: string;
@@ -119,6 +129,9 @@ export interface QuestionRunResult {
   executorId?: string;
   executorSessionId?: string | null;
   trace: ExecStep[];
+  /** T-2.4：编排节点级轨迹（SCENARIO_PIPELINE 通道有；AI_AGENT 通道为 null）。 */
+  nodeOrder?: string[] | null;
+  nodeTraces?: NodeTrace[] | null;
   degraded: boolean;
   result: string | null;
   advice: DecisionAdvice;

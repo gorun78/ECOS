@@ -30,53 +30,22 @@ export interface SysConfigGrouped {
   items: SysConfigItem[];
 }
 
-/** GET /api/v1/system/config — fetch all system configs, optionally filtered by group */
-export async function fetchSysConfigs(group?: string): Promise<SysConfigGrouped[]> {
-  try {
-    const qs = group ? `?group=${encodeURIComponent(group)}` : '';
-    const resp = await apiFetch<{ success: boolean; data: { data: any[]; total: number } }>(`/v1/system/config${qs}`);
-    const items: any[] = resp?.data?.data || [];
-    // Map backend flat items → SysConfigItem
-    const mapped: SysConfigItem[] = items.map((it: any) => ({
-      key: it.config_key || it.key,
-      value: String(it.config_value ?? it.value ?? ''),
-      label: it.config_label || it.label || it.config_key,
-      labelZh: it.config_label || it.labelZh || it.config_key,
-      description: it.description || '',
-      descriptionZh: it.description || '',
-      group: it.config_group || it.group || 'global',
-      type: (it.config_type || it.type || 'string') as SysConfigItem['type'],
-      options: it.config_options || it.options || undefined,
-      impactScope: it.impact_scope || it.impactScope || '',
-      edition: it.edition || 'all',
-      default_value: it.default_value || '',
-      isConsumed: it.is_consumed || it.isConsumed || false,
-      consumedBy: it.consumed_by || it.consumedBy || '',
-    }));
-    // Group by config_group
-    const groupMap: Record<string, SysConfigItem[]> = {};
-    for (const item of mapped) {
-      const g = item.group;
-      if (!groupMap[g]) groupMap[g] = [];
-      groupMap[g].push(item);
-    }
-    return Object.entries(groupMap).map(([g, items]) => ({
-      group: g,
-      groupLabel: g,
-      groupLabelZh: g,
-      items,
-    }));
-  } catch (e) {
-    console.warn('fetchSysConfigs: backend unavailable', e);
-    return [];
-  }
-}
 
 /**
  * 后端 /api/v1/system/config 的原始行（2026-11-25 live 实测字段）。
  * 与 `SysConfigItem` 的区别：这里是**传输形态**，字段名/类型都按后端原样（snake_case、
  * type 大小写混写、default_value 可为 null），归一交给页面侧纯函数做。
  */
+/** 配置消费态审计条目（T-5.7：类型保留，原 fetchConfigAudit 吞错版已删除）。 */
+export interface SysConfigAuditItem {
+  key: string;
+  label: string;
+  value: string;
+  consumed: boolean;
+  consumedBy: string;
+  consumedAt: string;
+}
+
 export interface SysConfigRow {
   id?: string;
   config_group?: string;
@@ -103,11 +72,11 @@ export interface ConfigConsumptionEntry {
 }
 
 /**
- * GET /api/v1/system/config — **fail-loud** 版读取（与 fetchSysConfigs 的吞错返空相对）。
+ * GET /api/v1/system/config — **fail-loud** 版读取（T-5.7 后本文件唯一形态）。
  *
- * 为什么不复用 fetchSysConfigs：那个函数 `catch → return []`，会把「后端 500 / 断网」
- * 伪装成「平台没有任何配置」（前端规范 §五 fail-open 禁令）。平台治理页要让运维看见
- * 故障本身，故单独走一条上抛腿；fetchSysConfigs 保持原状不动（其消费方在别处）。
+ * T-5.7（2026-12-01）：原 `fetchSysConfigs` 的 `catch → return []` fail-open 版本已删除
+ * （前端规范 §五 fail-open 禁令 / REQ-A5）；调用方一律走本函数并以
+ * `toTriState(() => fetchSysConfigRowsStrict(...))` 消费三态。
  */
 export async function fetchSysConfigRowsStrict(group?: string): Promise<SysConfigRow[]> {
   const qs = group ? `?group=${encodeURIComponent(group)}` : '';
@@ -152,25 +121,8 @@ export async function resetSysConfig(key: string): Promise<SysConfigItem> {
   });
 }
 
-/** GET /api/v1/system/config/audit — config consumption audit */
-export interface SysConfigAuditItem {
-  key: string;
-  label: string;
-  value: string;
-  consumed: boolean;
-  consumedBy: string;
-  consumedAt: string;
-}
 
-export async function fetchConfigAudit(): Promise<SysConfigAuditItem[]> {
-  try {
-    const resp = await apiFetch<{ success: boolean; data: SysConfigAuditItem[] }>('/v1/system/config/audit');
-    return resp?.data || [];
-  } catch (e) {
-    console.warn('fetchConfigAudit: backend unavailable', e);
-    return [];
-  }
-}
+
 
 
 // ── System Dict (字典项管理) ────────────────────────────

@@ -769,3 +769,46 @@ export async function apiHealth(): Promise<string> {
     return "DOWN";
   }
 }
+
+// ── T-5.7（2026-12-01）前端 API 层统一三态（REQ-A5）────────────────────────────
+
+/** 三态模型：ok（有数据）/ denied（权限拒绝或 HTTP 错误）/ offline（网络不可达）。 */
+export type ApiTriState<T> =
+  | { state: "ok"; data: T }
+  | { state: "denied"; status?: number; message: string; traceId?: string }
+  | { state: "offline"; message: string };
+
+/**
+ * 把任意异常归类为 denied / offline 两态（A1 可达性单源）。
+ *
+ * <p>判据：{@link NetworkError} 与非 HTTP 错误（fetch 层 TypeError）⇒ offline；
+ * {@link NoAccessError}（403）/ {@link ApiRequestError}（其它 HTTP 码）⇒ denied。
+ * 未分类异常按 denied（宁可显示错误也不吞成空数据，A3 防 fail-open）。</p>
+ */
+export function classifyApiError(e: unknown): Extract<ApiTriState<never>, { state: "denied" | "offline" }> {
+  if (e instanceof NetworkError) {
+    return { state: "offline", message: e.message || "网络不可达" };
+  }
+  const status = (e as { status?: number } | null)?.status;
+  const traceId = (e as { traceId?: string } | null)?.traceId;
+  const message = e instanceof Error ? e.message : String(e ?? "未知错误");
+  if (typeof status !== "number") {
+    // 无 HTTP 状态码 ⇒ 传输层故障（含 fetch TypeError/超时）
+    return { state: "offline", message };
+  }
+  return { state: "denied", status, message, traceId };
+}
+
+/**
+ * 把一次异步调用包成三态结果（禁 fail-open：异常绝不折叠成空数据）。
+ *
+ * <p>用法：`const r = await toTriState(() => fetchSysConfigRowsStrict('x'))`，
+ * UI 按 r.state 分别渲染加载区/拒绝区/离线区。</p>
+ */
+export async function toTriState<T>(fn: () => Promise<T>): Promise<ApiTriState<T>> {
+  try {
+    return { state: "ok", data: await fn() };
+  } catch (e) {
+    return classifyApiError(e) as ApiTriState<T>;
+  }
+}

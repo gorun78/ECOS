@@ -9,14 +9,18 @@ import { AlertTriangle, CheckCircle2, Clock, FlaskConical, Lightbulb, ListChecks
 import { useLanguage } from '../../../../components/LanguageContext';
 import { useTheme } from '../../../../components/ThemeContext';
 import type { ExecStep, QuestionRunResult } from '../../../../services/scenarioQuestionRunClient';
+import type { RunNodeEvent } from '../../../../services/scenarioRunEventStream';
+import NodeTraceList from './NodeTraceList';
 
 interface Props {
   result: QuestionRunResult | null;
+  /** T-3.2：SSE 实时事件（过程回看）；为空时退回落库 nodeTraces。 */
+  liveEvents?: RunNodeEvent[];
   /** V367 批次 C：打开本次运行的复盘抽屉（服务端按 run 聚合）。 */
   onOpenRetro?: () => void;
 }
 
-export default function QuestionRunResultPanel({ result, onOpenRetro }: Props) {
+export default function QuestionRunResultPanel({ result, liveEvents, onOpenRetro }: Props) {
   const { styles } = useTheme();
   const { t } = useLanguage();
 
@@ -61,6 +65,23 @@ export default function QuestionRunResultPanel({ result, onOpenRetro }: Props) {
           ))}
         </ol>
       </section>
+
+      {/* T-2.4：编排节点级轨迹（有则展示，无则显式「未返回轨迹」） */}
+      <NodeTraceList
+        nodeTraces={
+          liveEvents && liveEvents.length > 0
+            ? liveEvents
+                .filter((e) => !e.terminal)
+                .map((e) => ({
+                  nodeId: e.nodeId,
+                  label: e.nodeLabel,
+                  status: e.status,
+                  elapsedMs: e.elapsedMs ?? 0,
+                  outputSummary: e.outputSummary ?? undefined,
+                }))
+            : result.nodeTraces
+        }
+      />
 
       {/* 算法执行结果（数值唯一来源；LLM 只解释） */}
       {result.algorithmStatus && result.algorithmStatus !== 'SKIPPED' && (

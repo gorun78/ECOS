@@ -156,6 +156,8 @@ export interface SdLayoutSaveRequest {
   edges: SdBEdge[];
   viewport: SdViewport;
   expectedVersion: number;
+  /** T-3.3：画布所基于的蓝图版本（场景 definition_version）；不一致服务端 409 */
+  expectedBlueprintVersion?: string;
 }
 
 /** 保存错误：版本号冲突 */

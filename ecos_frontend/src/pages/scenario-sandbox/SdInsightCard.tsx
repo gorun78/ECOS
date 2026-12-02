@@ -3,7 +3,8 @@
  *
  * 视觉：4 件套对应 icon + ep 名称 + payloadHash 缩略显示
  * ok=false 时边框为 danger 色；ok=true 时 success 色。
- * 本期 P3b stub：runInsight 触发后才填充 summary / hash。
+ * T-1.4 核实（2026-12-01）：runInsight 实为真端点调用（原 "P3b stub" 注释过时）。
+ * degraded=true 表示引擎降级，UI 走 outline 分支，不展示任何伪造结果。
  *
  * @license Apache-2.0
  */
