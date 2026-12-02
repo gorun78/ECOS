@@ -112,6 +112,34 @@ is_finance := count(finance_roles & subject_roles) > 0
 #     白名单（宁严勿宽）。
 admin_plane_tool_prefixes := ["ontology_", "ai_"]
 
+# 场景管理面只读工具显式名单（2026-12-02 只增，实测补漏）：
+# 背景：scenario_list 等场景域**元数据枚举**工具（列出场景/绑定目录/预测运行状态）不读写
+# 业务数据行，与 data_access 角色矩阵（finance_lead/project_owner/dept_user）语义无关。
+# 但按前缀白名单 scenario_ 整体不可豁免（scenario_forecast_results 等会读业务数据行），
+# 故改为**逐工具显式名单**——只列纯枚举/元数据查询，写类（T2/T3）与结果读取一律不列。
+# 判据与 is_admin_plane_readonly_tool 同源（五条全成立才放行）：purpose=ai + tool 显式 +
+# toolOperation=read + 无 asset/tables/sqlDigest + 工具在名单内。任一缺失即回原矩阵。
+scenario_admin_plane_readonly_tools := {
+	"scenario_list",
+	"scenario_get",
+	"scenario_get_bindings",
+	"scenario_binding_options",
+	"scenario_binding_catalog",
+	"scenario_list_actions",
+	"scenario_get_forecast_run",
+}
+
+is_scenario_admin_plane_readonly_tool {
+	purpose == "ai"
+	tool_name := object.get(input, "tool", "")
+	tool_name != ""
+	object.get(input, "toolOperation", "") == "read"
+	asset == ""
+	count(object.get(input, "tables", [])) == 0
+	object.get(input, "sqlDigest", "") == ""
+	scenario_admin_plane_readonly_tools[tool_name]
+}
+
 is_admin_plane_readonly_tool {
 	purpose == "ai"
 	tool_name := object.get(input, "tool", "")
@@ -127,6 +155,7 @@ is_admin_plane_readonly_tool {
 violation["NO_DATA_ACCESS_ROLE"] {
 	not has_data_role
 	not is_admin_plane_readonly_tool
+	not is_scenario_admin_plane_readonly_tool
 }
 
 # AI 通道禁全域扫描：非财务主体必须显式声明请求域
@@ -136,6 +165,7 @@ violation["AI_SCOPE_NOT_DECLARED"] {
 	not is_finance
 	purpose == "ai"
 	not is_admin_plane_readonly_tool
+	not is_scenario_admin_plane_readonly_tool
 	count(requested_project_ids) == 0
 }
 

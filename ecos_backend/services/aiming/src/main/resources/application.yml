@@ -70,6 +70,16 @@ ecos:
   neo4j:
     enabled: ${ECOS_NEO4J_ENABLED:false}
 
+# 2026-12-02 修复（Copilot 工具链 FAIL_CLOSED 根因）：AiSecurityEngineClient 默认
+# service.security.base-url=http://localhost:8080（经网关）——但网关链首 EcosTrustHeaderFilter
+# 无条件剥离 X-ECOS-*，其 reinjectBestEffort 只写 request attribute（无消费方）且在 finally
+# （转发之后）执行，下游 sysman 永远收不到信任头 ⇒ ServiceContext 空 ⇒ /api/v1/security/decision
+# 403 ECOS-AUTH-010 ⇒ 护栏折成 GUARDRAIL_FAIL_CLOSED「安全服务不可用」。
+# 与 DS-4/P1（2026-11-08 gateway/application.yml 同段注释）同口径：裁决必须直连 sysman 内网端口。
+service:
+  security:
+    base-url: ${ECOS_ENDPOINT_SYSMAN:http://127.0.0.1:18081}
+
 # LLM 配置 (llm-gateway 收敛)
 # F06-05 / F06-20⑤：llm.* 单源 = gateway/application.yml；aiming 只保留进程级
 # env 注入边界 —— provider 密钥引用（LLM_GATEWAY_DEFAULT_API_KEY_REF）在此透传给
