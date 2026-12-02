@@ -77,6 +77,13 @@ public class GitController {
     private static final String CODE_TAG_NAME_REQUIRED = "ECOS_GIT_TAG_NAME_REQUIRED";
     private static final String CODE_ROLLBACK_TARGET_REQUIRED = "ECOS_GIT_ROLLBACK_TARGET_REQUIRED";
 
+    /**
+     * T-1.1（2026-12-01）能力缺失机读码：rollback / branch 切换 / push / pull 四端点
+     * 由「200 + not_available 信封」改为真实 503 + 本码，body 仍携 not_available 业务体。
+     * 与 {@link #CODE_GIT_UNAVAILABLE}（底座未就绪）分档：本码 = 能力本身未实现。
+     */
+    private static final String CODE_GIT_CAPABILITY_UNAVAILABLE = "ECOS_GIT_CAPABILITY_UNAVAILABLE";
+
     private final GitService gitService;
     private final GitRepositoryService gitRepositoryService;
 
@@ -302,7 +309,10 @@ public class GitController {
         data.setRollbackTo(targetCommitId);
         data.setStatus(STATUS_NOT_AVAILABLE);
         data.setReason("回滚能力未实现（runtime GitService 无 revert 操作），禁止伪成功；待 Git 归档真实落地批次（H4-T4）开放");
-        return ok(ApiResponse.success(data));
+        // T-1.1（2026-12-01）：能力缺失不再以 200 伪成功回报，改真实 503；
+        // body 仍携带 not_available 业务体（向前兼容既有调用方与键面测试）。
+        return failure(withData(ApiResponse.error(503, CODE_GIT_CAPABILITY_UNAVAILABLE,
+                data.getReason()), data));
     }
 
     /**
@@ -360,7 +370,9 @@ public class GitController {
         data.setRequestedBranch(targetBranch);
         data.setStatus(STATUS_NOT_AVAILABLE);
         data.setReason("分支切换能力未实现（runtime GitService 无面向仓库注册的 checkout 操作），禁止伪成功；待 Git 归档真实落地批次（H4-T4）开放");
-        return ok(ApiResponse.success(data));
+        // T-1.1：真实 503（原 200 伪成功）
+        return failure(withData(ApiResponse.error(503, CODE_GIT_CAPABILITY_UNAVAILABLE,
+                data.getReason()), data));
     }
 
     /**
@@ -387,7 +399,9 @@ public class GitController {
         data.setReason("推送通道未接：需服务端凭据与签名发布清单（PublishManifest/BranchProtectionPolicy），"
                 + "禁止伪成功；真实推送通道落地前本端点只做能力分态回报");
         log.info("Git push requested (not_available): repoId={}", repoId);
-        return ok(ApiResponse.success(data));
+        // T-1.1：真实 503（原 200 伪成功）
+        return failure(withData(ApiResponse.error(503, CODE_GIT_CAPABILITY_UNAVAILABLE,
+                data.getReason()), data));
     }
 
     /** 拉取（#147P）：同 {@link #push} 的诚实不可用口径（远端与凭据通道未接）。 */
@@ -407,12 +421,20 @@ public class GitController {
         data.setReason("拉取通道未接：远端地址与凭据由服务端统一配置（禁客户端传 remote/token），"
                 + "通道落地前如实回报不可用");
         log.info("Git pull requested (not_available): repoId={}", repoId);
-        return ok(ApiResponse.success(data));
+        // T-1.1：真实 503（原 200 伪成功）
+        return failure(withData(ApiResponse.error(503, CODE_GIT_CAPABILITY_UNAVAILABLE,
+                data.getReason()), data));
     }
 
     /** 成功面：状态行 200（显式承载，禁 {@code return ApiResponse} 裸回形态）。 */
     private static <T> ResponseEntity<ApiResponse<T>> ok(ApiResponse<T> body) {
         return ResponseEntity.ok(body);
+    }
+
+    /** T-1.1：失败信封携带业务体（状态行取 code，data 保留 not_available 结构，向前兼容）。 */
+    private static <T> ApiResponse<T> withData(ApiResponse<T> envelope, T data) {
+        envelope.setData(data);
+        return envelope;
     }
 
     /**

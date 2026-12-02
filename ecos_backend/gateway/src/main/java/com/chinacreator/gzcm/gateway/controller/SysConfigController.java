@@ -3,9 +3,9 @@ package com.chinacreator.gzcm.gateway.controller;
 import com.chinacreator.gzcm.common.annotation.RequirePermission;
 import com.chinacreator.gzcm.common.base.ApiResponse;
 import com.chinacreator.gzcm.common.event.KafkaTopics;
-import com.chinacreator.gzcm.gateway.service.GatewaySysConfigService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationContext;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -44,38 +44,56 @@ public class SysConfigController {
     /** 无认证主体时如实记 anonymous，不得伪造成 system/admin 等可信主体。 */
     static final String ANONYMOUS_OPERATOR = "anonymous";
 
-    private final GatewaySysConfigService gatewaySysConfigService;
+    /**
+     * T-1.5（2026-12-01）：配置读写改走 sysman 门面（SysConfigService，铁律 §2.5 / 配置单表分组）。
+     * 用 {@link ObjectProvider} 容忍 sysman bean 在极简测试上下文中缺位（缺位即如实 503，不伪造成功）。
+     */
+    private final ObjectProvider<com.chinacreator.gzcm.sysman.config.service.impl.SysConfigService> sysConfigServiceProvider;
     private final ApplicationContext applicationContext;
 
-    public SysConfigController(GatewaySysConfigService gatewaySysConfigService,
-                               ApplicationContext applicationContext) {
-        this.gatewaySysConfigService = gatewaySysConfigService;
+    public SysConfigController(
+            ObjectProvider<com.chinacreator.gzcm.sysman.config.service.impl.SysConfigService> sysConfigServiceProvider,
+            ApplicationContext applicationContext) {
+        this.sysConfigServiceProvider = sysConfigServiceProvider;
         this.applicationContext = applicationContext;
+    }
+
+    private com.chinacreator.gzcm.sysman.config.service.impl.SysConfigService sysConfigService() {
+        return sysConfigServiceProvider == null ? null : sysConfigServiceProvider.getIfAvailable();
     }
 
     /**
      * PUT /api/v1/sysconfig/{key}/reset
      *
-     * <p>D23（2026-11-13 验证）：原实现 {@code SELECT config_value, default_value FROM sys_config}
-     * 引用了库中不存在的列，接口恒返 -1 并把 JDBC 异常原文塞进 message 给前端。
+     * <p>D23（2026-11-13 验证）：原实现直查配置表时引用了库中不存在的默认值列，
+     * 接口恒返 -1 并把 JDBC 异常原文塞进 message 给前端。
      *
      * <p><b>V351（2026-11-19）起列已补</b>：{@code V351__sys_config_default_value.sql}
-     * 新增 {@code default_value} 列并按 seed 原值回填安全/全局 11 键默认基线
+     * 新增默认值列并按 seed 原值回填安全/全局 11 键默认基线
      * （差距分析 G-3「reset 恒 404」根因修复）。本方法据此恢复真实重置能力：
      * 有默认基线 ⇒ 回退到基线 + 发审计；键存在但无基线（引擎配置未回填）⇒ 如实 404 不伪造。
+     *
+     * <p>T-1.5（2026-12-01）：数据访问改走 sysman {@code SysConfigService#getByKey} 门面，
+     * 本文件不再包含任何直连配置表的 SQL 文本。</p>
      */
     @RequirePermission(permission = "system:config:manage")
     @PutMapping("/{key}/reset")
     public ApiResponse<ResetResultVO> reset(@PathVariable String key) {
         try {
-            List<Map<String, Object>> rows = gatewaySysConfigService.queryForList(
-                    "SELECT config_value, default_value FROM sys_config WHERE config_key=?", (Object[]) new Object[]{key});
-            if (rows.isEmpty()) {
+            // T-1.5（2026-12-01）：不再直连 sys_config 裸 SQL，改走 sysman 配置门面
+            // （SysConfigService.getByKey，SELECT * 已含 default_value）。
+            var service = sysConfigService();
+            if (service == null) {
+                // sysman 门面缺位 = 服务端未就绪，如实 503，不伪造重置
+                return ApiResponse.internalError("配置门面不可用（sysman SysConfigService 未装配）");
+            }
+            Map<String, Object> row = service.getByKey(key);
+            if (row == null) {
                 return ApiResponse.notFound("配置项不存在: " + key);
             }
 
-            Object previousVal = rows.get(0).get("config_value");
-            Object defaultVal = rows.get(0).get("default_value");
+            Object previousVal = row.get("config_value");
+            Object defaultVal = row.get("default_value");
             if (defaultVal == null) {
                 // 键存在但未回填默认基线（引擎配置等尚未迁移默认值的组）⇒ 如实 404，不伪造重置
                 return ApiResponse.notFound(
@@ -83,9 +101,7 @@ public class SysConfigController {
             }
 
             String resetValue = String.valueOf(defaultVal);
-            gatewaySysConfigService.update(
-                    "UPDATE sys_config SET config_value=?, updated_at=NOW() WHERE config_key=?",
-                    resetValue, key);
+            service.updateValue(key, resetValue);
 
             String operator = resolveOperator();
             publishAuditEvent(buildAuditPayload(operator, key, previousVal, resetValue));

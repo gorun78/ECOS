@@ -44,6 +44,9 @@ public class ScenarioController {
     private final CompletenessDataLoader loader;
     private final ScenarioCompletenessService completenessService;
     private final ScenarioReadGuard readGuard;
+    /** T-6.3：NL 建场景 + 角色视图（无状态规则引擎）。 */
+    private final com.chinacreator.gzcm.workspace.scenario.NlScenarioDraftParser nlParser =
+            new com.chinacreator.gzcm.workspace.scenario.NlScenarioDraftParser();
 
     public ScenarioController(ScenarioService scenarioService,
                               ScenarioStatusTransitionService transitionService,
@@ -87,6 +90,19 @@ public class ScenarioController {
     }
 
     /** 创建场景（含可选绑定）。 */
+    /** T-6.3（2026-12-01）：NL 建场景草案（不落库，返回可编辑 DRAFT，用户确认后走 POST 创建）。 */
+    @PostMapping("/nl-draft")
+    public ApiResponse<ScenarioSaveDTO> nlDraft(@RequestBody java.util.Map<String, String> body) {
+        return ApiResponse.success(nlParser.parse(body.get("description")));
+    }
+
+    /** T-6.3-A2：角色默认视图配置。 */
+    @GetMapping("/role-view")
+    public ApiResponse<java.util.Map<String, Object>> roleView(
+            @org.springframework.web.bind.annotation.RequestParam(name = "role", required = false) String role) {
+        return ApiResponse.success(nlParser.roleView(role));
+    }
+
     @PostMapping
     public ApiResponse<ScenarioVO> create(@RequestBody ScenarioSaveDTO dto) {
         return ApiResponse.success(scenarioService.create(dto));

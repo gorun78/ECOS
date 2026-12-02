@@ -103,6 +103,12 @@
             <artifactId>mockito-core</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- T-6.2（2026-12-01）：复盘持久化 PG 集成测试驱动（测试域） -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- B6a 数据访问收口守门（R2 架构铁律 §2.5 / IR06；版本由根 pom dependencyManagement 单源管理） -->
         <dependency>
             <groupId>com.tngtech.archunit</groupId>

@@ -20,6 +20,13 @@ public class SandboxSaveDTO {
     /** 运行模式（可选；缺省 FORMAL，用于写入口白名单断言）。 */
     private String runMode;
 
+    /**
+     * T-3.3（2026-12-01）：客户端所基于的蓝图版本（场景 definition_version）。
+     * 非空时保存前与场景主表当前版本比对，不一致 ⇒ 409 blueprint_version_conflict；
+     * null 表示不校验（兼容旧客户端）。
+     */
+    private String expectedBlueprintVersion;
+
     public Object getNodes() { return nodes; }
     public void setNodes(Object nodes) { this.nodes = nodes; }
     public Object getEdges() { return edges; }
@@ -30,4 +37,8 @@ public class SandboxSaveDTO {
     public void setExpectedVersion(Integer expectedVersion) { this.expectedVersion = expectedVersion; }
     public String getRunMode() { return runMode; }
     public void setRunMode(String runMode) { this.runMode = runMode; }
+    public String getExpectedBlueprintVersion() { return expectedBlueprintVersion; }
+    public void setExpectedBlueprintVersion(String expectedBlueprintVersion) {
+        this.expectedBlueprintVersion = expectedBlueprintVersion;
+    }
 }

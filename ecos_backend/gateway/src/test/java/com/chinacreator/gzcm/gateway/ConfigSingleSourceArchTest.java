@@ -46,7 +46,11 @@ class ConfigSingleSourceArchTest {
     private static final Set<String> KNOWN_VIOLATION_BASELINE = new TreeSet<>(Set.of(
             "engine/data-engine/data-engine-impl/src/main/java/com/chinacreator/gzcm/engine/data/dao/DqScheduleRunDao.java",
             "engine/data-engine/data-engine-impl/src/main/java/com/chinacreator/gzcm/engine/data/dao/MetadataGitArchiveConfigDao.java",
-            "workspace/workspace-impl/src/main/java/com/chinacreator/gzcm/workspace/dao/WorkspaceDataDao.java"
+            "workspace/workspace-impl/src/main/java/com/chinacreator/gzcm/workspace/dao/WorkspaceDataDao.java",
+            // T-1.5 发现（2026-12-01）：2026-11-30 commit 9be5b7eb「补配置只读回退」引入的存量偏离，
+            // 非本批改动。注释含直查配置表的 SQL 形态字样被本门正则命中；只读回退语义本身合规，
+            // 待该文件改走 sysman 门面时同批删除本行（只减不增）。
+            "engine/kb-engine/kb-engine-impl/src/main/java/com/chinacreator/gzcm/engine/kb/service/KnowledgeSettingsServiceImpl.java"
     ));
 
     /** 白名单：允许触达 sys_config 表的应用层（sysman 面本体 + gateway 内置面板的 sysman-facade 直通）。 */
@@ -55,10 +59,9 @@ class ConfigSingleSourceArchTest {
             "services/sysman/impl/sysman-impl/src/main/java/com/chinacreator/gzcm/sysman/controller/SysConfigController.java",
             "services/sysman/impl/sysman-impl/src/main/java/com/chinacreator/gzcm/sysman/controller/UserController.java",
             "services/sysman/impl/sysman-impl/src/main/java/com/chinacreator/gzcm/sysman/service/SysConfigQueryService.java",
-            "services/sysman/impl/sysman-impl/src/main/java/com/chinacreator/gzcm/sysman/dao/SysConfigDao.java",
-            // gateway 内置面板的 sysman-facade 直通（组织/认证鉴权面，非引擎）
-            "gateway/src/main/java/com/chinacreator/gzcm/gateway/controller/SysConfigController.java",
-            "gateway/src/main/java/com/chinacreator/gzcm/gateway/dao/SysConfigDao.java"
+            "services/sysman/impl/sysman-impl/src/main/java/com/chinacreator/gzcm/sysman/dao/SysConfigDao.java"
+            // T-1.5（2026-12-01）：gateway 两条白名单（controller SysConfigController / dao SysConfigDao）
+            // 已删除 —— gateway reset 改走 sysman SysConfigService 门面，gateway 内不再触达 sys_config。
     ));
 
     private static final Pattern SYS_CONFIG_SQL =

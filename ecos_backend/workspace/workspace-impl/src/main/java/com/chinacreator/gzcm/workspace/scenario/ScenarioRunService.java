@@ -207,7 +207,52 @@ public class ScenarioRunService {
         resp.put("metricsWritten", runMode == RunMode.SANDBOX
                 ? null
                 : (actualSafety != null ? actualSafety : metricsMerge.isEmpty() ? null : "merged"));
+        // T-3.6（2026-12-01）：Citation —— 仅由真实执行事实派生（引擎名/诊断来源/运行 id），
+        // 禁由前端或本层伪造「看起来像引用」的占位。
+        resp.put("citations", buildCitations(runId, diagnosis, forecast, simulation, strategy));
         return resp;
+    }
+
+    /**
+     * T-3.6：从真实执行结果派生 citation 列表（空=无引用，禁伪造）。
+     * 每项 {@code {sourceType, sourceRef, detail}}：sourceType 取 ENGINE/DIAGNOSIS/RUN。
+     */
+    static List<Map<String, Object>> buildCitations(String runId, Map<String, Object> diagnosis,
+                                                    Object forecast, Object simulation, Object strategy) {
+        List<Map<String, Object>> citations = new ArrayList<>();
+        addCitation(citations, "RUN", runId, "本次运行锚点");
+        addCitation(citations, "DIAGNOSIS", runId,
+                diagnosis == null || diagnosis.get("engine") == null
+                        ? null : String.valueOf(diagnosis.get("engine")));
+        addCitation(citations, "FORECAST", runId, engineOf(forecast));
+        addCitation(citations, "SIMULATION", runId, engineOf(simulation));
+        addCitation(citations, "STRATEGY", runId, engineOf(strategy));
+        return citations;
+    }
+
+    private static String engineOf(Object payload) {
+        return payload instanceof Map<?, ?> m && m.get("engine") != null
+                ? String.valueOf(m.get("engine")) : null;
+    }
+
+    private static void addCitation(List<Map<String, Object>> out, String sourceType,
+                                    String sourceRef, String detail) {
+        if (sourceRef == null || sourceRef.isBlank()) {
+            return;
+        }
+        // 引擎类引用必须带真实引擎名（detail）；RUN 锚点允许 detail 为文字说明。
+        // 无引擎名的引擎条目是「看起来像引用」的空壳 ⇒ 不产出（禁伪造）。
+        boolean engineType = !"RUN".equals(sourceType);
+        if (engineType && (detail == null || detail.isBlank())) {
+            return;
+        }
+        Map<String, Object> c = new LinkedHashMap<>();
+        c.put("sourceType", sourceType);
+        c.put("sourceRef", sourceRef);
+        if (detail != null && !detail.isBlank()) {
+            c.put("detail", detail);
+        }
+        out.add(c);
     }
 
     /** 某场景的运行历史（倒序，limit 条）。 */

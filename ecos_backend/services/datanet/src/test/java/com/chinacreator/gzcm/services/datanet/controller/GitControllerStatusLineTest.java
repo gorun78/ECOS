@@ -352,7 +352,7 @@ class GitControllerStatusLineTest {
     class NotAvailableCapability {
 
         @Test
-        @DisplayName("rollback／branch 切换：200 + status=not_available（如实回报，禁伪成功）")
+        @DisplayName("rollback／branch／push／pull：503 + status=not_available（T-1.1：能力缺失真实 5xx，禁 200 伪成功）")
         void notAvailableStaysHonest() {
             FakeRegistry registry = new FakeRegistry();
             registry.row = registeredRepo("/data/ecos-git-repos/pipeline-core");
@@ -360,27 +360,30 @@ class GitControllerStatusLineTest {
 
             ResponseEntity<ApiResponse<GitController.GitRollbackResultVO>> rollback =
                     controller.rollback("pipeline-core", rollbackRequest("sha123"));
-            assertEquals(200, rollback.getStatusCode().value());
+            assertEquals(503, rollback.getStatusCode().value(), "T-1.1：能力缺失必须返回 503 而非 200");
             assertEquals("not_available", rollback.getBody().getData().getStatus());
+            assertEquals("ECOS_GIT_CAPABILITY_UNAVAILABLE", rollback.getBody().getErrorCode());
             assertNotNull(rollback.getBody().getData().getReason(), "未实现必须给出原因，禁空面冒充");
             assertEquals("sha123", rollback.getBody().getData().getRollbackTo(), "目标 commit 必须回显，禁静默丢位");
 
-            GitController.GitBranchSwitchResultVO branch =
-                    controller.switchBranch("pipeline-core", branchRequest("dev")).getBody().getData();
+            ResponseEntity<ApiResponse<GitController.GitBranchSwitchResultVO>> branchResp =
+                    controller.switchBranch("pipeline-core", branchRequest("dev"));
+            assertEquals(503, branchResp.getStatusCode().value(), "T-1.1：分支切换必须返回 503");
+            GitController.GitBranchSwitchResultVO branch = branchResp.getBody().getData();
             assertEquals("not_available", branch.getStatus());
             assertNotNull(branch.getReason());
             assertEquals("dev", branch.getRequestedBranch());
 
-            // #147P：push/pull 端点从「网关 404」改为本层显式能力分态
+            // #147P：push/pull 端点从「网关 404」改为本层显式能力分态；T-1.1 起状态行 503
             ResponseEntity<ApiResponse<GitController.GitSyncResultVO>> push =
                     controller.push("pipeline-core", null);
-            assertEquals(200, push.getStatusCode().value());
+            assertEquals(503, push.getStatusCode().value(), "T-1.1：push 必须返回 503");
             assertEquals("not_available", push.getBody().getData().getStatus());
             assertNotNull(push.getBody().getData().getReason());
 
             ResponseEntity<ApiResponse<GitController.GitSyncResultVO>> pull =
                     controller.pull("pipeline-core", null);
-            assertEquals(200, pull.getStatusCode().value());
+            assertEquals(503, pull.getStatusCode().value(), "T-1.1：pull 必须返回 503");
             assertEquals("not_available", pull.getBody().getData().getStatus());
             assertNotNull(pull.getBody().getData().getReason());
         }

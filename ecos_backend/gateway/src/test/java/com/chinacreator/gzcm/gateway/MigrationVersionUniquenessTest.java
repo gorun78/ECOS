@@ -106,7 +106,7 @@ class MigrationVersionUniquenessTest {
      * 2026-11-11 CLI 生产化批 C：V328（{@code ecos_audit_log} 补 {@code changes}/{@code category}
      * 两列——V295 锚表遗漏，致 AuditAspect/AuthDao/ToolDao 三条写入路径在从零建库上恒失败，
      * 审计恒 0 行）落地 ⇒ 单源实测 278。 */
-    private static final int SCRIPT_COUNT_FLOOR = 280;
+    private static final int SCRIPT_COUNT_FLOOR = 289;
 
     /**
      * 锁④：台账锚——基线最大版本与下一号（新增脚本必须用 {@code > } 本值的主版本号）。
@@ -216,9 +216,11 @@ class MigrationVersionUniquenessTest {
      * ⇒ 按实测订正 366→368 / 下一号 368→369。
      * 2026-11-28 演练 #16：V373（`knowledge_embedding.embedding_vec` 1536→1024 维对齐部署嵌入模型
      * + HNSW 索引重建）落地 ⇒ 按实测订正 372→373 / 下一号 373→374。
+     * 2026-12-01 T-2.1：V374（心智模型五编排多节点重写）落地 ⇒ 单源实测 281 ⇒
+     * 下限 280→281 / 基线 373→374 / 下一号 374→375。
      */
-    private static final int MAX_BASELINE_VERSION = 373;
-    private static final int NEXT_FREE_VERSION = 374;
+    private static final int MAX_BASELINE_VERSION = 382;
+    private static final int NEXT_FREE_VERSION = 383;
 
     /**
      * 登记式历史违例（裁决 D-#140E-2：存量重复<b>不返工改名</b>，只钉死不扩散）。

@@ -87,6 +87,58 @@ public class ScenarioQuestionRunService {
                 System.getenv("LLM_DEFAULT_MODEL"), "Qwen3.8-27B");
     }
 
+    /**
+     * T-3.1/T-3.2：步骤构建即实时发布（事件流装配时），并原样返回 step 供 trace 收集。
+     * 事件流未装配（单测直构）时零开销透传。
+     */
+    private Map<String, Object> publishStep(String runId, Map<String, Object> step) {
+        ScenarioRunEventStream stream = this.eventStream;
+        if (stream != null) {
+            try {
+                String detail = String.valueOf(step.getOrDefault("detail", ""));
+                if (detail.length() > 200) {
+                    detail = detail.substring(0, 200) + "…";
+                }
+                Object ms = step.get("elapsedMs");
+                stream.publish(runId, String.valueOf(step.get("step")), String.valueOf(step.get("step")),
+                        String.valueOf(step.get("status")),
+                        ms instanceof Number n ? n.longValue() : null,
+                        detail, false);
+            } catch (RuntimeException e) {
+                log.warn("场景运行步骤事件发布失败 run={} step={} err={}", runId, step.get("step"), e.getMessage());
+            }
+        }
+        return step;
+    }
+
+    /**
+     * T-3.1：把 trace 步骤发布为节点级事件 + 终态事件。
+     * 事件只含步骤名/状态/耗时/摘要（detail 截断 200 字符），禁传 prompt 或补全原文。
+     */
+    private void publishRunEvents(String runId, List<Map<String, Object>> trace, boolean degraded) {
+        ScenarioRunEventStream stream = this.eventStream;
+        if (stream == null) {
+            return;
+        }
+        try {
+            // step 级事件已在 publishStep 实时发布（T-3.2），此处仅补终态事件
+            stream.publish(runId, "terminal", "运行终态",
+                    degraded ? "failed" : "success", null,
+                    degraded ? "运行降级完成" : "运行成功完成", true);
+        } catch (RuntimeException e) {
+            // 事件流故障不得影响运行主流程（可观测是补充，不是真相源）
+            log.warn("场景运行事件发布失败 run={} err={}", runId, e.getMessage());
+        }
+    }
+
+    /** T-3.1（2026-12-01）：运行事件流（setter 注入，测试可不装；null 时静默不发布）。 */
+    private volatile ScenarioRunEventStream eventStream;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEventStream(ScenarioRunEventStream eventStream) {
+        this.eventStream = eventStream;
+    }
+
     private static String firstNonBlank(String... vals) {
         for (String v : vals) {
             if (v != null && !v.isBlank()) return v;
@@ -192,9 +244,11 @@ public class ScenarioQuestionRunService {
 
         long t0 = System.currentTimeMillis();
         List<Map<String, Object>> trace = new ArrayList<>();
+        // T-3.1（2026-12-01）：runId 前置生成，事件流从第一步即可发布（原实现末尾才生成）
+        String runId = "run-" + UUID.randomUUID();
 
         Map<String, Object> intent = detectIntent(question);
-        trace.add(step("intent", "success", "意图=" + intent.get("intent"), t0));
+        trace.add(publishStep(runId, step("intent", "success", "意图=" + intent.get("intent"), t0)));
 
         // ── 算法执行（V367）：选的算法必须真跑，数值是后续 prompt 的唯一事实来源 ──
         Map<String, Object> algorithmResult = null;
@@ -210,8 +264,8 @@ public class ScenarioQuestionRunService {
                 if (elapsed instanceof Number n) algorithmElapsedMs = n.intValue();
                 algorithmFailed = !"SUCCEEDED".equalsIgnoreCase(algorithmStatus)
                         && !"DEGRADED".equalsIgnoreCase(algorithmStatus);
-                trace.add(step("algorithm", algorithmFailed ? "failed" : "success",
-                        "算法 " + algorithmResult.get("name") + " → " + algorithmStatus, ta));
+                trace.add(publishStep(runId, step("algorithm", algorithmFailed ? "failed" : "success",
+                        "算法 " + algorithmResult.get("name") + " → " + algorithmStatus, ta)));
             } catch (RuntimeException e) {
                 algorithmFailed = true;
                 algorithmStatus = "FAILED";
@@ -220,7 +274,7 @@ public class ScenarioQuestionRunService {
                 algorithmResult.put("status", "FAILED");
                 algorithmResult.put("algorithmId", algorithmId);
                 algorithmResult.put("message", e.getMessage());
-                trace.add(step("algorithm", "failed", "算法执行失败: " + e.getMessage(), ta));
+                trace.add(publishStep(runId, step("algorithm", "failed", "算法执行失败: " + e.getMessage(), ta)));
             }
         }
         String algorithmFacts = buildAlgorithmFacts(algorithmResult);
@@ -258,10 +312,10 @@ public class ScenarioQuestionRunService {
             }
             rules = ruleEvaluator.evaluate(ruleIds, facts);
             long matched = rules.stream().filter(r -> Boolean.TRUE.equals(r.get("matched"))).count();
-            trace.add(step("rules", rules.isEmpty() ? "skipped" : "success",
-                    "规则命中 " + matched + "/" + rules.size(), tr));
+            trace.add(publishStep(runId, step("rules", rules.isEmpty() ? "skipped" : "success",
+                    "规则命中 " + matched + "/" + rules.size(), tr)));
         } catch (RuntimeException e) {
-            trace.add(step("rules", "failed", "规则求值不可用: " + e.getMessage(), tr));
+            trace.add(publishStep(runId, step("rules", "failed", "规则求值不可用: " + e.getMessage(), tr)));
         }
         String ruleFacts = buildRuleFacts(rules);
 
@@ -279,6 +333,9 @@ public class ScenarioQuestionRunService {
         String modelOutput = null;
         boolean modelDegraded;
         String sessionId = null;
+        // T-2.4：编排节点级轨迹（SCENARIO_PIPELINE 执行通道填充；AI_AGENT 通道为 null）
+        Object nodeOrder = null;
+        Object nodeTraces = null;
         if ("AI_AGENT".equals(execType)) {
             Map<String, Object> context = new LinkedHashMap<>();
             context.put("scenarioId", scenarioId);
@@ -307,12 +364,15 @@ public class ScenarioQuestionRunService {
                 modelDegraded = Boolean.TRUE.equals(execData.get("degraded"));
                 execStatus = modelDegraded ? "failed" : "success";
                 execDetail = String.valueOf(execData.get("message"));
+                // T-2.4（2026-12-01）：节点级轨迹透传给前端（源数据来自 ai-engine 的 nodeTraces/nodeOrder）
+                nodeOrder = execData.get("nodeOrder");
+                nodeTraces = execData.get("nodeTraces");
             } catch (RuntimeException e) {
                 log.warn("场景问题运行：编排执行通道故障 type={} id={}", execType, pipelineId, e);
                 throw new BusinessException(503, "SCENARIO-Q-503: 编排执行不可用（" + e.getMessage() + "）");
             }
         }
-        trace.add(step("execute", execStatus, execType + " " + execName + " → " + execStatus, t1));
+        trace.add(publishStep(runId, step("execute", execStatus, execType + " " + execName + " → " + execStatus, t1)));
         boolean degraded = modelDegraded || algorithmFailed;
 
         // 决策建议：拿真实执行结论去要建议，执行失败时不给「假建议」
@@ -324,14 +384,13 @@ public class ScenarioQuestionRunService {
                     "actions", List.of(),
                     "risks", List.of("心智模型执行失败，详见执行过程"),
                     "confidence", "LOW");
-            trace.add(step("advice", "skipped", "执行未成功，不给建议", t2));
+            trace.add(publishStep(runId, step("advice", "skipped", "执行未成功，不给建议", t2)));
         } else {
             advice = buildAdvice(question, execName, modelOutput);
             if (algorithmFailed) advice = forceLow(advice);
-            trace.add(step("advice", "success", "建议已生成", t2));
+            trace.add(publishStep(runId, step("advice", "success", "建议已生成", t2)));
         }
 
-        String runId = "run-" + UUID.randomUUID();
         String hypothesesJson = writeJson(hypotheses == null ? List.of() : hypotheses);
         String traceJson = writeJson(trace);
         String adviceJson = writeJson(advice);
@@ -373,9 +432,14 @@ public class ScenarioQuestionRunService {
         out.put("executorId", execId);
         out.put("executorSessionId", sessionId);
         out.put("trace", trace);
+        out.put("nodeOrder", nodeOrder);
+        out.put("nodeTraces", nodeTraces);
         out.put("degraded", degraded);
         out.put("result", modelOutput);
         out.put("advice", advice);
+        // T-3.1（2026-12-01）：把本次运行的 step 轨迹逐条发布到事件流（seq 递增），
+        // 末尾补一条 terminal 事件。事件流未装配（单测直构）时静默跳过，不影响运行结果。
+        publishRunEvents(runId, trace, degraded);
         return out;
     }
 
@@ -686,9 +750,25 @@ public class ScenarioQuestionRunService {
             return "算法执行未成功（" + status + "）：" + algorithmResult.getOrDefault("message", "无详情");
         }
         StringBuilder sb = new StringBuilder();
+        String algoCode = String.valueOf(algorithmResult.getOrDefault("code", ""));
         sb.append("算法：").append(algorithmResult.getOrDefault("name", algorithmResult.get("algorithmId")));
-        sb.append("（").append(algorithmResult.getOrDefault("code", "")).append("）\n");
-        sb.append("结构化数值：").append(writeJson(algorithmResult.getOrDefault("metrics", Map.of()))).append('\n');
+        sb.append("（").append(algoCode).append("）\n");
+        // T-2.3（2026-12-01）：每个数值都带可追溯来源标签 [算法:<code>] (来源:algorithmFacts.metrics)，
+        // 供编排节点的「禁止重算」prompt 有可执行依据（C-1 红线落地）。
+        Object metricsObj = algorithmResult.getOrDefault("metrics", Map.of());
+        if (metricsObj instanceof Map<?, ?> mm && !mm.isEmpty()) {
+            for (Map.Entry<?, ?> e : mm.entrySet()) {
+                Object v = e.getValue();
+                if (v instanceof Number) {
+                    sb.append("- [算法:").append(algoCode).append("] ")
+                      .append(e.getKey()).append('=').append(v)
+                      .append(" (来源:algorithmFacts.metrics.").append(e.getKey()).append(")\n");
+                }
+            }
+            sb.append("结构化数值(全量)：").append(writeJson(metricsObj)).append('\n');
+        } else {
+            sb.append("结构化数值：").append(writeJson(metricsObj)).append('\n');
+        }
         Object assumptions = algorithmResult.get("assumptions");
         if (assumptions instanceof List<?> l && !l.isEmpty()) {
             sb.append("算法限制：").append(String.join("；", l.stream().map(String::valueOf).toList())).append('\n');
@@ -699,8 +779,11 @@ public class ScenarioQuestionRunService {
     private String buildRuleFacts(List<Map<String, Object>> rules) {
         if (rules == null || rules.isEmpty()) return "本场景未绑定规则";
         StringBuilder sb = new StringBuilder();
+        // T-2.3（2026-12-01）：规则事实逐条带 [规则:<id>] 来源标签，便于编排节点引用与追溯
         for (Map<String, Object> r : rules) {
-            sb.append("- ").append(r.getOrDefault("name", r.get("ruleId")))
+            String ruleId = String.valueOf(r.getOrDefault("ruleId", r.getOrDefault("name", "?")));
+            sb.append("- [规则:").append(ruleId).append("] ")
+              .append(r.getOrDefault("name", r.get("ruleId")))
               .append(": matched=").append(r.get("matched"));
             if (r.get("error") != null) sb.append(" error=").append(r.get("error"));
             if (r.get("action") != null) sb.append(" action=").append(r.get("action"));
@@ -730,6 +813,9 @@ public class ScenarioQuestionRunService {
         if (algorithmFacts != null && !algorithmFacts.isBlank()) {
             sb.append('\n').append("算法事实（只能解释，不得新增或改动数字）：\n")
               .append(algorithmFacts);
+        } else {
+            // T-2.3（2026-12-01）：无算法事实时显式声明（不给 LLM 留"自行估算"的空子，C-1 红线）
+            sb.append('\n').append("算法事实：本次无算法事实，期望值/区间等数值不可得，不得编造或自行估算。\n");
         }
         if (ruleFacts != null && !ruleFacts.isBlank()) {
             sb.append('\n').append("规则事实（只读求值结果）：\n").append(ruleFacts);

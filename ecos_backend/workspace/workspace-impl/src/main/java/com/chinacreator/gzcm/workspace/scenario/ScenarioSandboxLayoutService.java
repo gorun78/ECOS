@@ -86,11 +86,29 @@ public class ScenarioSandboxLayoutService {
         String operator = currentOperator();
         int expected = dto.getExpectedVersion() != null ? dto.getExpectedVersion() : 0;
 
+        // T-3.3（2026-12-01）：布局↔执行图版本联动 —— 客户端声明所基于的蓝图版本时，
+        // 必须与场景主表当前 definition_version 一致，否则 409（消除「画布改了但跑的还是旧图」）。
+        String expectedBlueprint = dto.getExpectedBlueprintVersion();
+        if (expectedBlueprint != null && !expectedBlueprint.isBlank()) {
+            List<Map<String, Object>> pointer = dao.findDefinitionPointer(scenarioId);
+            String current = pointer.isEmpty() || pointer.get(0).get("definition_version") == null
+                    ? null : String.valueOf(pointer.get(0).get("definition_version"));
+            if (current != null && !current.equals(expectedBlueprint)) {
+                throw new BusinessException(409, 409,
+                        "blueprint_version_conflict: 画布基于蓝图 v" + expectedBlueprint
+                                + "，当前已是 v" + current + "，请先刷新再保存");
+            }
+        }
+
         // 组装 layout_jsonb
         Map<String, Object> layout = new LinkedHashMap<>();
         layout.put("nodes", dto.getNodes() != null ? dto.getNodes() : List.of());
         layout.put("edges", dto.getEdges() != null ? dto.getEdges() : List.of());
         layout.put("viewport", dto.getViewport() != null ? dto.getViewport() : new LinkedHashMap<>());
+        // T-3.3：布局与蓝图版本同存，供「某版本的布局与执行图配对」回溯
+        if (expectedBlueprint != null && !expectedBlueprint.isBlank()) {
+            layout.put("blueprintVersion", expectedBlueprint);
+        }
         String layoutJson;
         try {
             layoutJson = objectMapper.writeValueAsString(layout);
