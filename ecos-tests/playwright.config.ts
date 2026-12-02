@@ -46,6 +46,12 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], baseURL: ECOS_BASE, viewport: { width: 1600, height: 1000 } },
     },
     {
+      // T-5.4（2026-12-01）：CI 冒烟子集（--project=smoke 或 npm run test:smoke）
+      name: 'smoke',
+      testDir: './tests/smoke',
+      use: { baseURL: ECOS_API },
+    },
+    {
       // design-05 F05-01~07/B.9-7 冻结验收用例（tests/scenario-cognition.spec.ts）：
       // API 面走 request 直连 gateway :8080；UI 面 page.goto 绝对地址 :3000（离线时 skip）。
       name: 'scenario-cognition',

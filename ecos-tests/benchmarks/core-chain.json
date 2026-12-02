@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "name": "core-chain-benchmark",
+  "updated": "2026-12-01",
+  "cases": [
+    {
+      "id": "auth-login-me",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "auth": false,
+      "body": { "username": "admin", "password": "admin123" },
+      "expect": { "status": 200, "jsonPath": "data.accessToken", "jsonPathPresent": true },
+      "judge": { "rubric": "响应 status=200 且 data.accessToken 为非空字符串（JWT 形态含两个点）", "minScore": 0.8 }
+    },
+    {
+      "id": "auth-me",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "auth": true,
+      "expect": { "status": 200 },
+      "judge": { "rubric": "已认证主体可读取自身信息，成功码 0/true 形态", "minScore": 0.8 }
+    },
+    {
+      "id": "platform-interfaces",
+      "method": "GET",
+      "path": "/api/v1/interfaces",
+      "auth": true,
+      "expect": { "status": 200 },
+      "judge": { "rubric": "平台读面可达且返回成功信封", "minScore": 0.8 }
+    },
+    {
+      "id": "alerts-read",
+      "method": "GET",
+      "path": "/api/v1/alerts",
+      "auth": true,
+      "expect": { "status": 200 },
+      "judge": { "rubric": "告警读面可达", "minScore": 0.8 }
+    },
+    {
+      "id": "pipeline-definitions",
+      "method": "GET",
+      "path": "/api/v1/pipeline/definitions",
+      "auth": true,
+      "expect": { "status": 200 },
+      "judge": { "rubric": "编排定义列表可达", "minScore": 0.8 }
+    },
+    {
+      "id": "oag-face",
+      "method": "GET",
+      "path": "/api/v1/oag/health",
+      "auth": true,
+      "expect": { "statusIn": [200, 405] },
+      "judge": { "rubric": "OAG 面存在（GET 200 或 405 POST 语义）", "minScore": 0.8 }
+    },
+    {
+      "id": "unauth-denied",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "auth": false,
+      "expect": { "statusIn": [401, 403] },
+      "judge": { "rubric": "未认证访问必须被拒（401/403），匿名面不回潮", "minScore": 0.8 }
+    }
+  ]
+}
