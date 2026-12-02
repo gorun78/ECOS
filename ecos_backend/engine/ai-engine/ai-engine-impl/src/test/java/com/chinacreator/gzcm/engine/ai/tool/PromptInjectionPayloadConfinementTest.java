@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import com.chinacreator.gzcm.engine.ai.copilot.CopilotToolCatalog;
 import com.chinacreator.gzcm.engine.ai.copilot.CopilotToolCatalog.Tool;
+import com.chinacreator.gzcm.engine.ai.service.ToolRegistry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -130,7 +131,8 @@ class PromptInjectionPayloadConfinementTest {
         registrar.register();
 
         for (Tool tool : tier3) {
-            var result = registry.execute(tool.name(), Map.of("confirm", false));
+            var result = registry.executeAdjudicated(
+                    ToolRegistry.issueAdjudicatedToken(tool.name()), tool.name(), Map.of("confirm", false));
             assertFalse(result.isSuccess(), tool.name() + " 显式 confirm=false 仍被执行");
             assertTrue(result.getError() != null && result.getError().contains("confirm"),
                     tool.name() + " 拒绝信息须指向 confirm，实际: " + result.getError());

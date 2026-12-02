@@ -60,6 +60,24 @@ public class LlmUsageMeter {
     }
 
     /**
+     * T-4.7（2026-12-01）：成本折算（分）。单价为「分/百万 token」，输入输出分开计价。
+     *
+     * @return 成本（分）；任一单价 {@code <0}（未定价）且该维度有 token ⇒ 返回 -1
+     *         （成本不可得，禁按 0 假装免费）
+     */
+    public static long costFen(long tokensInput, long tokensOutput,
+                               long priceInputPerM, long priceOutputPerM) {
+        boolean needIn = tokensInput > 0;
+        boolean needOut = tokensOutput > 0;
+        if ((needIn && priceInputPerM < 0) || (needOut && priceOutputPerM < 0)) {
+            return -1L;
+        }
+        long inFen = needIn ? Math.round(tokensInput * (double) priceInputPerM / 1_000_000d) : 0L;
+        long outFen = needOut ? Math.round(tokensOutput * (double) priceOutputPerM / 1_000_000d) : 0L;
+        return inFen + outFen;
+    }
+
+    /**
      * 一次 chat 调用的计量（恰一条 {@code LLM_USAGE}）。
      *
      * @param request   本次请求（取 sessionId / messages 估算面 / callerId）

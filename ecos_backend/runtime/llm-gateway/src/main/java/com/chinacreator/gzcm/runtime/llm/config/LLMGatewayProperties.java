@@ -99,6 +99,20 @@ public class LLMGatewayProperties {
          */
         private String fallbackModel = "";
 
+        /**
+         * T-4.6（2026-12-01）：<b>有序回退链</b>（逗号分隔模型，如
+         * {@code qwen-max,zhipu-glm-4,deepseek-chat}）。主 model 在限流/传输类失败后
+         * 按序逐级尝试，首个成功即止；每级切换留痕（日志 + 响应 fallbackProviderUsed）。
+         * 空 = 不启用（回退到旧 {@link #fallbackModel} 单值语义）。代码内禁兜底链常量。
+         */
+        private String fallbackChain = "";
+
+        /**
+         * T-4.7（2026-12-01）：会话 token 预算（0/负数 = 不启用，默认不改变既有行为）。
+         * 超预算的调用在<b>发起外呼前</b>被拒绝（429 配额语义，文案含 QUOTA 便于分态）。
+         */
+        private long sessionTokenBudget = 0L;
+
         public int getRetryMaxAttempts() { return retryMaxAttempts; }
         public void setRetryMaxAttempts(int retryMaxAttempts) { this.retryMaxAttempts = retryMaxAttempts; }
         public Duration getRequestTimeout() { return requestTimeout; }
@@ -109,6 +123,10 @@ public class LLMGatewayProperties {
         public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
         public String getFallbackModel() { return fallbackModel; }
         public void setFallbackModel(String fallbackModel) { this.fallbackModel = fallbackModel; }
+        public String getFallbackChain() { return fallbackChain; }
+        public void setFallbackChain(String fallbackChain) { this.fallbackChain = fallbackChain; }
+        public long getSessionTokenBudget() { return sessionTokenBudget; }
+        public void setSessionTokenBudget(long sessionTokenBudget) { this.sessionTokenBudget = sessionTokenBudget; }
     }
 
     /**
@@ -180,8 +198,20 @@ public class LLMGatewayProperties {
         /** 上下文窗口上限（token，输入+输出合计口径） */
         private int contextLimit = 0;
 
+        /**
+         * T-4.7（2026-12-01）成本单价：<b>分/百万 token</b>（输入、输出分开；
+         * {@code <0} = 未定价 ⇒ 成本不可得，禁按 0 假装免费）。运营按
+         * {@code llm.models.catalog.<model>.price-input-per-m/price-output-per-m} 覆盖。
+         */
+        private long priceInputPerM = -1;
+        private long priceOutputPerM = -1;
+
         public int getContextLimit() { return contextLimit; }
         public void setContextLimit(int contextLimit) { this.contextLimit = contextLimit; }
+        public long getPriceInputPerM() { return priceInputPerM; }
+        public void setPriceInputPerM(long priceInputPerM) { this.priceInputPerM = priceInputPerM; }
+        public long getPriceOutputPerM() { return priceOutputPerM; }
+        public void setPriceOutputPerM(long priceOutputPerM) { this.priceOutputPerM = priceOutputPerM; }
     }
 
     /**

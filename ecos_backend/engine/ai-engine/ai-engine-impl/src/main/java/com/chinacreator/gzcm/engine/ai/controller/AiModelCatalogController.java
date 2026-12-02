@@ -252,6 +252,15 @@ public class AiModelCatalogController {
         }
 
         String endpoint = str(body.get("endpoint"));
+        // T-5.6（2026-12-01）：endpoint SSRF 白名单（协议 http/https、拒私网/元数据/localhost）。
+        // 附件验收 A1~A3 要求非法 endpoint 返回 400（参数非法），与 OPA 403 分档。
+        var ssrf = com.chinacreator.gzcm.engine.ai.security.EndpointSsrfValidator.validate(endpoint);
+        if (!ssrf.ok) {
+            log.warn("[AiModelCatalogController] registerLlmModel endpoint 被 SSRF 白名单拒绝: modelKey={} reason={} traceId={}",
+                    modelKey, ssrf.reason, traceId);
+            return ResponseEntity.status(400)
+                    .body(ApiResponse.error(400, "invalid_endpoint", "endpoint 不可用: " + ssrf.reason));
+        }
         String apiKeyRef = str(body.get("apiKeyRef"));
         int contextLimit = intOrDefault(body.get("contextLimit"), 0);
         String costClass = str(body.get("costClass"));

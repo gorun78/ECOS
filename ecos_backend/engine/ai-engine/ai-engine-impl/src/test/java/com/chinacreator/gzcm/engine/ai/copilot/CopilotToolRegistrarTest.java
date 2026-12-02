@@ -75,7 +75,8 @@ class CopilotToolRegistrarTest {
         CopilotToolCatalog.Tool tier3 = CopilotToolCatalog.all().stream()
                 .filter(t -> "T3".equals(t.tier()))
                 .findFirst().orElseThrow();
-        var result = registry.execute(tier3.name(), Map.of());
+        var result = registry.executeAdjudicated(
+                ToolRegistry.issueAdjudicatedToken(tier3.name()), tier3.name(), Map.of());
         assertFalse(result.isSuccess(), tier3.name() + " 未确认不得执行");
         assertTrue(result.getError() != null && result.getError().contains("confirm"),
                 "拒绝信息须指明 confirm=true，实际: " + result.getError());
@@ -87,7 +88,8 @@ class CopilotToolRegistrarTest {
         CopilotToolCatalog.Tool tier3 = CopilotToolCatalog.all().stream()
                 .filter(t -> "T3".equals(t.tier()) && t.path().contains("{"))
                 .findFirst().orElseThrow();
-        var result = registry.execute(tier3.name(), Map.of("confirm", true));
+        var result = registry.executeAdjudicated(
+                ToolRegistry.issueAdjudicatedToken(tier3.name()), tier3.name(), Map.of("confirm", true));
         assertFalse(result.isSuccess(), tier3.name() + " 缺路径参数应失败（端点不可达也不得编造）");
     }
 

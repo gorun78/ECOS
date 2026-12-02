@@ -150,7 +150,7 @@ class GuardrailAuditEventTest {
         ToolExecutorService.ToolResult r = f.execute();
         assertFalse(r.isSuccess());
         assertEquals("GUARDRAIL_FAIL_CLOSED", r.getErrorClass(), r.getError());
-        verify(f.registry, never()).execute(anyString(), any());
+        verify(f.registry, never()).executeAdjudicated(any(), anyString(), any());
         verify(f.toolDao, never()).queryForList(anyString(), any());
     }
 
@@ -299,7 +299,7 @@ class GuardrailAuditEventTest {
             when(resolver.resolve()).thenReturn(new ToolAdjudicationRequest.Subject(
                     "u-9", List.of("analyst"), "dept-a", "t-1"));
             when(registry.has(TOOL)).thenReturn(true);
-            when(registry.execute(eq(TOOL), any())).thenReturn(
+            when(registry.executeAdjudicated(any(), eq(TOOL), any())).thenReturn(
                     ToolExecutorService.ToolResult.ok("c-1", TOOL, "{\"rows\":[]}", 1L));
             service.setToolDao(toolDao);
             service.setPolicyGate(gate);

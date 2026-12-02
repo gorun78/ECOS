@@ -229,7 +229,7 @@ class RateLimitDenialTraceTest {
         assertEquals(AiErrorClass.GUARDRAIL_DENIED, AiErrorClass.valueOf(denied.getErrorClass()));
         verify(ledgerDao, never()).insert(any(), any(), any(), any(), any(), any(), any(),
                 anyInt(), any(), any());
-        verify(leg.registry, times(AiToolRateLimitGate.MAX_CALLS_PER_WINDOW)).execute(eq(TOOL), any());
+        verify(leg.registry, times(AiToolRateLimitGate.MAX_CALLS_PER_WINDOW)).executeAdjudicated(any(), eq(TOOL), any());
     }
 
     @Test
@@ -315,7 +315,7 @@ class RateLimitDenialTraceTest {
             AgentToolPolicyGate policyGate = mock(AgentToolPolicyGate.class);
             when(policyGate.review(any(), any(), any())).thenReturn(decision);
             when(registry.has(TOOL)).thenReturn(true);
-            when(registry.execute(eq(TOOL), any())).thenReturn(
+            when(registry.executeAdjudicated(any(), eq(TOOL), any())).thenReturn(
                     ToolExecutorService.ToolResult.ok("call-1", TOOL, ROW_RESULT_JSON, 1L));
 
             AiSecurityEngineClient securityStub = mock(AiSecurityEngineClient.class);

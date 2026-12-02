@@ -122,4 +122,80 @@ public class KnowledgeContextClient {
         String base = host.get();
         return base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
     }
+
+    /** 结构化检索三态（T-1.2）：ok=真实命中 / empty=真实零命中 / unavailable=检索不可用。 */
+    public enum RetrievalState { OK, EMPTY, UNAVAILABLE }
+
+    /**
+     * 结构化检索结果（T-1.2 祛伪：供 OAG KnowledgeRetrieverNode 使用真实召回，禁硬编码片段）。
+     * <ul>
+     *   <li>{@code state=OK}：items 来自 kb-engine {@code data.sources}（content/score/source 原样映射）</li>
+     *   <li>{@code state=EMPTY}：kb-engine 可达且明确零命中（items 空列表）</li>
+     *   <li>{@code state=UNAVAILABLE}：基址不可解析/调用异常/响应形态漂移（reason 说明）</li>
+     * </ul>
+     */
+    public static final class Retrieval {
+        public final RetrievalState state;
+        public final List<Map<String, Object>> items;
+        public final String reason;
+
+        private Retrieval(RetrievalState state, List<Map<String, Object>> items, String reason) {
+            this.state = state;
+            this.items = items;
+            this.reason = reason;
+        }
+    }
+
+    /**
+     * 结构化知识检索（T-1.2）。无 query / 基址不可解析 / 调用失败 → UNAVAILABLE；
+     * 可达但 sources 空 → EMPTY；命中 → OK（score 保留属主原值，不加工不伪造）。
+     */
+    @SuppressWarnings("unchecked")
+    public Retrieval retrieveStructured(String query, int topK) {
+        if (query == null || query.isBlank()) {
+            return new Retrieval(RetrievalState.UNAVAILABLE, List.of(), "检索词为空");
+        }
+        String base = resolveBase();
+        if (base == null) {
+            return new Retrieval(RetrievalState.UNAVAILABLE, List.of(), "kb-engine 基址不可解析（ServiceEndpointResolver 缺位）");
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("query", query);
+        body.put("topK", topK <= 0 ? DEFAULT_TOP_K : Math.min(topK, 20));
+        body.put("threshold", DEFAULT_THRESHOLD);
+        try {
+            Map<String, Object> envelope = restTemplate.postForObject(base + RAG_PATH, body, Map.class);
+            if (envelope == null || !(envelope.get("data") instanceof Map<?, ?> data)) {
+                return new Retrieval(RetrievalState.UNAVAILABLE, List.of(), "kb-engine 响应缺 data 载荷");
+            }
+            Object sourcesObj = data.get("sources");
+            if (!(sourcesObj instanceof List<?> sources)) {
+                return new Retrieval(RetrievalState.UNAVAILABLE, List.of(), "kb-engine 响应缺 sources 列表（形态漂移）");
+            }
+            List<Map<String, Object>> items = new ArrayList<>();
+            for (Object item : sources) {
+                if (!(item instanceof Map<?, ?> source)) {
+                    continue;
+                }
+                Object content = source.get("content");
+                if (content == null || String.valueOf(content).isBlank()) {
+                    continue;
+                }
+                Map<String, Object> mapped = new LinkedHashMap<>();
+                mapped.put("content", String.valueOf(content).trim());
+                mapped.put("score", source.get("score"));   // 属主原值；null 保留 null，禁填常数
+                mapped.put("source", source.get("source"));
+                mapped.put("chunkId", source.get("chunkId"));
+                items.add(mapped);
+            }
+            if (items.isEmpty()) {
+                return new Retrieval(RetrievalState.EMPTY, List.of(), "kb-engine 可达但零命中");
+            }
+            log.info("[RAG] 结构化召回 {} 条: query={}", items.size(), query);
+            return new Retrieval(RetrievalState.OK, items, null);
+        } catch (RuntimeException e) {
+            log.warn("[RAG] 结构化检索降级（kb-engine 不可用）: query={} err={}", query, e.getMessage());
+            return new Retrieval(RetrievalState.UNAVAILABLE, List.of(), "kb-engine 调用失败: " + e.getMessage());
+        }
+    }
 }

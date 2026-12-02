@@ -64,6 +64,52 @@ public class ToolRegistry {
     // ─── Public API ────────────────────────────────────────────────────
 
     /**
+     * 已裁决令牌（T-4.4 A2，2026-12-01）：仅 {@link ToolExecutorService} 在
+     * policyEvaluate/sandbox/rateLimit 全部通过后签发；{@link #execute} 无令牌即拒。
+     *
+     * <p>形态说明：不引入跨类可见的 new public 类型（避免扩大 API 面），用
+     * package-private 令牌类 + 静态签发方法；<b>同包</b>调用方（ToolExecutorService）
+     * 唯一合法入口是 {@link #issueAdjudicatedToken(String)}，其余路径拿不到令牌。</p>
+     */
+    public static final class AdjudicatedToken {
+        private final String toolName;
+
+        private AdjudicatedToken(String toolName) {
+            this.toolName = toolName;
+        }
+    }
+
+    /**
+     * 签发已裁决令牌。
+     *
+     * <p>T-4.4 A2：唯一合法签发方 = {@link ToolExecutorService} 在裁决链
+     * （policyEvaluate → sandbox → rateLimit）全部通过之后。公开可见是为了让
+     * 跨包调用点（执行器）可用；<b>架构守卫</b>（ToolRegistryAdjudicationArchTest）
+     * 静态断言 main 源码里除 ToolExecutorService 外无其它调用点。</p>
+     */
+    public static AdjudicatedToken issueAdjudicatedToken(String toolName) {
+        return new AdjudicatedToken(toolName);
+    }
+
+    /**
+     * 裁决后执行（A2 唯一合法执行入口）。
+     *
+     * @param token 由 {@link #issueAdjudicatedToken} 签发，且必须与 toolName 匹配
+     */
+    public ToolExecutorService.ToolResult executeAdjudicated(AdjudicatedToken token,
+                                                             String name,
+                                                             Map<String, Object> args) {
+        if (token == null || token.toolName == null || !token.toolName.equals(name)) {
+            // 令牌缺失/不匹配 ⇒ 未经裁决，fail-closed（不抛堆栈、不留调用面绕过）
+            String callId = "reg_deny_" + UUID.randomUUID().toString().substring(0, 8);
+            log.warn("[ToolRegistry] 拒绝未裁决的工具执行: tool={}（T-4.4 A2 fail-closed）", name);
+            return ToolExecutorService.ToolResult.fail(callId, name,
+                    "工具执行必须经裁决咽喉（AgentToolPolicyGate），本次调用未经裁决被拒绝", 0);
+        }
+        return doExecute(name, args);
+    }
+
+    /**
      * 注册一个工具（Schema + 执行器）。
      *
      * @param schema   工具 Schema 定义
@@ -120,7 +166,25 @@ public class ToolRegistry {
      * @param args 调用参数
      * @return ToolResult（成功 content 包含 JSON，失败 error 含错误信息）
      */
+    /**
+     * 直接执行（<b>不经裁决</b>）。
+     *
+     * <p>T-4.4 A2（2026-12-01）：本方法已 fail-closed —— 任何调用一律拒绝并给出
+     * 明确原因。历史调用点（ToolExecutorService）已改经
+     * {@link #executeAdjudicated}，此处保留签名只为编译兼容与清晰报错。</p>
+     *
+     * @deprecated 用 {@link #executeAdjudicated}（裁决后执行）；本方法恒 DENY。
+     */
+    @Deprecated
     public ToolExecutorService.ToolResult execute(String name, Map<String, Object> args) {
+        String callId = "reg_deny_" + UUID.randomUUID().toString().substring(0, 8);
+        log.warn("[ToolRegistry] 拒绝未经裁决的执行（T-4.4 A2 fail-closed）: tool={}", name);
+        return ToolExecutorService.ToolResult.fail(callId, name,
+                "工具执行必须经裁决咽喉（AgentToolPolicyGate）：请使用 executeAdjudicated", 0);
+    }
+
+    /** 实际执行（仅由 {@link #executeAdjudicated} 在令牌校验后调用）。 */
+    private ToolExecutorService.ToolResult doExecute(String name, Map<String, Object> args) {
         long startNs = System.nanoTime();
         String callId = "reg_" + UUID.randomUUID().toString().substring(0, 8);
 

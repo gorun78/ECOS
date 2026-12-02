@@ -67,15 +67,18 @@ public class AIPPipelineController {
     private final ToolSubjectResolver subjectResolver;
     private final AipPipelineTemplateService templateService;
     private final AipPipelineExecutionService executionService;
+    private final com.chinacreator.gzcm.engine.ai.service.AgentStudioService studioServiceForResume;
 
     public AIPPipelineController(ObjectProvider<AipPipelineDao> pipelineDaoProvider,
                                  ObjectProvider<ToolSubjectResolver> subjectResolverProvider,
                                  ObjectProvider<AipPipelineTemplateService> templateServiceProvider,
-                                 ObjectProvider<AipPipelineExecutionService> executionServiceProvider) {
+                                 ObjectProvider<AipPipelineExecutionService> executionServiceProvider,
+                                 ObjectProvider<com.chinacreator.gzcm.engine.ai.service.AgentStudioService> studioProvider) {
         this.pipelineDao = pipelineDaoProvider.getIfAvailable();
         this.subjectResolver = subjectResolverProvider.getIfAvailable();
         this.templateService = templateServiceProvider.getIfAvailable();
         this.executionService = executionServiceProvider.getIfAvailable();
+        this.studioServiceForResume = studioProvider.getIfAvailable();
     }
 
     // ═══════════════ 列表 ═══════════════
@@ -194,7 +197,46 @@ public class AIPPipelineController {
         data.put("nodeOrder", result.nodeOrder());
         data.put("nodeTraces", result.nodeTraces());
         data.put("outputs", result.outputs());
+        // T-2.6：挂起时携带审批快照，调用方据此走 resume 端点
+        data.put("approval", result.approval());
         return ApiResponse.success(data);
+    }
+
+    /**
+     * T-2.6（2026-12-01）：审批回调恢复 — POST /api/v1/aip/pipelines/executions/{executionId}/resume。
+     *
+     * <p>body: {@code {decision: "APPROVED"|"REJECTED"}}。运行必须处于 PENDING_APPROVAL，
+     * 否则 409（防重复回调）。同意 ⇒ 继续图执行；拒绝 ⇒ 终态 REJECTED，下游 skipped。</p>
+     */
+    @PostMapping("/executions/{executionId}/resume")
+    public ApiResponse<Map<String, Object>> resumeExecution(@PathVariable String executionId,
+                                                            @RequestBody Map<String, Object> body) {
+        String decision = body == null || body.get("decision") == null
+                ? null : String.valueOf(body.get("decision"));
+        var after = studioResumeService() == null ? null
+                : studioResumeService().resumePipeline(executionId, decision);
+        if (after == null) {
+            return ApiResponse.error(409, "AIP-RESUME-409: 运行不存在、未处于 PENDING_APPROVAL 或 decision 非法");
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("executionId", executionId);
+        data.put("status", after.getStatus());
+        data.put("message", after.getResult() == null ? null : after.getResult().get("message"));
+        Map<String, Object> traces = new LinkedHashMap<>();
+        after.getNodeTraces().forEach((nodeId, t) -> {
+            Map<String, Object> tm = new LinkedHashMap<>();
+            tm.put("status", t.getStatus());
+            tm.put("latencyMs", t.getLatencyMs());
+            if (t.getErrorMessage() != null) tm.put("error", t.getErrorMessage());
+            traces.put(nodeId, tm);
+        });
+        data.put("nodeTraces", traces);
+        return ApiResponse.success(data);
+    }
+
+    /** resume 走同一 AgentStudioService 实例（executionService 内部持有）；独立取不到时返回 null。 */
+    private com.chinacreator.gzcm.engine.ai.service.AgentStudioService studioResumeService() {
+        return studioServiceForResume;
     }
 
     // ═══════════════ 模板（Wagent Playbook → 逻辑流骨架，批 2） ═══════════════

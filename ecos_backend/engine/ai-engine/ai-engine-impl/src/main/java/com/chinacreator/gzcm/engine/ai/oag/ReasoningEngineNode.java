@@ -100,7 +100,7 @@ public class ReasoningEngineNode implements OagNode {
         Map<String, Object> context = ctx.getContext();
 
         // 构建 system prompt
-        String systemPrompt = buildSystemPrompt(intent, knowledge, ctx.getClsColumns());
+        String systemPrompt = buildSystemPrompt(intent, knowledge, ctx.getClsColumns(), ctx);
 
         // 从请求参数获取 model / temperature / maxTokens
         Map<String, Object> requestParams = ctx.getRequestParams();
@@ -241,39 +241,51 @@ public class ReasoningEngineNode implements OagNode {
     }
 
     /**
-     * 构建 system prompt。
+     * 构建 system prompt（T-4.1，2026-12-01：硬编码改为三层模板渲染）。
+     *
+     * <p>模板 {@code prompts/reasoning-system.md}：stable（角色+安全约束）/
+     * context（意图+知识+列面宣称）/ volatile（尾部）。渲染结果带 promptVersion，
+     * 调用方写入运行记录 ⇒ 任一运行可由版本号复现（A2）。</p>
      */
-    private String buildSystemPrompt(String intent, Map<String, Object> knowledge, Map<String, Object> clsColumns) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("你是 ECOS 企业认知操作系统的智能助手。\n\n");
-
-        sb.append("## 当前意图: ").append(intent != null ? intent : "UNKNOWN").append("\n\n");
-
+    private String buildSystemPrompt(String intent, Map<String, Object> knowledge,
+                                     Map<String, Object> clsColumns,
+                                     com.chinacreator.gzcm.engine.ai.oag.OagPipelineContext ctx) {
+        // context 层装配：知识片段逐条 "- content"，与原拼装逐字节等价
+        StringBuilder kb = new StringBuilder();
         if (knowledge != null && knowledge.containsKey("knowledgeChunks")) {
-            sb.append("## 相关知识:\n");
+            kb.append("## 相关知识:\n");
             @SuppressWarnings("unchecked")
             var chunks = (java.util.List<Map<String, Object>>) knowledge.get("knowledgeChunks");
             for (Map<String, Object> chunk : chunks) {
-                sb.append("- ").append(chunk.get("content")).append("\n");
+                kb.append("- ").append(chunk.get("content")).append("\n");
             }
-            sb.append("\n");
+            kb.append("\n");
         }
-
-        sb.append("## 安全约束:\n");
-        sb.append("- 仅返回用户有权访问的数据\n");
-        sb.append("- 不输出敏感信息\n");
         // 宣称位（#142/B4-3d-6 / D-B4-28）：旧判据是 !isEmpty()，于是 SecurityCheckerNode
         // 写的空 Map（"没裁决过"）与真裁决结果（"已按策略裁剪"）在这里同义 ——
         // 提示词因此会替一条没发生过的过滤说话。改判据为单源证据面：只有显式声明
         // "已判定"的列面才允许宣称过滤过；未判定/缺失一律如实写明未判定（默认不宣称）。
-        if (ColumnSurfaceContract.isEvaluatedFace(clsColumns)) {
-            sb.append(CLS_FILTERED_CLAIM).append("\n");
-        } else {
-            sb.append(CLS_NOT_EVALUATED_CLAIM).append("\n");
-        }
-        sb.append("\n请根据以上上下文回答用户问题。");
+        String claim = ColumnSurfaceContract.isEvaluatedFace(clsColumns)
+                ? CLS_FILTERED_CLAIM : CLS_NOT_EVALUATED_CLAIM;
 
-        return sb.toString();
+        Map<String, String> vars = new java.util.HashMap<>();
+        vars.put("intent", intent != null ? intent : "UNKNOWN");
+        vars.put("knowledge", kb.toString().strip());
+        vars.put("columnSurfaceClaim", claim);
+
+        com.chinacreator.gzcm.engine.ai.prompt.PromptTemplateRenderer.Rendered rendered;
+        try {
+            rendered = com.chinacreator.gzcm.engine.ai.prompt.PromptTemplateRenderer
+                    .load("reasoning-system").render(vars);
+        } catch (RuntimeException e) {
+            // 模板缺失属装配缺陷：不得静默回退到硬编码（A1 要求无硬编码），直接失败暴露
+            throw new IllegalStateException("PROMPT-500: system prompt 模板渲染失败: " + e.getMessage(), e);
+        }
+        if (ctx != null) {
+            ctx.getMetadata().put("promptVersion", rendered.promptVersion());
+            ctx.getMetadata().put("promptLayerDigests", rendered.layerDigests());
+        }
+        return rendered.content();
     }
 
     /**

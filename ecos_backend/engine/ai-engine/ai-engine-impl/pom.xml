@@ -148,6 +148,13 @@
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- T-4.3（2026-12-01）：AgentMemoryService 真实 PG 集成测试需要驱动（仅 test 作用域，
+             不进发布包；PG 不可达时测试整类跳过，不假绿） -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>

@@ -84,7 +84,7 @@ class RateLimitChokepointTest {
             ToolExecutorService.ToolResult r = f.call();
             assertTrue(r.isSuccess(), "第 " + (i + 1) + " 次应在额度内: " + r.getError());
         }
-        verify(f.registry, times(AiToolRateLimitGate.MAX_CALLS_PER_WINDOW)).execute(eq("query_db"), any());
+        verify(f.registry, times(AiToolRateLimitGate.MAX_CALLS_PER_WINDOW)).executeAdjudicated(any(), eq("query_db"), any());
 
         ToolExecutorService.ToolResult exceeded = f.call();
 
@@ -95,7 +95,7 @@ class RateLimitChokepointTest {
         assertEquals("ALLOW", exceeded.getDecision(),
                 "裁决本身是 ALLOW —— 拒绝来自义务执行，不是策略改口");
         // dispatch 次数不增：这一条才是"在 dispatch 之前消费"的证据
-        verify(f.registry, times(AiToolRateLimitGate.MAX_CALLS_PER_WINDOW)).execute(eq("query_db"), any());
+        verify(f.registry, times(AiToolRateLimitGate.MAX_CALLS_PER_WINDOW)).executeAdjudicated(any(), eq("query_db"), any());
         assertEquals(AiToolRateLimitGate.MAX_CALLS_PER_WINDOW + 1, gate.usedCalls(RATE_KEY));
         // 拒绝态必须喊留痕出口（D-B4-33：形态由 RateLimitDenialTraceTest 验，本条只验"在链上"）
         verify(f.audit, times(1)).auditExecutionLegDenial(any());
@@ -117,7 +117,7 @@ class RateLimitChokepointTest {
         now.set(now.get() + AiToolRateLimitGate.WINDOW_MILLIS);
 
         assertTrue(f.call().isSuccess(), "超窗后必须重开窗口");
-        verify(f.registry, times(AiToolRateLimitGate.MAX_CALLS_PER_WINDOW + 1)).execute(eq("query_db"), any());
+        verify(f.registry, times(AiToolRateLimitGate.MAX_CALLS_PER_WINDOW + 1)).executeAdjudicated(any(), eq("query_db"), any());
     }
 
     // ── 验收 2：无义务恒放行且不计额 ───────────────────────────────────────
@@ -137,7 +137,7 @@ class RateLimitChokepointTest {
         }
         assertTrue(gate.windowSnapshot().isEmpty(),
                 "无义务却计额＝在执行面自造计额键（键面唯一来源应是策略义务）");
-        verify(f.registry, times(25)).execute(eq("query_db"), any());
+        verify(f.registry, times(25)).executeAdjudicated(any(), eq("query_db"), any());
         verify(f.audit, never()).auditExecutionLegDenial(any());
     }
 
@@ -170,7 +170,7 @@ class RateLimitChokepointTest {
         assertEquals("GUARDRAIL_FAIL_CLOSED", r.getErrorClass(), String.valueOf(r.getError()));
         assertNotEquals("GUARDRAIL_DENIED", r.getErrorClass(),
                 "形态不合契约属「护栏给的形态无法消费」，禁写成无权限（403）");
-        verify(f.registry, never()).execute(eq("query_db"), any());
+        verify(f.registry, never()).executeAdjudicated(any(), eq("query_db"), any());
         assertFalse(String.valueOf(r.getError()).contains(drifted),
                 "自造/漂移键原文不得上浮到响应面（X-49）: " + r.getError());
         verify(f.audit, times(1)).auditExecutionLegDenial(any());
@@ -186,7 +186,7 @@ class RateLimitChokepointTest {
         ToolExecutorService.ToolResult r = f.call();
 
         assertEquals("GUARDRAIL_FAIL_CLOSED", r.getErrorClass(), String.valueOf(r.getError()));
-        verify(f.registry, never()).execute(eq("query_db"), any());
+        verify(f.registry, never()).executeAdjudicated(any(), eq("query_db"), any());
         verify(f.audit, times(1)).auditExecutionLegDenial(any());
     }
 
@@ -200,7 +200,7 @@ class RateLimitChokepointTest {
 
         assertFalse(r.isSuccess());
         assertEquals("GUARDRAIL_FAIL_CLOSED", r.getErrorClass(), String.valueOf(r.getError()));
-        verify(f.registry, never()).execute(eq("query_db"), any());
+        verify(f.registry, never()).executeAdjudicated(any(), eq("query_db"), any());
         verify(f.audit, times(1)).auditExecutionLegDenial(any());
     }
 
@@ -247,7 +247,7 @@ class RateLimitChokepointTest {
             when(subjectResolver.resolve()).thenReturn(SUBJECT);
             when(policyGate.review(any(), any(), any())).thenReturn(decision);
             when(registry.has("query_db")).thenReturn(true);
-            when(registry.execute(eq("query_db"), any())).thenReturn(
+            when(registry.executeAdjudicated(any(), eq("query_db"), any())).thenReturn(
                     ToolExecutorService.ToolResult.ok("call-1", "query_db", resultJson, 1L));
 
             service.setToolDao(toolDao);

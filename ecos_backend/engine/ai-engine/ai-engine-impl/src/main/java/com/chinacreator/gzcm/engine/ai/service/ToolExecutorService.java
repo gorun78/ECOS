@@ -9,6 +9,7 @@ import com.chinacreator.gzcm.engine.ai.dao.ToolDao;
 import com.chinacreator.gzcm.engine.ai.guardrail.ToolAdjudicationRequest;
 import com.chinacreator.gzcm.engine.ai.guardrail.ToolDecision;
 import com.chinacreator.gzcm.engine.ai.guardrail.ToolObligations;
+import com.chinacreator.gzcm.engine.ai.security.ActionPolicyGate;
 import com.chinacreator.gzcm.engine.ai.security.AgentToolPolicyGate;
 import com.chinacreator.gzcm.engine.ai.security.AgentToolSqlWhitelist;
 import com.chinacreator.gzcm.engine.ai.security.AiToolColumnSurfaceGate;
@@ -167,6 +168,26 @@ public class ToolExecutorService {
     @Autowired(required = false)
     public void setPolicyGate(AgentToolPolicyGate policyGate) {
         this.policyGate = policyGate;
+    }
+
+    /** T-5.2（2026-12-01）：动作前置策略（AUTO/REQUIRE_APPROVAL/FORBIDDEN）。可选装配。 */
+    private ActionPolicyGate actionPolicyGate;
+
+    public void setActionPolicyGate(ActionPolicyGate actionPolicyGate) {
+        this.actionPolicyGate = actionPolicyGate;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void injectActionPolicyGate(ActionPolicyGate gate) {
+        this.actionPolicyGate = gate;
+    }
+
+    /** T-5.2：决策台账（可选）——前置策略求值结果逐条落证。 */
+    private com.chinacreator.gzcm.engine.ai.service.DecisionLedgerService decisionLedger;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void injectDecisionLedger(com.chinacreator.gzcm.engine.ai.service.DecisionLedgerService ledger) {
+        this.decisionLedger = ledger;
     }
 
     @Autowired(required = false)
@@ -414,10 +435,19 @@ public class ToolExecutorService {
             return rateBlock;
         }
 
+        // ── 阶段 2.6: actionPolicyFrontGate —— 前置策略求值（T-5.2）：违规即拦截、需审批转审批 ──
+        ToolResult actionPolicyBlock = actionPolicyFrontGate(toolName, callId, startNs);
+        if (actionPolicyBlock != null) {
+            return actionPolicyBlock;
+        }
+
         try {
             // ── 阶段 3: dispatch ──
+            // T-4.4 A2（2026-12-01）：registry 通道改经 executeAdjudicated —— 令牌在此刻
+            // 签发（裁决/沙箱/限流全部已过），ToolRegistry 侧无令牌即 fail-closed。
             ToolResult raw = viaRegistry
-                    ? toolRegistry.execute(toolName, arguments)
+                    ? toolRegistry.executeAdjudicated(
+                            ToolRegistry.issueAdjudicatedToken(toolName), toolName, arguments)
                     : executeResolved(def, arguments, callId, startNs);
             if (!raw.isSuccess()) {
                 return raw;
@@ -823,6 +853,51 @@ public class ToolExecutorService {
      *
      * @return 拒绝执行的 ToolResult，或 null 表示本层无阻断
      */
+    /**
+     * T-5.2 阶段 2.6：动作前置策略求值（执行前拦截）。
+     *
+     * <p>返回非 null = 已阻断（FORBIDDEN ⇒ GUARDRAIL_DENIED；REQUIRE_APPROVAL ⇒ 返回
+     * 需审批提示，动作不执行）。求值结果两条路留证：进程内 lastEvaluations（诊断）
+     * + 决策台账 appendPolicyEval（持久，A2），台账缺失时只 WARN 不影响裁决结果。</p>
+     */
+    private ToolResult actionPolicyFrontGate(String toolName, String callId, long startNs) {
+        if (actionPolicyGate == null) {
+            return null; // 未装配 ⇒ 行为不变（策略面是附加约束）
+        }
+        ActionPolicyGate.Evaluation ev = actionPolicyGate.evaluate(toolName);
+        // A2 留证：进程内快照已由 gate 记录；持久面尽力落台账（无 runId 锚时跳过）
+        persistPolicyEvaluation(ev, toolName);
+        return switch (ev.verdict()) {
+            case AUTO -> null;
+            case FORBIDDEN -> {
+                log.info("[F06-01] 前置策略禁止执行: tool={} key={}", toolName, ev.policyKey());
+                yield buildGuardrailError(callId, toolName, AiErrorClass.GUARDRAIL_DENIED,
+                        "前置策略禁止执行（" + ev.reason() + "）", startNs);
+            }
+            case REQUIRE_APPROVAL -> {
+                log.info("[F06-01] 前置策略要求审批: tool={} key={}", toolName, ev.policyKey());
+                yield buildGuardrailError(callId, toolName, AiErrorClass.GUARDRAIL_DENIED,
+                        "该动作需人工审批后执行（APPROVAL_REQUIRED）", startNs);
+            }
+        };
+    }
+
+    /** 策略求值持久留证（A2）：台账缺失/匿名运行跳过（进程内快照仍在）。 */
+    private void persistPolicyEvaluation(ActionPolicyGate.Evaluation ev, String toolName) {
+        if (decisionLedger == null) {
+            return;
+        }
+        String decisionId = com.chinacreator.gzcm.engine.ai.trace.AiTraceSupport.currentTraceId();
+        if (decisionId == null || decisionId.isBlank()) {
+            return; // 无决策锚（直接工具调用）→ 不伪造关联
+        }
+        try {
+            decisionLedger.appendPolicyEval(decisionId, ev.toLedgerEntry());
+        } catch (Exception e) {
+            log.warn("[F06-01] 策略求值落台账失败（不影响裁决）: tool={} err={}", toolName, e.getMessage());
+        }
+    }
+
     private ToolResult sandboxReview(String toolName, Map<String, Object> arguments,
                                      String callId, long startNs) {
         String userId;

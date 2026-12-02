@@ -319,7 +319,7 @@ class ToolAdjudicationPayloadTest {
 
         ToolRegistry registry = mock(ToolRegistry.class);
         when(registry.has(TOOL)).thenReturn(true);
-        when(registry.execute(eq(TOOL), any())).thenReturn(
+        when(registry.executeAdjudicated(any(), eq(TOOL), any())).thenReturn(
                 ToolExecutorService.ToolResult.ok("call-1", TOOL, "{\"rows\":[],\"count\":0}", 1L));
 
         ToolExecutorService service = new ToolExecutorService();

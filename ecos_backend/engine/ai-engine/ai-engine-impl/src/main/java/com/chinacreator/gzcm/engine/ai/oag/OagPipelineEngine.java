@@ -60,6 +60,10 @@ public class OagPipelineEngine {
     @Autowired
     private AuditLoggerNode auditLogger;
 
+    /** T-5.1（2026-12-01）：决策台账写入面（可选装配；缺失时 SKIP 并留痕，不影响管道结果）。 */
+    @Autowired(required = false)
+    private com.chinacreator.gzcm.engine.ai.service.DecisionLedgerService decisionLedger;
+
     /**
      * 同步执行完整管道。
      *
@@ -139,7 +143,64 @@ public class OagPipelineEngine {
         log.info("[OAG:{}] 管道完成 status={} elapsed={}ms",
                 ctx.getTraceId(), ctx.getStatus(), ctx.getElapsedMs());
 
+        // T-5.1：决策台账落一条（四元组 + 策略求值 + 动作/结果）。台账失败绝不影响管道结果。
+        recordDecisionLedger(ctx);
+
         return ctx;
+    }
+
+    /**
+     * T-5.1 决策台账：每次管道运行落一行（OPEN 即结案，运行是一次原子决策）。
+     *
+     * <p>四元组：runId=traceId（运行锚）/ scenarioVersion、pipelineVersion 取自请求参数
+     * （缺省如实落 null）/ promptVersion 取自推理节点回写的 metadata。策略求值取
+     * {@code securityPassed/securityBlockReason} 与知识片段数；动作取最终响应摘要
+     * （只存长度与状态，不存正文，防台账膨胀与敏感面外溢）。</p>
+     */
+    private void recordDecisionLedger(OagPipelineContext ctx) {
+        if (decisionLedger == null) {
+            log.debug("[OAG:{}] 决策台账未装配，跳过（不影响运行）", ctx.getTraceId());
+            return;
+        }
+        try {
+            Map<String, Object> params = ctx.getRequestParams() != null
+                    ? ctx.getRequestParams() : Map.of();
+            Map<String, Object> context = new java.util.LinkedHashMap<>();
+            context.put("userQuery", ctx.getUserQuery());
+            context.put("intent", ctx.getIntent());
+            context.put("knowledgeChunks", ctx.getMetadata().get("knowledgeChunks") == null ? 0
+                    : ((java.util.List<?>) ctx.getMetadata().get("knowledgeChunks")).size());
+            java.util.List<Map<String, Object>> evals = new java.util.ArrayList<>();
+            evals.add(Map.of("stage", "security_check",
+                    "verdict", ctx.isSecurityPassed() ? "PASS" : "BLOCK",
+                    "reason", ctx.getSecurityBlockReason() == null ? "" : ctx.getSecurityBlockReason()));
+            Object nodes = ctx.getMetadata().get("nodeTimings");
+            if (nodes instanceof Map<?, ?> m) {
+                evals.add(Map.of("stage", "node_timings", "detail", String.valueOf(m)));
+            }
+            java.util.List<Map<String, Object>> actions = new java.util.ArrayList<>();
+            String finalResponse = ctx.getFinalResponse();
+            actions.add(Map.of("seq", 1,
+                    "action", "pipeline_run",
+                    "status", ctx.getStatus() == null ? "UNKNOWN" : ctx.getStatus(),
+                    "responseChars", finalResponse == null ? 0 : finalResponse.length()));
+            String outcome = "COMPLETED".equals(ctx.getStatus()) ? "SUCCESS"
+                    : "BLOCKED".equals(ctx.getStatus()) ? "BLOCKED" : "FAILED";
+            String id = decisionLedger.open(new com.chinacreator.gzcm.engine.ai.service.DecisionLedgerService.DecisionRecord(
+                    null,
+                    ctx.getTraceId(),
+                    params.get("scenarioId") instanceof String sId ? sId : null,
+                    params.get("scenarioVersion") instanceof String sv ? sv : null,
+                    params.get("pipelineVersion") instanceof String pv ? pv : null,
+                    ctx.getMetadata().get("promptVersion") instanceof String pve ? pve : null,
+                    context, evals, actions, outcome, ctx.getTenantId(), ctx.getUserId()));
+            if (id != null) {
+                log.info("[OAG:{}] 决策台账已落: decisionId={} outcome={} promptVersion={}",
+                        ctx.getTraceId(), id, outcome, ctx.getMetadata().get("promptVersion"));
+            }
+        } catch (Exception e) {
+            log.warn("[OAG:{}] 决策台账写入失败（不影响管道结果）: {}", ctx.getTraceId(), e.getMessage());
+        }
     }
 
     /**

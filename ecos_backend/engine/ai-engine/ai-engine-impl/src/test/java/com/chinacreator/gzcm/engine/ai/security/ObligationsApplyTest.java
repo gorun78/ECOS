@@ -397,7 +397,7 @@ class ObligationsApplyTest {
             when(gate.review(any(), any(), any()))
                     .thenReturn(ToolDecision.allow("p-1", maskOf("phone", "phone"), 1L));
             when(registry.has("query_db")).thenReturn(true);
-            when(registry.execute(eq("query_db"), any())).thenReturn(
+            when(registry.executeAdjudicated(any(), eq("query_db"), any())).thenReturn(
                     ToolExecutorService.ToolResult.ok("call-1", "query_db", RESULT_JSON, 1L));
 
             service.setToolDao(toolDao);

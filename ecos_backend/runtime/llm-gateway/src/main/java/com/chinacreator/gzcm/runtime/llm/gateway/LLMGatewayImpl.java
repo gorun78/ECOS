@@ -6,6 +6,7 @@ import com.chinacreator.gzcm.common.security.abac.AbacEvaluateResponseContract.V
 import com.chinacreator.gzcm.common.security.rls.RlsExecutionContract;
 import com.chinacreator.gzcm.common.trace.EcosTraceContext;
 import com.chinacreator.gzcm.runtime.llm.config.LLMGatewayProperties;
+import com.chinacreator.gzcm.runtime.llm.metrics.LlmQuotaGuard;
 import com.chinacreator.gzcm.runtime.llm.metrics.LlmUsageMeter;
 import com.chinacreator.gzcm.runtime.llm.security.SecurityEngineBridge;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -53,6 +54,10 @@ public class LLMGatewayImpl implements LLMGateway {
         DEFAULT_BASE_URLS.put("deepseek", "https://api.deepseek.com/v1");
         DEFAULT_BASE_URLS.put("openai", "https://api.openai.com/v1");
         DEFAULT_BASE_URLS.put("anthropic", "https://api.anthropic.com/v1");
+        // T-4.6（2026-12-01）：国产 provider（均 OpenAI 兼容协议，走既有 dispatch 通道）
+        DEFAULT_BASE_URLS.put("qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1");
+        DEFAULT_BASE_URLS.put("zhipu", "https://open.bigmodel.cn/api/paas/v4");
+        DEFAULT_BASE_URLS.put("ollama", "http://127.0.0.1:11434/v1");
     }
 
     /** provider 状态缓存 (provider → status)*/
@@ -83,6 +88,10 @@ public class LLMGatewayImpl implements LLMGateway {
     @Autowired(required = false)
     private LlmUsageMeter llmUsageMeter;
 
+    /** T-4.7：会话预算守卫（未装配时预算校验跳过，读数面 meter 已 ERROR 留痕）。 */
+    @Autowired(required = false)
+    private LlmQuotaGuard llmQuotaGuard;
+
     // ── Provider URL 解析 ──
 
     /**
@@ -110,10 +119,47 @@ public class LLMGatewayImpl implements LLMGateway {
 
     @Override
     public ChatResponse call(ChatRequest request) {
+        // T-4.7（2026-12-01）：会话 token 预算计前校验（A2）——超预算直接拒绝、不发起外呼。
+        // 预算 <=0 不启用（默认不改变既有行为）；读 DB 单源，读数失败按不可得处理（meter 已 ERROR）。
+        ChatResponse quotaBlock = quotaPrecheck(request);
+        if (quotaBlock != null) {
+            return quotaBlock;
+        }
         // 配置项只能收紧、不能放大冻结矩阵（与类上限取小在 callWithPolicy 内结算）
         Integer configuredCap = llmGatewayProperties == null
                 ? null : llmGatewayProperties.getGateway().getRetryMaxAttempts();
         return callWithPolicy(request, configuredCap);
+    }
+
+    /**
+     * T-4.7：会话预算计前校验。返回非 null = 已拒绝（调用方直接返回）。
+     */
+    private ChatResponse quotaPrecheck(ChatRequest request) {
+        if (llmGatewayProperties == null || llmQuotaGuard == null || llmUsageMeter == null) {
+            return null;
+        }
+        long budget = llmGatewayProperties.getGateway().getSessionTokenBudget();
+        if (budget <= 0) {
+            return null;
+        }
+        String sessionId = request == null ? null : request.getSessionId();
+        if (sessionId == null || sessionId.isBlank()) {
+            return null; // 无会话维度 ⇒ 预算不适用（会话预算是会话级义务）
+        }
+        long used;
+        try {
+            used = llmUsageMeter.sessionTokenUsage(sessionId);
+        } catch (Exception e) {
+            log.error("[llm-gateway] 会话预算读数失败（按不可得处理，不阻断）: session={}, err={}",
+                    sessionId, e.getMessage(), e);
+            return null;
+        }
+        if (llmQuotaGuard.check(used, budget) == LlmQuotaGuard.Decision.EXCEEDED) {
+            return ChatResponse.fail(AiErrorClass.LLM_RATE_LIMITED,
+                    "LLM_SESSION_TOKEN_QUOTA_EXCEEDED: 会话 token 预算用尽（used=" + used
+                            + ", budget=" + budget + "），本次调用未发起");
+        }
+        return null;
     }
 
     /**
@@ -177,29 +223,58 @@ public class LLMGatewayImpl implements LLMGateway {
     }
 
     /**
-     * 备用 provider 降级（F06-14 要点 2）：仅在限流类用尽退避后触发一次，
-     * 目标由 {@code llm.gateway.fallback-model} 配置；未配置即不降级并原样返回限流失败
-     * （禁在代码里兜底任何备用模型常量）。
+     * 备用 provider 降级（F06-14 要点 2 + T-4.6 有序链，2026-12-01）。
+     *
+     * <p>触发面不变：仅 {@code LLM_RATE_LIMITED}（{@link AiErrorClass#fallbackAllowed()}
+     * 唯一为 true 的类，冻结矩阵不改）。T-4.6 把单值 {@code fallback-model} 扩展为
+     * <b>有序链</b> {@code llm.gateway.fallback-chain}：按序逐级尝试，首个成功即止；
+     * 未配置链时回退到旧单值语义（兼容）。每级切换留痕（WARN 日志 + 响应
+     * {@code fallbackProviderUsed}）。代码内禁兜底链常量。</p>
      */
     private ChatResponse tryFallbackProvider(ChatRequest request, ChatResponse rateLimited) {
-        String fallbackModel = llmGatewayProperties == null
-                ? null : llmGatewayProperties.getGateway().getFallbackModel();
-        if (fallbackModel == null || fallbackModel.isBlank() || fallbackModel.equals(request.getModel())) {
-            log.warn("[llm-gateway] 限流且未配置备用 provider（llm.gateway.fallback-model），按原失败返回: model={}",
+        List<String> chain = resolveFallbackChain(request.getModel());
+        if (chain.isEmpty()) {
+            log.warn("[llm-gateway] 限流且未配置备用 provider（llm.gateway.fallback-chain / fallback-model），按原失败返回: model={}",
                     request.getModel());
             return null;
         }
-        ChatRequest copy = request.copyWithModel(fallbackModel);
-        ChatResponse degraded = attemptOnce(copy);
-        if (degraded.isSuccess()) {
-            degraded.setFallbackProviderUsed(true);
-            log.warn("[llm-gateway] 限流降级备用 provider 成功（网关内部路由，引擎侧无感）: from={} to={}",
-                    request.getModel(), fallbackModel);
-            return degraded;
+        for (int i = 0; i < chain.size(); i++) {
+            String target = chain.get(i);
+            ChatResponse degraded = attemptOnce(request.copyWithModel(target));
+            if (degraded.isSuccess()) {
+                degraded.setFallbackProviderUsed(true);
+                log.warn("[llm-gateway] 限流降级备用 provider 成功（网关内部路由，引擎侧无感）: from={} to={} step={}/{}",
+                        request.getModel(), target, i + 1, chain.size());
+                return degraded;
+            }
+            log.error("[llm-gateway] 限流降级第 {}/{} 级仍失败，继续下一级: from={} to={} class={}",
+                    i + 1, chain.size(), request.getModel(), target, degraded.getErrorClass());
         }
-        log.error("[llm-gateway] 限流降级备用 provider 仍失败: from={} to={} class={}",
-                request.getModel(), fallbackModel, degraded.getErrorClass());
         return null;
+    }
+
+    /**
+     * 解析有序回退链：{@code fallback-chain}（逗号分隔，去空去重、排除请求自身模型）；
+     * 未配置时退回 {@code fallback-model} 单值（兼容旧配置）。
+     */
+    private List<String> resolveFallbackChain(String requestModel) {
+        if (llmGatewayProperties == null) {
+            return List.of();
+        }
+        String chainRaw = llmGatewayProperties.getGateway().getFallbackChain();
+        String single = llmGatewayProperties.getGateway().getFallbackModel();
+        List<String> out = new ArrayList<>();
+        String source = chainRaw != null && !chainRaw.isBlank() ? chainRaw : single;
+        if (source == null || source.isBlank()) {
+            return out;
+        }
+        for (String part : source.split(",")) {
+            String m = part.trim();
+            if (!m.isEmpty() && !m.equals(requestModel) && !out.contains(m)) {
+                out.add(m);
+            }
+        }
+        return out;
     }
 
     /** 退避等待；被中断返回 false（调用方必须把它当失败处理，禁静默继续）。 */

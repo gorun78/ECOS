@@ -101,6 +101,9 @@ public class AgentLoopService {
     @Autowired(required = false)
     private SkillService skillService;
 
+    /** T-4.8：技能渐进披露（索引常驻 + 命中展开正文）。无状态，直接实例化。 */
+    private final SkillProgressiveDisclosure skillDisclosure = new SkillProgressiveDisclosure();
+
     @Autowired(required = false)
     private MemoryExtractor memoryExtractor;
 
@@ -668,7 +671,7 @@ public class AgentLoopService {
 
         // T1: 注入Skill列表到System Prompt（运行时加载）
         String agentId = session != null ? session.getProfileName() : null;
-        systemPrompt = buildSystemPrompt(systemPrompt, agentId, null, history);
+        systemPrompt = buildSystemPrompt(systemPrompt, agentId, null, history, userMessage);
 
         // P0-4：RAG 知识上下文（检索失败/无命中 ⇒ 不注入；内容仅作参考，禁无据引用）
         if (knowledgeContextClient != null && userMessage != null && !userMessage.isBlank()) {
@@ -815,7 +818,8 @@ public class AgentLoopService {
      * @return 增强后的 System Prompt
      */
     private String buildSystemPrompt(String basePrompt, String agentId, String userId,
-                                     List<AgentSessionService.AgentMessage> history) {
+                                     List<AgentSessionService.AgentMessage> history,
+                                     String userMessage) {
         if (basePrompt == null) {
             basePrompt = "";
         }
@@ -833,37 +837,13 @@ public class AgentLoopService {
                 log.debug("[AgentLoop] No enabled skills found, skipping skill injection");
                 return sb.toString();
             }
-
-            sb.append("\n\n## Available Skills\n");
-
-            int charBudget = 2000; // Skill 注入总量上限
-            int used = 0;
-
-            for (SkillEntity s : skills) {
-                // 截断过长的描述
-                String desc = s.getDescription();
-                if (desc != null && desc.length() > 120) {
-                    desc = desc.substring(0, 117) + "...";
-                }
-
-                StringBuilder line = new StringBuilder();
-                line.append("- **").append(s.getName()).append("**");
-                if (s.getVersion() != null && !s.getVersion().isBlank()) {
-                    line.append(" (v").append(s.getVersion()).append(")");
-                }
-                line.append(": ").append(desc != null ? desc : "无描述").append("\n");
-
-                if (used + line.length() > charBudget) {
-                    log.debug("[AgentLoop] Skill injection budget exhausted ({} chars), "
-                            + "{} skills injected", used, skills.indexOf(s));
-                    break;
-                }
-                sb.append(line);
-                used += line.length();
-            }
-
-            log.info("[AgentLoop] Injected {} enabled skills into system prompt ({} chars)",
-                    skills.size(), used);
+            // T-4.8（2026-12-01）：技能渐进披露 —— 元数据索引常驻、正文按命中展开。
+            SkillProgressiveDisclosure.Rendered rendered =
+                    skillDisclosure.render(skills, userMessage);
+            sb.append(rendered.content());
+            log.info("[AgentLoop] skills injected: {} chars total, expanded={} ({})",
+                    rendered.indexSection().length() + rendered.expandedSection().length(),
+                    rendered.expandedSkills().size(), rendered.expandedSkills());
         } catch (Exception e) {
             log.warn("[AgentLoop] Failed to load skills for system prompt: {}", e.getMessage());
         }

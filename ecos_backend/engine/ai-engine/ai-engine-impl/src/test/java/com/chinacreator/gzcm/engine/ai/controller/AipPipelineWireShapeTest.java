@@ -50,8 +50,10 @@ class AipPipelineWireShapeTest {
         // 让「按 definition_json 取图 + 六类节点真跑」这条腿在本测试面也可断。
         AipPipelineExecutionService executor =
                 new AipPipelineExecutionService(dao, new AgentStudioService());
+        // T-2.6（2026-12-01）：控制器新增第 5 个依赖（AgentStudioService，resume 恢复用）
         controller = new AIPPipelineController(
-                providerOf(dao), providerOf(null), providerOf(null), providerOf(executor));
+                providerOf(dao), providerOf(null), providerOf(null), providerOf(executor),
+                providerOf(new AgentStudioService()));
     }
 
     /** 内存 DAO 替身：语义与 V329 SQL 一致（is_deleted 软删、按 update_time 倒序、last_executed_at 回写）。 */

@@ -124,7 +124,7 @@ class ToolGuardrailChokepointTest {
         void stub(ToolCase c) {
             if ("registry".equals(c.source())) {
                 when(registry.has(c.name())).thenReturn(true);
-                when(registry.execute(eq(c.name()), any()))
+                when(registry.executeAdjudicated(any(), eq(c.name()), any()))
                         .thenReturn(ToolResult.ok("call_" + c.name(), c.name(),
                                 "{\"rows\":[],\"count\":0}", 1L));
             } else {
@@ -153,7 +153,7 @@ class ToolGuardrailChokepointTest {
         /** I-2 观测面：DENY/FAIL_CLOSED 下不得有任何出向执行副作用 */
         void assertNoDispatchSideEffects(ToolCase c) {
             if ("registry".equals(c.source())) {
-                verify(registry, never()).execute(anyString(), any());
+                verify(registry, never()).executeAdjudicated(any(), anyString(), any());
             }
             verify(toolDao, never()).queryForList(anyString(), any());
         }
@@ -161,7 +161,7 @@ class ToolGuardrailChokepointTest {
         /** 正向对照：ALLOW 下确实走到了 dispatch（注册表/SQL 形态可精确观测） */
         void assertDispatched(ToolCase c) {
             if ("registry".equals(c.source())) {
-                verify(registry, times(1)).execute(eq(c.name()), any());
+                verify(registry, times(1)).executeAdjudicated(any(), eq(c.name()), any());
             } else if ("database".equals(c.source()) && "SQL".equals(c.toolType())) {
                 verify(toolDao, times(1)).queryForList(anyString(), any());
             }
@@ -218,7 +218,7 @@ class ToolGuardrailChokepointTest {
         Fixture f = new Fixture();
         for (String name : nonSql) {
             when(f.registry.has(name)).thenReturn(true);
-            when(f.registry.execute(eq(name), any()))
+            when(f.registry.executeAdjudicated(any(), eq(name), any()))
                     .thenReturn(ToolResult.ok("c_" + name, name, "{}", 1L));
         }
         f.verdict(ToolDecision.deny("无权限", "p-deny", 1L));
@@ -234,7 +234,7 @@ class ToolGuardrailChokepointTest {
         verify(f.gate, times(nonSql.size())).review(captor.capture(), any(), any());
         List<String> adjudicated = captor.getAllValues().stream().map(ToolAdjudicationRequest::tool).toList();
         assertTrue(adjudicated.containsAll(nonSql), "非 SQL 工具必须全部进入裁决闸: " + adjudicated);
-        verify(f.registry, never()).execute(anyString(), any());
+        verify(f.registry, never()).executeAdjudicated(any(), anyString(), any());
         verify(f.toolDao, never()).queryForList(anyString(), any());
     }
 
@@ -255,7 +255,7 @@ class ToolGuardrailChokepointTest {
                 "审查器故障属不可用态而非策略 DENY: " + r.getError());
         assertEquals("FAIL_CLOSED", r.getDecision());
         f.assertExactlyOneAdjudication(ToolCase.registry("query_db"));
-        verify(f.registry, never()).execute(anyString(), any());
+        verify(f.registry, never()).executeAdjudicated(any(), anyString(), any());
     }
 
     @Test
@@ -275,7 +275,7 @@ class ToolGuardrailChokepointTest {
         assertFalse(r.isSuccess(), "沙盒服务不可用时高危指令不得执行");
         assertEquals("GUARDRAIL_FAIL_CLOSED", r.getErrorClass());
         verify(f.toolDao, times(1)).insertSandboxAudit(eq(USER), eq("query_db"), anyString());
-        verify(f.registry, never()).execute(anyString(), any());
+        verify(f.registry, never()).executeAdjudicated(any(), anyString(), any());
     }
 
     // ── D-B4-42 反射腿分态：沙盒真拒绝（403 面）⇄ 引擎没答（503 面） ────────
@@ -309,7 +309,7 @@ class ToolGuardrailChokepointTest {
         assertEquals(1, stub.calls, "反射腿未被真正调用 ⇒ 下面的分态断言会恒真");
         assertNotNull(stub.lastRowData, "沙盒必须收到指令上下文，不能只凭表达式空转");
         f.assertExactlyOneAdjudication(ToolCase.registry("query_db"));
-        verify(f.registry, times(1)).execute(eq("query_db"), any());
+        verify(f.registry, times(1)).executeAdjudicated(any(), eq("query_db"), any());
     }
 
     @Test
@@ -327,7 +327,7 @@ class ToolGuardrailChokepointTest {
                 "decision 词面必须与 FAIL_CLOSED 分开（V204 ck_agdl_decision 同源词表）");
         assertEquals(1, stub.calls);
         verify(f.toolDao, times(1)).insertSandboxAudit(eq(USER), eq("query_db"), anyString());
-        verify(f.registry, never()).execute(anyString(), any());
+        verify(f.registry, never()).executeAdjudicated(any(), anyString(), any());
     }
 
     @Test
@@ -344,7 +344,7 @@ class ToolGuardrailChokepointTest {
         assertEquals("FAIL_CLOSED", r.getDecision());
         assertNotEquals("GUARDRAIL_DENIED", r.getErrorClass());
         assertEquals(1, stub.calls);
-        verify(f.registry, never()).execute(anyString(), any());
+        verify(f.registry, never()).executeAdjudicated(any(), anyString(), any());
     }
 
     @Test
@@ -379,7 +379,7 @@ class ToolGuardrailChokepointTest {
 
         assertFalse(r.isSuccess());
         assertEquals("GUARDRAIL_FAIL_CLOSED", r.getErrorClass());
-        verify(registry, never()).execute(anyString(), any());
+        verify(registry, never()).executeAdjudicated(any(), anyString(), any());
     }
 
     @Test
@@ -397,7 +397,7 @@ class ToolGuardrailChokepointTest {
         assertFalse(r.isSuccess());
         assertEquals("GUARDRAIL_FAIL_CLOSED", r.getErrorClass());
         verify(gate, never()).review(any(), any(), any());
-        verify(registry, never()).execute(anyString(), any());
+        verify(registry, never()).executeAdjudicated(any(), anyString(), any());
     }
 
     @Test
@@ -405,7 +405,7 @@ class ToolGuardrailChokepointTest {
     void anonymousSubjectIsFailClosedNotDeny() {
         ToolRegistry registry = mock(ToolRegistry.class);
         when(registry.has("forecast.query")).thenReturn(true);
-        when(registry.execute(eq("forecast.query"), any()))
+        when(registry.executeAdjudicated(any(), eq("forecast.query"), any()))
                 .thenReturn(ToolResult.ok("c", "forecast.query", "{}", 1L));
         ToolSubjectResolver subject = mock(ToolSubjectResolver.class);
         when(subject.resolve()).thenReturn(new ToolAdjudicationRequest.Subject(
@@ -424,7 +424,7 @@ class ToolGuardrailChokepointTest {
                 "无主体无法裁决，属不可用态： " + r.getError());
         assertEquals("FAIL_CLOSED", r.getDecision());
         verify(probe.publisher, times(1)).auditOrThrow(any(), any());
-        verify(registry, never()).execute(anyString(), any());
+        verify(registry, never()).executeAdjudicated(any(), anyString(), any());
     }
 
     // ── F06-14：拒绝文案面（X-49 禁原文上浮） ────────────────────────────

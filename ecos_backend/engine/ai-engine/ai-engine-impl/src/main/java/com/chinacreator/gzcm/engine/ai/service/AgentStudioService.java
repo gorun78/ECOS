@@ -5,9 +5,11 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -385,6 +387,15 @@ public class AgentStudioService {
         }
         List<PipelineNodeDef> orderedDefs = defs;
 
+        // T-2.5/T-2.8（2026-12-01）：graph 模式参数（edges + executionMode）从 params 透传
+        // （AipPipelineExecutionService 搬运 definition_json.steps.graph 时注入）。
+        List<String[]> graphEdges = parseEdges(params);
+        if (params != null && params.get("executionMode") != null) {
+            inputParams.put("__executionMode", params.get("executionMode"));
+        }
+        inputParams.remove("edges");
+        inputParams.remove("executionMode");
+
         /*
          * 上下文传播（2026-11-24 修）：节点在 pipeline-executor 自有线程池异步执行，
          * 而 SecurityContext / CallerCredentialSource 都是 ThreadLocal —— 不显式带过去，
@@ -409,6 +420,17 @@ public class AgentStudioService {
                 int executed = 0;
                 String failedNode = null;
 
+                // T-2.5/T-2.8（2026-12-01）：graph 模式按 edges 路由（condition 选分支、未选中后代标 skipped）；
+                // 缺省 linear 保持原「按有序列表串行」逐字节等价（T-2.8 开关）。
+                boolean suspended = false;
+                if ("graph".equalsIgnoreCase(text(inputParams.get("__executionMode")))
+                        && !graphEdges.isEmpty()) {
+                    GraphRunOutcome g = runGraphMode(exec, orderedDefs, inputParams, graphEdges);
+                    executed = g.executed;
+                    hasFailure = g.hasFailure;
+                    failedNode = g.failedNode;
+                    suspended = g.suspended;
+                } else {
                 for (int i = 0; i < orderedDefs.size(); i++) {
                     PipelineNodeDef def = orderedDefs.get(i);
                     PipelineNodeTraceVO trace = exec.getNodeTraces().get(def.id);
@@ -450,11 +472,29 @@ public class AgentStudioService {
                         break;
                     }
                 }
+                }
 
                 exec.setCompletedAt(System.currentTimeMillis());
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("pipelineId", pipelineId);
                 result.put("executedNodes", executed);
+                if (suspended) {
+                    // T-2.6：挂起态由 runGraphMode 已写入 PENDING_APPROVAL，这里只补结果体，
+                    // 不置 completed、不置 completedAt（运行仍在途）。同时保存恢复上下文
+                    // （定义/边/参数），resumePipeline 据此重放剩余图。
+                    Map<String, Object> ctx = new LinkedHashMap<>();
+                    ctx.put("defs", orderedDefs);
+                    ctx.put("edges", graphEdges);
+                    ctx.put("params", new LinkedHashMap<>(inputParams));
+                    exec.setResumeContext(ctx);
+                    exec.setCompletedAt(null);
+                    result.put("message", "Pipeline suspended at approval node, awaiting decision");
+                    result.put("approval", exec.getPendingApproval());
+                    exec.setResult(result);
+                    log.info("[AgentStudio] Pipeline {} suspended for approval: {}", executionId,
+                            exec.getPendingApproval());
+                    return;
+                }
                 if (hasFailure) {
                     exec.setStatus("failed");
                     result.put("message", "Pipeline failed at node " + failedNode);
@@ -486,6 +526,268 @@ public class AgentStudioService {
 
 
     // ═══════════════ Pipeline 节点执行（P0-3） ═══════════════
+
+    /**
+     * T-2.5（2026-12-01）：graph 模式执行 — 按 edges 从入口（无入度节点）开始路由。
+     *
+     * <p>语义：</p>
+     * <ul>
+     *   <li>condition 节点按求值 branch 选择后继：thenBranch/elseBranch 与<b>边 target 的节点 id</b>
+     *       或 <b>边 data.branch</b> 匹配者继续，其余后继子树标 {@code skipped}（附原因）</li>
+     *   <li>多入度节点等全部前驱完成后再执行（串行内检查，不引入并发）</li>
+     *   <li>任一节点失败 → 其后代（不可达节点）全标 skipped，总体 failed（与 linear 语义一致）</li>
+     *   <li>approval 节点真阻塞见 T-2.6：{@code approvalBlocking=true} 时运行置
+     *       PENDING_APPROVAL 并在此悬挂，{@code resumePipeline} 恢复</li>
+     * </ul>
+     */
+    private GraphRunOutcome runGraphMode(PipelineExecution exec, List<PipelineNodeDef> defs,
+                                         Map<String, Object> params, List<String[]> edges) {
+        GraphRunOutcome out = new GraphRunOutcome();
+        Map<String, PipelineNodeDef> byId = new LinkedHashMap<>();
+        for (PipelineNodeDef d : defs) {
+            byId.put(d.id, d);
+        }
+        Map<String, List<String>> next = new LinkedHashMap<>();
+        for (String id : byId.keySet()) {
+            next.put(id, new ArrayList<>());
+        }
+        for (String[] e : edges) {
+            if (byId.containsKey(e[0]) && byId.containsKey(e[1])) {
+                next.get(e[0]).add(e[1]);
+            }
+        }
+        Set<String> done = new LinkedHashSet<>();
+        Set<String> skipped = new LinkedHashSet<>();
+        Set<String> failed = new LinkedHashSet<>();
+        // T-2.6 恢复重放：已终态节点按既有 trace 状态回填，禁止重跑已成功节点。
+        for (PipelineNodeDef d : defs) {
+            PipelineNodeTraceVO t = exec.getNodeTraces().get(d.id);
+            if (t == null || t.getStatus() == null) {
+                continue;
+            }
+            switch (t.getStatus()) {
+                case "success" -> done.add(d.id);
+                case "skipped" -> skipped.add(d.id);
+                case "failed" -> failed.add(d.id);
+                default -> { /* running/pending 从零开始 */ }
+            }
+        }
+        Map<String, Boolean> edgeLive = new LinkedHashMap<>();
+        Map<String, String> skipReasons = new LinkedHashMap<>();
+        String previousOutput = null;
+
+        boolean progress = true;
+        while (progress) {
+            progress = false;
+            for (PipelineNodeDef def : defs) {
+                if (done.contains(def.id) || skipped.contains(def.id) || failed.contains(def.id)) {
+                    continue;
+                }
+                List<String> preds = new ArrayList<>(predecessorsOf(def.id, edges));
+                boolean allPredsTerminal = true;
+                for (String pred : preds) {
+                    if (!done.contains(pred) && !skipped.contains(pred) && !failed.contains(pred)) {
+                        allPredsTerminal = false;
+                        break;
+                    }
+                }
+                if (!allPredsTerminal) {
+                    continue;
+                }
+                // 入边活跃性：入口（无前驱）恒活跃；有前驱时需至少一条「活跃且 source=done」入边。
+                // OR-join（附件 T-2.5 A1）：A->cond->{B,C}->D 中 cond=true => B done、C skipped，D 仍执行。
+                boolean live;
+                if (preds.isEmpty()) {
+                    live = true;
+                } else {
+                    live = false;
+                    for (String pred : preds) {
+                        boolean active = !Boolean.FALSE.equals(edgeLive.get(pred + "->" + def.id));
+                        if (active && done.contains(pred)) {
+                            live = true;
+                            break;
+                        }
+                    }
+                }
+                if (!live) {
+                    String reason = skipReasons.getOrDefault(def.id,
+                            preds.stream().anyMatch(failed::contains)
+                                    ? "前驱执行失败（失败传播）"
+                                    : "入边均未激活（condition 路由）");
+                    markSkipped(exec, def.id, reason);
+                    skipped.add(def.id);
+                    progress = true;
+                    continue;
+                }
+
+                PipelineNodeTraceVO trace = exec.getNodeTraces().get(def.id);
+                if (trace == null) {
+                    done.add(def.id);
+                    continue;
+                }
+                trace.setStatus("running");
+                long startNs = System.nanoTime();
+                trace.setStartedAt(LocalDateTime.now());
+                trace.setInputJson(toJson(def.config));
+                NodeOutcome outcome = executeNode(def, params, previousOutput);
+                long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
+                trace.setCompletedAt(LocalDateTime.now());
+                trace.setLatencyMs(elapsedMs);
+                out.executed++;
+                progress = true;
+
+                if (!outcome.success) {
+                    trace.setStatus("failed");
+                    trace.setErrorMessage(outcome.error);
+                    trace.setOutputJson(outcome.outputJson);
+                    out.hasFailure = true;
+                    out.failedNode = def.id;
+                    failed.add(def.id);
+                    log.warn("[AgentStudio] graph 节点 {} FAILED: {}", def.id, outcome.error);
+                    continue;
+                }
+                trace.setStatus("success");
+                trace.setOutputJson(outcome.outputJson);
+                previousOutput = outcome.outputText;
+                done.add(def.id);
+
+                // T-2.6（2026-12-01）：approval 真阻塞（graph 模式 + approvalBlocking=true）。
+                // 提案已创建，运行置 PENDING_APPROVAL 并记录挂起快照；下游节点保持 pending，
+                // 等 resumePipeline(executionId, APPROVED/REJECTED) 恢复或终止。
+                if ("approval".equals(def.type)
+                        && Boolean.parseBoolean(String.valueOf(def.config.get("approvalBlocking")))) {
+                    Map<String, Object> pending = new LinkedHashMap<>();
+                    pending.put("nodeId", def.id);
+                    pending.put("proposalId", proposalIdOf(outcome));
+                    pending.put("timeout", def.config.get("timeout"));
+                    exec.setPendingApproval(pending);
+                    exec.setStatus("PENDING_APPROVAL");
+                    out.suspended = true;
+                    return out;
+                }
+
+                // condition 路由（边活跃性模型）：未选中出边关停；合流节点不受子树误裁。
+                // 分支名都不命中后继时（V374 INVERT 留痕型 branch_covered）放行全部出边。
+                if ("condition".equals(def.type)) {
+                    String branch = branchOf(outcome);
+                    List<String> succs = next.get(def.id);
+                    boolean anyMatch = succs.stream().anyMatch(x -> branchMatches(branch, x, byId));
+                    if (anyMatch) {
+                        for (String succ : succs) {
+                            if (!branchMatches(branch, succ, byId)) {
+                                edgeLive.put(def.id + "->" + succ, Boolean.FALSE);
+                                skipReasons.put(succ, "condition 未选中分支: " + branch);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (PipelineNodeDef def : defs) {
+            PipelineNodeTraceVO t = exec.getNodeTraces().get(def.id);
+            if (t != null && "pending".equals(t.getStatus())) {
+                markSkipped(exec, def.id, skipReasons.getOrDefault(def.id, "图中不可达（入边均未激活）"));
+            }
+        }
+        return out;
+    }
+
+    /** graph 执行结果汇总。 */
+    private static final class GraphRunOutcome {
+        int executed;
+        boolean hasFailure;
+        String failedNode;
+        /** T-2.6：approval 挂起（运行状态已置 PENDING_APPROVAL） */
+        boolean suspended;
+    }
+
+    /** 从 approval 节点输出取 proposalId（无则为 null，如实）。 */
+    private static String proposalIdOf(NodeOutcome outcome) {
+        try {
+            Object parsed = JSON.readValue(outcome.outputJson, Object.class);
+            if (parsed instanceof Map<?, ?> m && m.get("proposalId") != null) {
+                return String.valueOf(m.get("proposalId"));
+            }
+        } catch (Exception ignored) {
+            // 输出非 JSON 时按无 proposalId 处理
+        }
+        return null;
+    }
+
+    private static Set<String> predecessorsOf(String id, List<String[]> edges) {
+        Set<String> preds = new LinkedHashSet<>();
+        for (String[] e : edges) {
+            if (e[1].equals(id)) {
+                preds.add(e[0]);
+            }
+        }
+        return preds;
+    }
+
+    private static void markSkipped(PipelineExecution exec, String nodeId, String reason) {
+        PipelineNodeTraceVO t = exec.getNodeTraces().get(nodeId);
+        if (t != null && "pending".equals(t.getStatus())) {
+            t.setStatus("skipped");
+            t.setStartedAt(LocalDateTime.now());
+            t.setCompletedAt(LocalDateTime.now());
+            t.setLatencyMs(0L);
+            t.setErrorMessage(reason);
+        }
+    }
+
+    /** 从 condition 节点输出里取 branch 值。 */
+    private static String branchOf(NodeOutcome outcome) {
+        try {
+            Object parsed = JSON.readValue(outcome.outputJson, Object.class);
+            if (parsed instanceof Map<?, ?> m && m.get("branch") != null) {
+                return String.valueOf(m.get("branch"));
+            }
+        } catch (Exception ignored) {
+            // 输出非 JSON 时按未选中处理（保守）
+        }
+        return "";
+    }
+
+    /** branch 与后继匹配：边 target 节点 id 或节点 label/config 与 branch 名相等即视为选中。 */
+    private static boolean branchMatches(String branch, String succId, Map<String, PipelineNodeDef> byId) {
+        if (branch == null || branch.isEmpty()) {
+            return false;
+        }
+        if (branch.equals(succId)) {
+            return true;
+        }
+        PipelineNodeDef succ = byId.get(succId);
+        if (succ == null) {
+            return false;
+        }
+        if (branch.equals(succ.label)) {
+            return true;
+        }
+        Object cfgBranch = succ.config.get("branch");
+        return cfgBranch != null && branch.equals(String.valueOf(cfgBranch));
+    }
+
+    /** 解析 params.edges（元素 {source,target} 或 [source,target] 两种形态）。 */
+    @SuppressWarnings("unchecked")
+    private static List<String[]> parseEdges(Map<String, Object> params) {
+        List<String[]> result = new ArrayList<>();
+        Object raw = params == null ? null : params.get("edges");
+        if (!(raw instanceof List<?> list)) {
+            return result;
+        }
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> m) {
+                Object s = m.get("source");
+                Object t = m.get("target");
+                if (s != null && t != null) {
+                    result.add(new String[]{String.valueOf(s), String.valueOf(t)});
+                }
+            } else if (item instanceof List<?> pair && pair.size() >= 2) {
+                result.add(new String[]{String.valueOf(pair.get(0)), String.valueOf(pair.get(1))});
+            }
+        }
+        return result;
+    }
 
     /** 节点定义（前端画布透传，解析容忍 type/config 在 data 内的形态）。 */
     private static final class PipelineNodeDef {
@@ -591,9 +893,33 @@ public class AgentStudioService {
         if (llmGateway == null) {
             return NodeOutcome.fail("LLMGateway 未装配，llm 节点无法真实执行");
         }
-        String prompt = firstNonBlank(
-                text(def.config.get("prompt")), text(params.get("prompt")),
-                previousOutput, "请执行节点：" + def.label);
+        // T-2.7（2026-12-01）：config.inputKeys 声明时按 key 从 params 取值拼装；
+        // 未声明走原链（prompt → params.prompt → previousOutput → 默认句），行为向后兼容。
+        // 缺 key 显式标注「未提供 <key>」，不让 LLM 臆造缺失输入。
+        Object declaredKeys = def.config.get("inputKeys");
+        String prompt;
+        if (declaredKeys instanceof List<?> keys && !keys.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            String template = text(def.config.get("prompt"));
+            if (!isBlank(template)) {
+                sb.append(template).append("\n\n");
+            }
+            sb.append("【输入】\n");
+            for (Object k : keys) {
+                String key = String.valueOf(k);
+                Object v = params.get(key);
+                if (v == null || String.valueOf(v).isBlank()) {
+                    sb.append("- ").append(key).append(": <未提供 ").append(key).append(">\n");
+                } else {
+                    sb.append("- ").append(key).append(": ").append(v).append('\n');
+                }
+            }
+            prompt = sb.toString();
+        } else {
+            prompt = firstNonBlank(
+                    text(def.config.get("prompt")), text(params.get("prompt")),
+                    previousOutput, "请执行节点：" + def.label);
+        }
         String model = firstNonBlank(text(def.config.get("model")),
                 text(params.get("model")), effectiveModel());
         List<ChatMessage> messages = new ArrayList<>();
@@ -663,7 +989,18 @@ public class AgentStudioService {
 
     private NodeOutcome approvalNode(PipelineNodeDef def) {
         String base = resolveOwnerBase("buszhi");
+        boolean blocking = Boolean.parseBoolean(String.valueOf(def.config.get("approvalBlocking")));
         if (base == null) {
+            if (blocking) {
+                // T-2.6：阻塞模式下提案通道不可达 ≠ 审批已通过。如实挂起（proposalCreationFailed=true），
+                // 由审批方在通道恢复后裁决；绝不放行下游、也不谎报 failed 让调用方误以为流程终止。
+                Map<String, Object> output = new LinkedHashMap<>();
+                output.put("proposalId", null);
+                output.put("proposalCreationFailed", true);
+                output.put("reason", "buszhi 属主基址不可解析（route-manifest），审批提案未创建");
+                output.put("status", "PENDING_APPROVAL");
+                return NodeOutcome.ok(output, "审批提案未创建（通道不可达），运行挂起待裁决");
+            }
             return NodeOutcome.fail("buszhi 属主基址不可解析（route-manifest），approval 节点无法执行");
         }
         Map<String, Object> body = new LinkedHashMap<>();
@@ -853,6 +1190,95 @@ public class AgentStudioService {
         if (exec == null) {
             log.warn("[AgentStudio] Pipeline execution {} not found", executionId);
         }
+        return exec;
+    }
+
+    /**
+     * T-2.6（2026-12-01）：审批回调恢复入口。
+     *
+     * <p>语义：</p>
+     * <ul>
+     *   <li>{@code APPROVED} ⇒ 运行从 PENDING_APPROVAL 恢复为 running 并继续图执行（下游不再被审批阻塞）</li>
+     *   <li>{@code REJECTED} ⇒ 运行终态 REJECTED，下游节点全部标 skipped（附原因），不执行</li>
+     * </ul>
+     *
+     * @param executionId 运行 ID（必须处于 PENDING_APPROVAL）
+     * @param decision    APPROVED / REJECTED（词表与 V366 ecos_scenario_run_approval 一致）
+     * @return 恢复后的运行快照；参数非法返回 null
+     */
+    public PipelineExecution resumePipeline(String executionId, String decision) {
+        PipelineExecution exec = pipelineStore.get(executionId);
+        if (exec == null || !"PENDING_APPROVAL".equals(exec.getStatus())) {
+            log.warn("[AgentStudio] resumePipeline 拒绝：exec={} 非 PENDING_APPROVAL", executionId);
+            return null;
+        }
+        String dec = decision == null ? "" : decision.trim().toUpperCase(java.util.Locale.ROOT);
+        if ("REJECTED".equals(dec)) {
+            String approvalNode = exec.getPendingApproval() == null ? null
+                    : String.valueOf(exec.getPendingApproval().get("nodeId"));
+            for (PipelineNodeTraceVO t : exec.getNodeTraces().values()) {
+                if ("pending".equals(t.getStatus())) {
+                    t.setStatus("skipped");
+                    t.setStartedAt(LocalDateTime.now());
+                    t.setCompletedAt(LocalDateTime.now());
+                    t.setLatencyMs(0L);
+                    t.setErrorMessage("审批被拒绝（approval 节点 " + approvalNode + "），下游不执行");
+                }
+            }
+            exec.setStatus("REJECTED");
+            exec.setCompletedAt(System.currentTimeMillis());
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("message", "Pipeline rejected at approval node " + approvalNode);
+            exec.setResult(result);
+            log.info("[AgentStudio] Pipeline {} REJECTED at approval node {}", executionId, approvalNode);
+            return exec;
+        }
+        if (!"APPROVED".equals(dec)) {
+            log.warn("[AgentStudio] resumePipeline 拒绝：decision={} 不在词表 APPROVED/REJECTED", decision);
+            return null;
+        }
+        String approvalNode = exec.getPendingApproval() == null ? null
+                : String.valueOf(exec.getPendingApproval().get("nodeId"));
+        exec.setStatus("running");
+        exec.setPendingApproval(null);
+        // 重放剩余图：runGraphMode 天然跳过 done/skipped 节点（已执行过的不会重跑），
+        // 剩余 pending 节点在 APPROVED 后继续推进直至终态。
+        Map<String, Object> ctx = exec.getResumeContext();
+        if (ctx == null) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("message", "Pipeline resumed (no resume context, downstream left pending)");
+            exec.setResult(result);
+            return exec;
+        }
+        @SuppressWarnings("unchecked")
+        List<PipelineNodeDef> defs = (List<PipelineNodeDef>) ctx.get("defs");
+        @SuppressWarnings("unchecked")
+        List<String[]> edges = (List<String[]>) ctx.get("edges");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> params = (Map<String, Object>) ctx.get("params");
+        GraphRunOutcome g = runGraphMode(exec, defs, params, edges);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("executedNodes", g.executed);
+        if (g.suspended) {
+            // 后续还有 approval 节点（多闸门编排）——保持挂起态，等待下一次决策
+            result.put("message", "Pipeline suspended again at approval node");
+            result.put("approval", exec.getPendingApproval());
+            exec.setResult(result);
+            return exec;
+        }
+        if (g.hasFailure) {
+            exec.setStatus("failed");
+            exec.setCompletedAt(System.currentTimeMillis());
+            result.put("message", "Pipeline failed at node " + g.failedNode);
+            result.put("failedNode", g.failedNode);
+        } else {
+            exec.setStatus("completed");
+            exec.setCompletedAt(System.currentTimeMillis());
+            result.put("message", "Pipeline completed after approval at node " + approvalNode);
+        }
+        exec.setResult(result);
+        log.info("[AgentStudio] Pipeline {} resumed after approval at node {} → {}",
+                executionId, approvalNode, exec.getStatus());
         return exec;
     }
 
@@ -1155,6 +1581,15 @@ public class AgentStudioService {
         private Map<String, PipelineNodeTraceVO> nodeTraces = new LinkedHashMap<>();
         /** 节点 ID 列表（拓扑序），新增字段 */
         private List<String> nodeIds;
+        /** T-2.6（2026-12-01）：approval 真阻塞时的挂起快照（恢复执行所需的最小状态） */
+        private Map<String, Object> pendingApproval;
+        /** T-2.6：恢复上下文（nodes/edges/params），resume 时重放图执行 */
+        private Map<String, Object> resumeContext;
+
+        public Map<String, Object> getPendingApproval() { return pendingApproval; }
+        public void setPendingApproval(Map<String, Object> pendingApproval) { this.pendingApproval = pendingApproval; }
+        public Map<String, Object> getResumeContext() { return resumeContext; }
+        public void setResumeContext(Map<String, Object> resumeContext) { this.resumeContext = resumeContext; }
 
         public String getExecutionId() { return executionId; }
         public void setExecutionId(String executionId) { this.executionId = executionId; }

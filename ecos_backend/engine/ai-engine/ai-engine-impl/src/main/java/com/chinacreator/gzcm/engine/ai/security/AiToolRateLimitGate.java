@@ -225,6 +225,50 @@ public class AiToolRateLimitGate {
 
     // ── 已知拒绝态串（单点定义，供分态断言与台账分类引用） ──
 
+    /**
+     * T-4.5（2026-12-01）：带排队的限流入口 —— 超额时阻塞等待窗口翻转（A2「排队而非拒绝」），
+     * 等不到（超时）才按配额拒绝。并发计额仍由 {@link #acquire} 的原子 compute 保证
+     * （A1「并发不突破阈值」）；本方法只是把「立即拒绝」变成「有限等待」。
+     *
+     * @param rateLimitKey 义务键（同 {@link #acquire}）
+     * @param maxWaitMillis 最长排队时间；&lt;=0 等价于 {@link #acquire}
+     */
+    public RateOutcome acquireOrAwait(String rateLimitKey, long maxWaitMillis) {
+        RateOutcome first = acquire(rateLimitKey);
+        if (!first.blocks() || !REASON_QUOTA_EXCEEDED.equals(first.reasonCode()) || maxWaitMillis <= 0) {
+            return first;
+        }
+        // 等待上限按真实时间判定（注入时钟只用于窗口翻转语义；生产两者一致）
+        long deadline = System.currentTimeMillis() + maxWaitMillis;
+        while (System.currentTimeMillis() < deadline) {
+            long sleepMs = Math.min(50L, Math.max(1L, deadline - System.currentTimeMillis()));
+            try {
+                Thread.sleep(sleepMs);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return RateOutcome.failClosed(REASON_QUEUE_INTERRUPTED);
+            }
+            long now = clock.getAsLong();
+            // 只读探测：窗口已翻转（或键不存在）才真正计额；未翻转不重复 +1（排队不得消耗额度）
+            long[] state = windows.get(rateLimitKey);
+            boolean windowFlipped = state == null || now - state[1] >= WINDOW_MILLIS;
+            if (windowFlipped) {
+                RateOutcome retried = acquire(rateLimitKey);
+                if (!retried.blocks()) {
+                    log.info("限流排队后放行（窗口已翻转）");
+                    return retried;
+                }
+            }
+        }
+        log.info("限流排队超时，按配额拒绝: waitedMax={}ms limit={}", maxWaitMillis, MAX_CALLS_PER_WINDOW);
+        return RateOutcome.denied(REASON_QUEUE_TIMEOUT + ": " + MAX_CALLS_PER_WINDOW);
+    }
+
+    /** T-4.5：排队超时无额度 ⇒ 按配额拒绝。 */
+    public static final String REASON_QUEUE_TIMEOUT = "AI_TOOL_RATE_LIMIT_QUEUE_TIMEOUT";
+    /** T-4.5：排队被中断。 */
+    public static final String REASON_QUEUE_INTERRUPTED = "AI_TOOL_RATE_LIMIT_QUEUE_INTERRUPTED";
+
     /** 义务声明了限流但键缺失/空白 ⇒ 形态不合契约。 */
     public static final String REASON_KEY_MISSING = "AI_TOOL_RATE_LIMIT_KEY_MISSING";
     /** 键不匹配单源前缀 ⇒ 键面漂移。 */

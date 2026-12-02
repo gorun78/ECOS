@@ -71,7 +71,8 @@ public class AipPipelineExecutionService {
                          List<String> nodeOrder,
                          Map<String, Object> nodeTraces,
                          Map<String, Object> outputs,
-                         String message) {
+                         String message,
+                         Object approval) {
     }
 
     /**
@@ -109,6 +110,19 @@ public class AipPipelineExecutionService {
             params.putAll(inputs);
         }
         params.put("nodes", orderedNodes);
+        // T-2.5/T-2.8（2026-12-01）：把 edges 与 executionMode 透传给 studio 执行器。
+        // executionMode 取 definition_json.steps.executionMode，缺省 "linear"（存量行为不变）；
+        // "graph" 时 studio 按边路由（condition 选分支、approval 可阻塞 T-2.6）。
+        List<String[]> edgePairs = edgesOf(row.getDefinitionJson());
+        List<Map<String, Object>> edgeMaps = new ArrayList<>();
+        for (String[] p : edgePairs) {
+            Map<String, Object> em = new LinkedHashMap<>();
+            em.put("source", p[0]);
+            em.put("target", p[1]);
+            edgeMaps.add(em);
+        }
+        params.put("edges", edgeMaps);
+        params.put("executionMode", executionModeOf(row.getDefinitionJson()));
 
         long budget = timeoutMillis > 0 ? timeoutMillis : DEFAULT_TIMEOUT_MS;
         AgentStudioService.PipelineExecution started = studioService.startPipeline(pipelineId, params);
@@ -142,11 +156,16 @@ public class AipPipelineExecutionService {
                 ? "编排执行超时（" + budget + "ms）未到终态，状态未知，不视为成功"
                 : ("completed".equals(status)
                     ? "编排执行完成（" + executed + " 节点成功）"
-                    : "编排执行失败，见 nodeTraces 失败节点原因");
+                    : "PENDING_APPROVAL".equals(status)
+                        ? "编排在审批节点挂起，等待人工裁决（resume 接口恢复）"
+                        : "REJECTED".equals(status)
+                            ? "审批被拒绝，编排终止"
+                            : "编排执行失败，见 nodeTraces 失败节点原因");
         log.info("AIP 编排执行 pipeline={} exec={} status={} nodes={}/{}",
                 pipelineId, started.getExecutionId(), status, executed, orderedIds.size());
+        Object approval = finalExec == null ? null : finalExec.getPendingApproval();
         return new Result(pipelineId, started.getExecutionId(), status, degraded, executed,
-                orderedIds, traces, outputs, message);
+                orderedIds, traces, outputs, message, approval);
     }
 
     // ── definition_json → 画布 payload ────────────────────────────────
@@ -175,6 +194,19 @@ public class AipPipelineExecutionService {
             out.add(node);
         }
         return out;
+    }
+
+    /** 取 definition_json.steps.executionMode；缺省 linear（T-2.8 兼容开关）。 */
+    static String executionModeOf(String definitionJson) {
+        try {
+            Map<String, Object> def = DefinitionJsonCodec.read(definitionJson);
+            if (def.get("steps") instanceof Map<?, ?> steps && steps.get("executionMode") != null) {
+                return String.valueOf(steps.get("executionMode"));
+            }
+        } catch (Exception ignored) {
+            // 解析失败按缺省处理
+        }
+        return "linear";
     }
 
     /** 取 edges 的 (source,target) 对；缺省空列表（单节点图无需边）。 */
@@ -255,7 +287,11 @@ public class AipPipelineExecutionService {
         long deadline = System.currentTimeMillis() + budgetMillis;
         while (System.currentTimeMillis() < deadline) {
             AgentStudioService.PipelineExecution exec = studioService.getPipelineStatus(executionId);
-            if (exec != null && ("completed".equals(exec.getStatus()) || "failed".equals(exec.getStatus()))) {
+            if (exec != null && ("completed".equals(exec.getStatus())
+                    || "failed".equals(exec.getStatus())
+                    || "REJECTED".equals(exec.getStatus())
+                    // T-2.6：approval 挂起是「已到达判定点」，不再等满预算当 TIMEOUT
+                    || "PENDING_APPROVAL".equals(exec.getStatus()))) {
                 return exec;
             }
             try {

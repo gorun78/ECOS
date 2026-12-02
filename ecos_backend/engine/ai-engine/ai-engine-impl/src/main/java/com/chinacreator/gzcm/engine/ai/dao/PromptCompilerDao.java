@@ -20,4 +20,15 @@ public class PromptCompilerDao extends JdbcTemplateDaoSupport {
             "WHERE table_schema = 'public' AND table_name LIKE ? LIMIT ?",
             pattern, topK);
     }
+
+    /**
+     * 可索引表真实计数（T-1.3 祛伪：取代原 documentCount=0 硬编码）。
+     * <p>语义 = 当前 public schema 下可被编译器检索的表数（与 searchTableNames 同域）。</p>
+     */
+    public int countIndexableTables() {
+        Integer count = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'",
+            Integer.class);
+        return count == null ? 0 : count;
+    }
 }
