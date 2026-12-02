@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
 /**
  * JWT Token 签发与验证核心组件。
  * <p>
- * 使用 RS256 签名算法（非对称密钥对），Access Token 15分钟过期，
+ * 使用 RS256 签名算法（非对称密钥对），Access Token 60分钟过期，
  * Refresh Token 30天过期。
  */
 @Component
@@ -44,8 +44,8 @@ public class JwtTokenProvider {
     private final PrivateKey privateKey;
     private final PublicKey publicKey;
 
-    /** Access Token 有效期：15 分钟 */
-    private final long accessTokenExpiration = 15 * 60 * 1000L;
+    /** Access Token 有效期：60 分钟（2026-12-02 用户要求：15 分钟过短，操作中途被跳登录页） */
+    private final long accessTokenExpiration = 60 * 60 * 1000L;
 
     /** Refresh Token 有效期：30 天 */
     private final long refreshTokenExpiration = 30 * 24 * 60 * 60 * 1000L;
@@ -69,7 +69,7 @@ public class JwtTokenProvider {
     }
 
     /**
-     * 创建 Access Token（15分钟有效）。
+     * 创建 Access Token（60分钟有效）。
      *
      * @param userId 用户ID
      * @param roles  用户角色列表
@@ -80,7 +80,7 @@ public class JwtTokenProvider {
     }
 
     /**
-     * 创建 Access Token（15分钟有效），支持额外 claims。
+     * 创建 Access Token（60分钟有效），支持额外 claims。
      *
      * @param userId      用户ID
      * @param roles       用户角色列表
