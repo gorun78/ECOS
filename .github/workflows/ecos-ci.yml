@@ -58,12 +58,50 @@ jobs:
         working-directory: ecos_backend
         run: mvn clean install -DskipTests -B
 
+      # T-3.7 (2026-12-02): engine layer must actually be built by the default reactor.
+      # Root <modules> lists engine; this asserts the six engine impl JARs exist under
+      # target/ and are fresh (mtime within 120 min), so a profile/pom change that
+      # silently drops the engine layer fails here instead of shipping without engines.
+      - name: Engine artifacts freshness check (T-3.7)
+        working-directory: ecos_backend
+        run: |
+          set -e
+          missing=0
+          for m in security-engine data-engine ontology-engine ai-engine cognitive-engine kb-engine; do
+            jar=$(ls engine/$m/$m-impl/target/$m-impl-*.jar 2>/dev/null | head -1 || true)
+            if [ -z "$jar" ]; then
+              echo "[FAIL] T-3.7: engine/$m/$m-impl JAR not built"
+              missing=1
+              continue
+            fi
+            if [ -n "$(find "$jar" -mmin +120)" ]; then
+              echo "[FAIL] T-3.7: $jar is stale (older than 120 min)"
+              missing=1
+            else
+              echo "[PASS] $jar fresh"
+            fi
+          done
+          exit $missing
+
+      - name: Doc numbers check (T-7.1)
+        run: pwsh -File _win_tasks/check-doc-numbers.ps1 -Quiet
+
       - name: Core gates (DDL compliance + secret scan + migration version + public SQL + rules index)
         working-directory: ecos_backend
         run: |
           mvn test -pl gateway -B \
             -Dtest='DdlComplianceLintTest,SecretScanGateTest,MigrationVersionUniquenessTest,PublicSqlRegressionTest,RulesIndexConsistencyGateTest' \
             -Dsurefire.failIfNoSpecifiedTests=false
+
+      # T-0.2/T-2.2（2026-12-01）：伪实现扫描（硬零模式 P1~P4）+ 编排图自检的内置反例自证。
+      # 前者对真实源码扫描；后者 -SelfTest 只验自检器本身能识别四类反例（不依赖数据库）。
+      - name: Pseudo-impl scan (T-0.2)
+        working-directory: .
+        run: pwsh -File _win_tasks/verify-pseudo-impl.ps1
+
+      - name: Pipeline graph self-test (T-2.2)
+        working-directory: .
+        run: pwsh -File _win_tasks/check-pipeline-graph.ps1 -SelfTest
 
       - name: Archive gateway JAR
         uses: actions/upload-artifact@v4
@@ -95,6 +133,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # T-5.3: diff 覆盖率需要 base 分支历史
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -102,6 +142,15 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
           cache: maven
+
+      # T-5.3（2026-12-01）：增量覆盖率门禁 —— 改动行覆盖率低于阈值即构建失败（存量不追溯）。
+      # 先跑 ai-engine 与 workspace 测试生成 JaCoCo XML；无报告模块脚本按 excluded 跳过。
+      - name: Diff coverage gate (T-5.3)
+        run: |
+          cd ecos_backend
+          mvn test -pl engine/ai-engine/ai-engine-impl,workspace/workspace-impl -DfailIfNoTests=false -B 2>&1 | tail -5
+          cd ..
+          pwsh -File _win_tasks/check-diff-coverage.ps1 -Base "origin/${{ github.base_ref }}" -Threshold 0.60
 
       - name: ArchUnit dependency rules (C2)
         working-directory: ecos_backend
@@ -186,3 +235,93 @@ jobs:
         working-directory: ecos-docker
         run: docker compose down -v
         if: always()
+
+  # T-5.4（2026-12-01）：E2E 冒烟子集进 CI —— 失败阻断合并（A2）。
+  # 形态：起 PG → 按版本序应用 DDL → 临时 RSA 密钥注入 JWT → 起 gateway → 跑 smoke 子集。
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: sys_man
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Apply DDL (legacy V1~V349 + live V350+, version-ordered)
+        run: |
+          set -e
+          ALL=$( (ls docs/90-归档/50-db_script/02-flyway-migration-legacy/gateway/*.sql; \
+                   ls docs/50-db_script/02-flyway-migration/gateway/*.sql) | sort -V)
+          for f in $ALL; do
+            echo "== apply $f"
+            PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d sys_man -v ON_ERROR_STOP=1 -q -f "$f" > /dev/null
+          done
+          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d sys_man -c "SELECT count(*) FROM information_schema.tables"
+
+      - name: Build gateway JAR
+        working-directory: ecos_backend
+        run: mvn -q clean install -DskipTests -pl gateway -am -B
+
+      - name: Generate ephemeral RSA key (JWT)
+        run: |
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt.pem 2>/dev/null
+          echo "JWT_PEM<<EOF" >> $GITHUB_ENV
+          cat jwt.pem >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: Start gateway
+        env:
+          JWT_PRIVATE_KEY: ${{ env.JWT_PEM }}
+        run: |
+          nohup java -jar ecos_backend/gateway/target/gateway-*.jar --spring.profiles.active=standard > gateway.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:8080/actuator/health > /dev/null; then echo "gateway up"; exit 0; fi
+            sleep 2
+          done
+          echo "gateway 未起来"; tail -100 gateway.log; exit 1
+
+      - name: Run benchmark suite (T-7.2, judge 失败即不通过)
+        working-directory: ecos-tests
+        env:
+          ECOS_USER: admin
+          ECOS_PASS: admin123
+        run: node benchmarks/run-benchmark.mjs
+
+      - name: Run smoke subset (T-5.4)
+        working-directory: ecos-tests
+        env:
+          ECOS_USER: admin
+          ECOS_PASS: admin123
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test --project=smoke
+
+      - name: Dump gateway log on failure
+        if: failure()
+        run: tail -200 gateway.log

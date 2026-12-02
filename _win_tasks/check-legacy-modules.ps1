@@ -72,6 +72,21 @@ if ($expectedCount -gt $baselineCount) {
 }
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Check 2b: T-3.7 (2026-12-02) - top-level modules MUST contain 'engine'.
+# Measured correction: Maven profile <modules> are ADDITIVE, not overriding;
+# root <modules> already lists engine, so all three profiles build the engine
+# layer (verified: 50 modules each with -Pstandard/-Penterprise/-Pultimate).
+# This gate pins that invariant so nobody moves engine out of top-level modules
+# and silently drops the engine layer from a profile. ASCII-only on purpose:
+# Windows PowerShell 5.1 reads BOM-less files as ANSI and chokes on UTF-8.
+if (-not ($modules -contains "engine")) {
+    Write-Host "[FAIL] T-3.7: top-level <modules> lacks 'engine' - profiles would silently drop the engine layer" -ForegroundColor Red
+    $FAIL = 1
+} else {
+    Write-Host "[PASS] T-3.7: top-level modules include engine (additive across profiles)" -ForegroundColor Green
+}
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # 检查 3: gateway/ 下不得持有 JdbcTemplate（IR01）
 # 注意：这是简化检查——grep POM 级别，非全量源码
 $gatewayPom = Join-Path $repo "ecos_backend/gateway/pom.xml"

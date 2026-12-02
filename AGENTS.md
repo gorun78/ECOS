@@ -48,6 +48,9 @@ mvn -f D:\workspace\javaprojects\ECOS\ecos_backend\pom.xml clean install -DskipT
 | `db-migration-lint.ps1` | SQL 迁移脚本 lint：schema 只加不删，实跑 15 项检查；扫描面 = **活单源 ∪ 归档**（只扫一侧即空集假绿）。基线、阈值与逐项明细见 `docs/50-db_script/README.md`；已知假绿缺陷（D-15 DR04/DR05 恒 0 命中、D-16 DR02 只吃 schema 段）见 `docs/40-实现/DDL迁移脚本落地登记-2026-09-30.md` §13.3 / §14.5，**修好前该 lint 的 PASS 不可全信** |
 | `route-rewrite-lint.ps1` | 网关路由重写表 lint（校验 `VersionPrefixRewriteFilter` 正向 10 + 反向 15 = 25 条的 target/source 是否真有 Controller 服务，并打印 permitAll 匿名面；基线 `fail=6`（存量待裁 H9-T6b 4 条 + 详设-10 R1-A `/api/wagent` 反向前缀 2 条待接 WAgent Controller）/ `EXIT=2`；反向 13→15 系该批次 `-DskipTests` 未实跑门禁，2026-10-11 真跑后按实测订正，只增不减） |
 | `docs-migration.ps1` / `.sh` | docs 五类目录迁移辅助 |
+| `verify-pseudo-impl.ps1` | 伪实现扫描（T-0.2，2026-12-01）：硬零模式 P1~P4（`relevance 0.92`/`score 0.85`/`confidence 0.85`/`documentCount 0`）+ `stub` 关键字棘轮基线（java-main 56 / fe-src 25，只减不增）。输出稳定二次 diff 为空；违规 exit=1。EPIC-1 祛伪验收证据来源 |
+| `check-pipeline-graph.ps1` | AIP 编排图合法性自检（T-2.2，2026-12-01）：V1 图非空 / V2 Kahn 无环 / V3 六类合法节点 / V4 无边悬空 / V5 入参消费 / **V6 结构不得退化（≥4 节点 + 结构指纹两两不同）**。`-SelfTest` 内置四反例（单节点旧态/有环/非法类型/悬空）；`-File`/`-Dir` 检查 definition_json. V364 旧态必须 FAIL(V6) |
+| `ai-baseline-report.ps1` | AI 性能基线报表（T-1.6，2026-12-01）：读 `sys_agent_call_log` 输出 P50/P95 延迟、token 总量、成功率四指标；PG 不可达 exit=1（不编造零值基线）。首份基线（7d）：30 调用 / 100% / P50 1111.5ms / P95 3502.3ms / 54930 tokens |
 
 **Java/Maven**: 本机工具链路径不入库 — 解析顺序 `JAVA_HOME`/`MAVEN_HOME` → PATH，可在 `_win_tasks/env.local.ps1` 覆盖（已 gitignore，模板 `env.local.ps1.example`）
 
