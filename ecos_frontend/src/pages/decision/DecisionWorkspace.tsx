@@ -71,7 +71,7 @@ export default function DecisionWorkspace() {
           </p>
         </header>
 
-        <AskBox onIntent={(kind) => pick(kind, "keyword")} />
+        <AskBox onIntent={(kind) => pick(kind, "keyword")} scenarioId={selectedId || null} />
 
         {scenarioHint && (
           <div className={`rounded-lg border px-3 py-2 text-[11px] break-words ${styles.warningBg} ${styles.warningText} ${styles.warningBorder}`}>

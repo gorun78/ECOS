@@ -1311,5 +1311,15 @@
   "platform.governance.config.groupName.wagent.budget": "WAgent · Budget",
   "platform.governance.config.groupName.wagent.degrade.whitelist": "WAgent · Degrade Whitelist",
   "platform.governance.config.groupName.wagent.readiness.threshold": "WAgent · Readiness Thresholds",
-  "platform.governance.config.groupName.wagent.toolset": "WAgent · Toolset"
+  "platform.governance.config.groupName.wagent.toolset": "WAgent · Toolset",
+  "platform.decision.ask.confirmTitle": "Confirm task creation",
+  "platform.decision.ask.confirmIntent": "Intent",
+  "platform.decision.ask.confirmQuestion": "Question",
+  "platform.decision.ask.create": "Create task",
+  "platform.decision.ask.creating": "Creating…",
+  "platform.decision.ask.cancel": "Cancel",
+  "platform.decision.ask.needScenario": "Select a scenario above before creating a task.",
+  "platform.decision.ask.created": "Task created: {taskId}",
+  "platform.decision.ask.existing": "Task already exists for this scenario (idempotent): {taskId}",
+  "platform.decision.ask.createFailed": "Failed to create task. Please retry."
 }

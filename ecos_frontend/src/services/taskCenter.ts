@@ -121,6 +121,22 @@ export async function executeTask(taskId: string): Promise<{ taskId: string; res
   return jpost<{ taskId: string; result?: string }>(`${BASE}/${encodeURIComponent(taskId)}/execute`);
 }
 
+/**
+ * S6（2026-12-03）：首页决策任务提交 —— 带结构化关联（方案 a）。
+ * 同 (businessRefType, businessRef) 重复提交时后端幂等返回既有 taskId
+ * （status=EXISTING），前端无需去重逻辑。
+ */
+export async function submitBusinessTask(body: {
+  taskName: string;
+  taskType: string;
+  description?: string;
+  params?: Record<string, unknown>;
+  businessRefType: string;
+  businessRef: string;
+}): Promise<{ taskId: string; status: string } | null> {
+  return jpost<{ taskId: string; status: string }>(`${BASE}/submit`, body);
+}
+
 export async function cancelTask(taskId: string): Promise<{ message: string } | null> {
   return jpost<{ message: string }>(`${BASE}/${encodeURIComponent(taskId)}/cancel`);
 }

@@ -1311,5 +1311,15 @@
   "platform.governance.config.groupName.wagent.budget": "WAgent · 预算",
   "platform.governance.config.groupName.wagent.degrade.whitelist": "WAgent · 降级白名单",
   "platform.governance.config.groupName.wagent.readiness.threshold": "WAgent · 就绪阈值",
-  "platform.governance.config.groupName.wagent.toolset": "WAgent · 工具集"
+  "platform.governance.config.groupName.wagent.toolset": "WAgent · 工具集",
+  "platform.decision.ask.confirmTitle": "确认创建任务",
+  "platform.decision.ask.confirmIntent": "意图",
+  "platform.decision.ask.confirmQuestion": "问题",
+  "platform.decision.ask.create": "创建任务",
+  "platform.decision.ask.creating": "创建中…",
+  "platform.decision.ask.cancel": "取消",
+  "platform.decision.ask.needScenario": "请先在上方选择场景，再创建任务。",
+  "platform.decision.ask.created": "任务已创建：{taskId}",
+  "platform.decision.ask.existing": "该场景已有任务（幂等命中）：{taskId}",
+  "platform.decision.ask.createFailed": "任务创建失败，请稍后重试。"
 }
