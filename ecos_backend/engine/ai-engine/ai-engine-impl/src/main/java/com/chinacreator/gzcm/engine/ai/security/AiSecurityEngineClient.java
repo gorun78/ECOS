@@ -84,7 +84,11 @@ public class AiSecurityEngineClient {
     public AiSecurityEngineClient(
             // E30（2026-11-28）：默认值从 18081（= sysman，无 policy-engine 路由 ⇒ 403/401）
             // 改为 8080（gateway 承 PolicyEngineController，实测 allow:true/source=opa）。
-            @Value("${service.security.base-url:http://localhost:8080}") String baseUrl,
+            // S1-1（2026-12-03）：又改回直连 18081 —— 8080 回环会被网关链首 EcosTrustHeaderFilter
+            // 剥离 X-ECOS-*（重注入只写 attribute 且在转发之后）⇒ 403 ECOS-AUTH-010 ⇒ 护栏
+            // FAIL_CLOSED。缺省值必须与三个宿主 yml 的 ECOS_ENDPOINT_SYSMAN 口径一致。
+            // 门禁：gateway arch/SecurityBaseUrlSingleSourceTest 钉住本条不得回退 8080。
+            @Value("${service.security.base-url:http://127.0.0.1:18081}") String baseUrl,
             @Value("${service.security.timeout-ms:2000}") int timeoutMs,
             ObjectProvider<EventBusService> eventBusProvider) {
         this.baseUrl = baseUrl;

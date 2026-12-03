@@ -34,3 +34,10 @@ management:
     web:
       exposure:
         include: health,info,metrics
+
+# S1-1（2026-12-03）：裁决腿寻址单源 —— 与 gateway/services-aiming 同口径直连 sysman 内网端口。
+# 缺本段 ⇒ AiSecurityEngineClient @Value 默认值 http://localhost:8080 生效 ⇒ 回环过
+# EcosTrustHeaderFilter 剥信任头 ⇒ 403 ECOS-AUTH-010 ⇒ 护栏 FAIL_CLOSED（S1 审查缺口 A）。
+service:
+  security:
+    base-url: ${ECOS_ENDPOINT_SYSMAN:http://127.0.0.1:18081}
