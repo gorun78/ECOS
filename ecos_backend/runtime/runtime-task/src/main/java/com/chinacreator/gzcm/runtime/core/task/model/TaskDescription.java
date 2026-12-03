@@ -93,6 +93,12 @@ public class TaskDescription {
      */
     private Map<String, Object> extensions;
 
+    /** S6 (2026-12-03): domain object type (FORECAST_RUN/SCENARIO) - structured link key. */
+    private String businessRefType;
+
+    /** S6 (2026-12-03): domain object business key (e.g. forecastRunId). */
+    private String businessRef;
+
     // Getters and Setters
     public String getTaskId() {
         return taskId;
@@ -220,6 +226,22 @@ public class TaskDescription {
 
     public void setExtensions(Map<String, Object> extensions) {
         this.extensions = extensions;
+    }
+
+    public String getBusinessRefType() {
+        return businessRefType;
+    }
+
+    public void setBusinessRefType(String businessRefType) {
+        this.businessRefType = businessRefType;
+    }
+
+    public String getBusinessRef() {
+        return businessRef;
+    }
+
+    public void setBusinessRef(String businessRef) {
+        this.businessRef = businessRef;
     }
 }
 

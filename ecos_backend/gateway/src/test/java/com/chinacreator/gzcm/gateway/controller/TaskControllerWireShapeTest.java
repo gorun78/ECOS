@@ -34,7 +34,9 @@ class TaskControllerWireShapeTest {
 
     private static final List<String> TASK_KEYS = List.of(
             "taskId", "taskName", "taskType", "category", "description", "priority",
-            "createTime", "createdBy", "parameters");
+            "createTime", "createdBy", "parameters",
+            // S6（2026-12-03）：任务↔领域运行结构化关联（API 只增不改：尾部追加两键）
+            "businessRefType", "businessRef");
 
     private static final List<String> STATUS_KEYS = List.of(
             "taskId", "status", "statusMessage", "progress", "startedAt", "completedAt");
@@ -130,7 +132,7 @@ class TaskControllerWireShapeTest {
     void mutationReceiptShapes() throws Exception {
         assertEquals(List.of("taskId", "status"),
                 keys(data(controller.submitTask(new TaskController.SubmitTaskRequest(
-                        "n", "ETL", "d", Map.of(), null, null)).getData())));
+                        "n", "ETL", "d", Map.of(), null, null, null, null)).getData())));
         assertEquals(List.of("taskId", "result"),
                 keys(data(controller.executeTask("t9").getData())));
         assertEquals("ASYNC_EXECUTING",

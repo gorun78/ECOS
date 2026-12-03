@@ -50,6 +50,7 @@ public class TaskPersistenceDao extends JdbcTemplateDaoSupport {
                 " (\"TASK_ID\",\"TASK_NAME\",\"TASK_TYPE\",\"DESCRIPTION\",\"TASK_CONFIG\"," +
                 "  \"PARAMETERS\",\"PRIORITY\",\"TIMEOUT\",\"RETRY_COUNT\",\"ASYNC_FLAG\"," +
                 "  \"DEPENDENCIES\",\"SCHEDULE_ID\",\"NODE_ID\",\"EXECUTION_MODE\"," +
+                "  \"BUSINESS_REF_TYPE\",\"BUSINESS_REF\"," +
                 "  \"CREATED_BY\",\"TENANT_ID\",\"TAGS\",\"EXTENSIONS\"," +
                 "  \"CREATED_TIME\",\"UPDATED_TIME\",\"create_time\",\"update_time\"," +
                 "  \"create_by\",\"update_by\",\"is_deleted\",\"domain\",\"version_no\") " +
@@ -68,6 +69,8 @@ public class TaskPersistenceDao extends JdbcTemplateDaoSupport {
                 "  \"SCHEDULE_ID\"=EXCLUDED.\"SCHEDULE_ID\", " +
                 "  \"NODE_ID\"=EXCLUDED.\"NODE_ID\", " +
                 "  \"EXECUTION_MODE\"=EXCLUDED.\"EXECUTION_MODE\", " +
+                "  \"BUSINESS_REF_TYPE\"=EXCLUDED.\"BUSINESS_REF_TYPE\", " +
+                "  \"BUSINESS_REF\"=EXCLUDED.\"BUSINESS_REF\", " +
                 "  \"CREATED_BY\"=EXCLUDED.\"CREATED_BY\", " +
                 "  \"TENANT_ID\"=EXCLUDED.\"TENANT_ID\", " +
                 "  \"TAGS\"=EXCLUDED.\"TAGS\", " +
@@ -83,6 +86,7 @@ public class TaskPersistenceDao extends JdbcTemplateDaoSupport {
                 task.getAsync() ? "1" : "0",
                 jstr(task.getDependencies()),
                 ext(task, "scheduleId"), ext(task, "nodeId"), ext(task, "executionMode"),
+                task.getBusinessRefType(), task.getBusinessRef(),
                 task.getCreatedBy(), task.getTenantId(),
                 jstr(task.getTags()), jstr(task.getExtensions()),
                 ts(task.getCreateTime()), ts(task.getCreateTime()),
@@ -100,7 +104,8 @@ public class TaskPersistenceDao extends JdbcTemplateDaoSupport {
         String sql = "SELECT \"TASK_ID\",\"TASK_NAME\",\"TASK_TYPE\",\"DESCRIPTION\",\"TASK_CONFIG\"," +
                 " \"PARAMETERS\",\"PRIORITY\",\"TIMEOUT\",\"RETRY_COUNT\",\"ASYNC_FLAG\"," +
                 " \"DEPENDENCIES\",\"SCHEDULE_ID\",\"NODE_ID\",\"EXECUTION_MODE\"," +
-                " \"CREATED_BY\",\"TENANT_ID\",\"TAGS\",\"EXTENSIONS\",\"CREATED_TIME\" " +
+                " \"CREATED_BY\",\"TENANT_ID\",\"TAGS\",\"EXTENSIONS\",\"CREATED_TIME\"," +
+                " \"BUSINESS_REF_TYPE\",\"BUSINESS_REF\" " +
                 "FROM " + T_TASK +
                 " WHERE \"TASK_ID\"=? AND is_deleted=0";
         return jdbcTemplate.queryForList(sql, taskId);
@@ -300,6 +305,15 @@ public class TaskPersistenceDao extends JdbcTemplateDaoSupport {
             if (condition.get("createdBy") != null) {
                 where.append(" AND \"CREATED_BY\"=?");
                 params.add(condition.get("createdBy"));
+            }
+            // S6（2026-12-03）：结构化关联幂等查重（(type,ref) 唯一定位未删任务）
+            if (condition.get("businessRefType") != null) {
+                where.append(" AND \"BUSINESS_REF_TYPE\"=?");
+                params.add(condition.get("businessRefType"));
+            }
+            if (condition.get("businessRef") != null) {
+                where.append(" AND \"BUSINESS_REF\"=?");
+                params.add(condition.get("businessRef"));
             }
         }
         int safeOffset = Math.max(0, offset);

@@ -101,7 +101,10 @@ public class TaskController {
                          @JsonProperty("priority") Integer priority,
                          @JsonProperty("createTime") String createTime,
                          @JsonProperty("createdBy") String createdBy,
-                         @JsonProperty("parameters") Map<String, Object> parameters) {
+                         @JsonProperty("parameters") Map<String, Object> parameters,
+                         // S6（2026-12-03）：任务↔领域运行结构化关联（首页闭环回显用）
+                         @JsonProperty("businessRefType") String businessRefType,
+                         @JsonProperty("businessRef") String businessRef) {
     }
 
     /** 任务状态视图（6 键）。 */
@@ -152,7 +155,11 @@ public class TaskController {
     public record SubmitTaskRequest(String taskName, String taskType, String description,
                                     Map<String, Object> params, Integer priority,
                                     // #15（2026-11-28）：缺省 false 保持旧语义；true ⇒ 提交即派发
-                                    Boolean async) {
+                                    Boolean async,
+                                    // S6（2026-12-03）：任务↔领域运行结构化关联（方案 a）。
+                                    // 两字段同时给定时 (type,ref) 为幂等键：已存在未删任务直接返回其 taskId。
+                                    String businessRefType,
+                                    String businessRef) {
     }
 
     /** 批量操作请求体。 */
@@ -237,8 +244,25 @@ public class TaskController {
         if (body.async() != null) {
             taskDesc.setAsync(body.async());
         }
-
+        // S6（2026-12-03）：结构化关联（方案 a）。两字段须同时给或同时缺省。
+        boolean hasRefType = body.businessRefType() != null && !body.businessRefType().isBlank();
+        boolean hasRef = body.businessRef() != null && !body.businessRef().isBlank();
+        if (hasRefType != hasRef) {
+            return ApiResponse.badRequest("businessRefType 与 businessRef 必须同时提供");
+        }
+        if (hasRefType) {
+            taskDesc.setBusinessRefType(body.businessRefType());
+            taskDesc.setBusinessRef(body.businessRef());
+        }
         try {
+            // S6（2026-12-03）：幂等：同一 (type, ref) 已有未删任务 ⇒ 直接返回既有 taskId
+            if (hasRefType) {
+                List<TaskDescription> existing = taskManagementService.queryTasks(
+                        Map.of("businessRefType", body.businessRefType(), "businessRef", body.businessRef()), 0, 1);
+                if (existing != null && !existing.isEmpty()) {
+                    return ApiResponse.success(new SubmitResultVO(existing.get(0).getTaskId(), "EXISTING"));
+                }
+            }
             String taskId = taskManagementService.submitTask(taskDesc);
             return ApiResponse.success(new SubmitResultVO(taskId, "SUBMITTED"));
         } catch (TaskManagementException e) {
@@ -401,7 +425,8 @@ public class TaskController {
         return new TaskVO(task.getTaskId(), task.getTaskName(), task.getTaskType(),
                 getCategory(task.getTaskType()), task.getDescription(), task.getPriority(),
                 task.getCreateTime() != null ? task.getCreateTime().toString() : null,
-                task.getCreatedBy(), task.getParameters());
+                task.getCreatedBy(), task.getParameters(),
+                task.getBusinessRefType(), task.getBusinessRef());
     }
 
     private TaskStatusVO toStatusVO(TaskStatus status) {

@@ -218,9 +218,11 @@ class MigrationVersionUniquenessTest {
      * + HNSW 索引重建）落地 ⇒ 按实测订正 372→373 / 下一号 373→374。
      * 2026-12-01 T-2.1：V374（心智模型五编排多节点重写）落地 ⇒ 单源实测 281 ⇒
      * 下限 280→281 / 基线 373→374 / 下一号 374→375。
+     * 2026-12-03 S6（决策首页任务闭环）：V383（td_runtime_task 补 BUSINESS_REF_TYPE/BUSINESS_REF
+     * 结构化关联列）落地 ⇒ 基线 382→383 / 下一号 383→384。
      */
-    private static final int MAX_BASELINE_VERSION = 382;
-    private static final int NEXT_FREE_VERSION = 383;
+    private static final int MAX_BASELINE_VERSION = 383;
+    private static final int NEXT_FREE_VERSION = 384;
 
     /**
      * 登记式历史违例（裁决 D-#140E-2：存量重复<b>不返工改名</b>，只钉死不扩散）。
