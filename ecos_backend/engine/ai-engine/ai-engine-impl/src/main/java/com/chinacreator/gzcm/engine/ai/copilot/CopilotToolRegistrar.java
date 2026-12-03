@@ -67,9 +67,10 @@ public class CopilotToolRegistrar {
     private void registerOne(Tool tool) {
         ToolSchema schema = new ToolSchema(tool.name(), tool.desc());
         boolean write = !"T1".equals(tool.tier());
-        if (write) {
-            schema.operation("write");
-        }
+        // S2-3（2026-12-03）：T1 也必须显式声明 read —— 原先 T1 缺省 null 落到
+        // ToolExecutorService.inferOperation 按名单/HTTP 方法推断，写工具一旦漏进 T1
+        // 就会被当成只读裁决（提权面）。声明值即裁决载荷 toolOperation 的唯一来源。
+        schema.operation(write ? "write" : "read");
         for (Param param : tool.params()) {
             schema.addParam(param.name(),
                     new ToolSchema.ParamDef(param.type(), param.required(), param.desc()));
