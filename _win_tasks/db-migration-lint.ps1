@@ -31,10 +31,63 @@
 param(
     [string]$ProjectRoot = 'D:\workspace\javaprojects\ECOS\ecos_backend',
     [ValidateSet('text', 'json', 'git-blame')]
-    [string]$Format = 'text'
+    [string]$Format = 'text',
+    # S3-3（2026-12-03）：内置最小正反例自测，验证 DR04/DR05 扫描器自身能被违规样本触发。
+    [switch]$SelfTest,
+    # S3-1（2026-12-03）：默认 FAIL 即非零退出（对齐 CI 阻断语义）；人工巡检可显式放开。
+    [switch]$NoFailExit
 )
 
 $ErrorActionPreference = 'Stop'
+
+# ============================================================
+# S3-3 SelfTest（先于一切扫描执行；任何反例未被检出即 exit 1）
+# 反例覆盖审查 §S3 回归表：注释开头+违规 BOOLEAN / 多行+违规 JSONB /
+# 合规 is_ BOOLEAN / 合规 _json JSONB / 注释与字符串中的关键词不误报。
+# ============================================================
+function Get-ColumnViolations {
+    param([string]$Sql, [string]$DataType, [string]$NameCheck)
+    # 与主扫描同源：先剥块注释与行注释，再逐行匹配列定义（(?m) 使 ^ 按行生效）。
+    $clean = [regex]::Replace($Sql, '(?s)/\*.*?\*/', '')
+    $clean = [regex]::Replace($clean, '(?m)--[^\r\n]*', '')
+    $hits = @()
+    foreach ($line in ($clean -split "`r?`n")) {
+        $m = [regex]::Match($line, "^[ \t]*`"?([a-zA-Z_]\w*)`"?[ \t]+$DataType\b", 'IgnoreCase')
+        if ($m.Success) {
+            $col = $m.Groups[1].Value
+            if ($col -notmatch $NameCheck) { $hits += $col }
+        }
+    }
+    # 不用 `,$hits`：那会把数组包装成单元素再被 @() 计数恒为 1（本自测首跑即抓到）。
+    return $hits
+}
+
+if ($SelfTest) {
+    $selfFail = $false
+    function Assert-Self([bool]$Cond, [string]$Label) {
+        if ($Cond) { Write-Output "SELFTEST ok: $Label" } else { Write-Output "SELFTEST FAIL: $Label"; $script:selfFail = $true }
+    }
+    # 1) 注释开头 + 违规 BOOLEAN → 命中
+    $case1 = "-- migration comment`n`nCREATE TABLE ecos_lint_probe (`n    enabled BOOLEAN,`n    settings JSONB`n);"
+    Assert-Self (@(Get-ColumnViolations $case1 'BOOLEAN' '^is_').Count -eq 1) '注释开头+enabled BOOLEAN 命中 DR05'
+    # 2) 多行 + 违规 JSONB → 命中
+    Assert-Self (@(Get-ColumnViolations $case1 'JSONB' '_json$').Count -eq 1) '多行+settings JSONB 命中 DR04'
+    # 3) 合规 is_enabled BOOLEAN → 不命中
+    Assert-Self (@(Get-ColumnViolations "CREATE TABLE t (`n  is_enabled BOOLEAN`n);" 'BOOLEAN' '^is_').Count -eq 0) '合规 is_enabled 不命中 DR05'
+    # 4) 合规 settings_json JSONB → 不命中
+    Assert-Self (@(Get-ColumnViolations "CREATE TABLE t (`n  settings_json JSONB`n);" 'JSONB' '_json$').Count -eq 0) '合规 settings_json 不命中 DR04'
+    # 5) 注释中关键词不误报
+    $case5 = "-- enabled BOOLEAN in a comment`n/* settings JSONB block */`nCREATE TABLE t (`n  is_enabled BOOLEAN,`n  settings_json JSONB`n);"
+    Assert-Self (@(Get-ColumnViolations $case5 'BOOLEAN' '^is_').Count -eq 0) '注释中的 BOOLEAN 不误报'
+    # 6) 字符串字面量中的关键词不误报（DDL 中 'settings JSONB' 位于 DEFAULT 字符串）
+    $case6 = "CREATE TABLE t (`n  note TEXT DEFAULT 'settings JSONB enabled BOOLEAN',`n  is_enabled BOOLEAN`n);"
+    Assert-Self (@(Get-ColumnViolations $case6 'BOOLEAN' '^is_').Count -eq 0) '字符串字面量中的关键词不误报'
+    # 7) 缩进/引号列名
+    Assert-Self (@(Get-ColumnViolations "CREATE TABLE t (`n    `"enabled`" BOOLEAN`n);" 'BOOLEAN' '^is_').Count -eq 1) '引号列名 enabled BOOLEAN 命中 DR05'
+    if ($selfFail) { exit 1 }
+    Write-Output 'RESULT: PASS'
+    exit 0
+}
 
 $Result = [ordered]@{
     Project      = $ProjectRoot
@@ -80,6 +133,17 @@ foreach ($root in $sqlRoots) {
         $allSql += Get-ChildItem -LiteralPath $root -Recurse -Filter '*.sql' -File 2>$null
     }
 }
+
+# S3-4（2026-12-03）：扫描集完整性断言 —— 空集不得 PASS（原脚本空集时逐项显示 PASS 即假绿）。
+# 活单源与归档两侧都必须非空：任一侧目录缺失/为空即扫描面残缺（H-7 假绿根因同源）。
+$scanRootMissing = @()
+if ($allSql.Count -eq 0) { $scanRootMissing += '扫描集整体为空' }
+$liveRootTmp = Join-Path (Split-Path -Parent $ProjectRoot) 'docs\50-db_script\02-flyway-migration'
+$legacyRootTmp = Join-Path (Split-Path -Parent $ProjectRoot) 'docs\90-归档\50-db_script\02-flyway-migration-legacy'
+$liveCount = @($allSql | Where-Object { $_.FullName.StartsWith($liveRootTmp, [System.StringComparison]::OrdinalIgnoreCase) }).Count
+$legacyCount = @($allSql | Where-Object { $_.FullName.StartsWith($legacyRootTmp, [System.StringComparison]::OrdinalIgnoreCase) }).Count
+if ($liveCount -eq 0) { $scanRootMissing += "活单源目录无 SQL（$liveRootTmp）" }
+if ($legacyCount -eq 0) { $scanRootMissing += "归档目录无 SQL（$legacyRootTmp）" }
 $javaFiles = @()
 foreach ($root in @(
     (Join-Path $ProjectRoot 'gateway\src'),
@@ -160,40 +224,45 @@ foreach ($f in $allSql) {
 $expectedContinued = $expectedContinued | Sort-Object -Unique
 Add-Check 'DR02 真表清单' 'INFO' "ecs_ 前缀的真新增表 $($expectedContinued.Count) 张 (新表 DR02 必须)" 'INFO'
 
-# 3. JSONB 字段 _json 后缀 (DR04)
-$badJson = @()
-foreach ($f in $allSql) {
-    $sql = Get-Content -LiteralPath $f.FullName -Raw
-    foreach ($c in [regex]::Matches($sql, '^\s*([a-zA-Z_]\w*)\s+JSONB', 'Singleline')) {
-        $col = $c.Groups[1].Value
-        if ($col -notmatch '_json$') {
-            $badJson += "$(Split-Path $f.FullName -Parent):$($f.Name) -> $col JSONB"
-        }
-    }
-}
-# 已知历史 (R9 不重命名 _json 后缀, 字段无 schema 锁定):
-$badJsonHard = @($badJson | Where-Object { $_ -notmatch '_json$' })
-if ($badJson.Count -gt 0) {
-    Add-Check 'DR04 JSONB _json 后缀' 'WARN' "发现 $($badJson.Count) 处 (历史不重命名, 新表必须): $(($badJsonHard | Select-Object -First 3) -join '; ')" 'WARN'
-} else {
-    Add-Check 'DR04 JSONB _json 后缀' 'PASS' '全部 JSONB 字段带 _json 后缀' 'PASS'
+# S3-5（2026-12-03）：活单源（V350+，docs/50-db_script/02-flyway-migration）违规 = FAIL；
+# 归档存量（90-归档 legacy，V1~V349）违规 = WARN（R9 不追溯）。判据按文件路径前缀。
+$livePrefix = Join-Path (Split-Path -Parent $ProjectRoot) 'docs\50-db_script\02-flyway-migration'
+function Test-IsLiveScript([string]$Path) {
+    return $Path.StartsWith($livePrefix, [System.StringComparison]::OrdinalIgnoreCase)
 }
 
-# 4. 布尔 is_ 前缀 (DR05)
-$badBool = @()
+# 3. JSONB 字段 _json 后缀 (DR04) — S3-2 逐行扫描（原 Singleline 正则的 ^ 不按行生效 ⇒ 仅首行可命中）
+$badJsonLive = @(); $badJsonLegacy = @()
 foreach ($f in $allSql) {
     $sql = Get-Content -LiteralPath $f.FullName -Raw
-    foreach ($c in [regex]::Matches($sql, '^\s*([a-zA-Z_]\w*)\s+BOOLEAN', 'Singleline')) {
-        $col = $c.Groups[1].Value
-        if ($col -notmatch '^is_') {
-            $badBool += "$(Split-Path $f.FullName -Parent):$($f.Name) -> $col BOOLEAN"
-        }
+    foreach ($col in (Get-ColumnViolations $sql 'JSONB' '_json$')) {
+        $item = "$(Split-Path $f.FullName -Parent):$($f.Name) -> $col JSONB"
+        if (Test-IsLiveScript $f.FullName) { $badJsonLive += $item } else { $badJsonLegacy += $item }
     }
 }
-if ($badBool.Count -gt 0) {
-    Add-Check 'DR05 布尔 is_ 前缀' 'WARN' "$(Select-Object -First 3 $badBool) 等 $($badBool.Count) 处 (历史不修)" 'WARN'
+if ($badJsonLive.Count -gt 0) {
+    Add-Check 'DR04 JSONB _json 后缀' 'FAIL' "活单源 $($badJsonLive.Count) 处违规: $(($badJsonLive | Select-Object -First 3) -join '; ')" 'FAIL'
+} elseif ($badJsonLegacy.Count -gt 0) {
+    Add-Check 'DR04 JSONB _json 后缀' 'WARN' "归档存量 $($badJsonLegacy.Count) 处 (R9 不重命名): $(($badJsonLegacy | Select-Object -First 3) -join '; ')" 'WARN'
 } else {
-    Add-Check 'DR05 布尔 is_ 前缀' 'PASS' '全部布尔字段带 is_ 前缀' 'PASS'
+    Add-Check 'DR04 JSONB _json 后缀' 'PASS' '扫描集 JSONB 字段均带 _json 后缀' 'PASS'
+}
+
+# 4. 布尔 is_ 前缀 (DR05) — 同上逐行扫描
+$badBoolLive = @(); $badBoolLegacy = @()
+foreach ($f in $allSql) {
+    $sql = Get-Content -LiteralPath $f.FullName -Raw
+    foreach ($col in (Get-ColumnViolations $sql 'BOOLEAN' '^is_')) {
+        $item = "$(Split-Path $f.FullName -Parent):$($f.Name) -> $col BOOLEAN"
+        if (Test-IsLiveScript $f.FullName) { $badBoolLive += $item } else { $badBoolLegacy += $item }
+    }
+}
+if ($badBoolLive.Count -gt 0) {
+    Add-Check 'DR05 布尔 is_ 前缀' 'FAIL' "活单源 $($badBoolLive.Count) 处违规: $(($badBoolLive | Select-Object -First 3) -join '; ')" 'FAIL'
+} elseif ($badBoolLegacy.Count -gt 0) {
+    Add-Check 'DR05 布尔 is_ 前缀' 'WARN' "归档存量 $($badBoolLegacy.Count) 处 (R9 不修): $(($badBoolLegacy | Select-Object -First 3) -join '; ')" 'WARN'
+} else {
+    Add-Check 'DR05 布尔 is_ 前缀' 'PASS' '扫描集布尔字段均带 is_ 前缀' 'PASS'
 }
 
 # 5. CREATE TABLE 中是否所有新表都有审计 5 字段 (DR06)
@@ -264,6 +333,7 @@ if ($noVersion.Count -gt 0) {
 #   标记制让授权依据跟着脚本走，审查脚本时一眼可见。
 #   兼容保留：V126（PMO-58 ghost 表清理，R9 授权）历史例外仍按文件名认。
 $dg = @()
+$dgLive = @()
 $dropRe = [regex]'^\s*(DROP\s+TABLE|DROP\s+COLUMN|ALTER\s+TABLE.+DROP)'
 $commentRe = [regex]'^\s*--'
 $exemptRe = [regex]'IR03-EXEMPT:'
@@ -277,9 +347,11 @@ foreach ($f in $allSql) {
     }
     $isLegacyExempt = $f.Name -match 'V126'
     if ($hasExemptMark -or $isLegacyExempt) { continue }
+    $isLive = Test-IsLiveScript $f.FullName
     for ($i = 0; $i -lt $lines.Count; $i++) {
         if ($dropRe.IsMatch($lines[$i]) -and -not $commentRe.IsMatch($lines[$i])) {
-            $dg += "$(Split-Path $f.FullName -Parent):$($f.Name):$($i+1): $($lines[$i])"
+            $item = "$(Split-Path $f.FullName -Parent):$($f.Name):$($i+1): $($lines[$i])"
+            if ($isLive) { $dgLive += $item } else { $dg += $item }
         }
     }
 }
@@ -295,11 +367,14 @@ foreach ($f in $allSql) {
         if ($dropRe.IsMatch($lines[$i]) -and -not $commentRe.IsMatch($lines[$i])) { $dgExemptCount++ }
     }
 }
-$dgBad = @($dg)
+$dgBad = @($dgLive)
 if ($dgBad.Count -gt 0) {
-    Add-Check 'IR03 禁 DROP/ALTER (rename 除外)' 'FAIL' "$(Select-Object -First 3 $dgBad) 等 $($dgBad.Count) 处 (R9 只加不删)" 'FAIL'
-} elseif ($dgExemptCount -gt 0) {
-    Add-Check 'IR03 禁 DROP/ALTER (rename 除外)' 'WARN' "$dgExemptCount 行 DROP 属已授权清退 (IR03-EXEMPT 标记 / V126 历史例外)" 'WARN'
+    Add-Check 'IR03 禁 DROP/ALTER (rename 除外)' 'FAIL' "活单源 $($dgBad.Count) 处: $(($dgBad | Select-Object -First 3) -join '; ') (R9 只加不删)" 'FAIL'
+} elseif ($dg.Count -gt 0 -or $dgExemptCount -gt 0) {
+    $msg = @()
+    if ($dg.Count -gt 0) { $msg += "归档存量 $($dg.Count) 处 (R9 不追溯)" }
+    if ($dgExemptCount -gt 0) { $msg += "$dgExemptCount 行属已授权清退 (IR03-EXEMPT / V126)" }
+    Add-Check 'IR03 禁 DROP/ALTER (rename 除外)' 'WARN' ($msg -join '; ') 'WARN'
 } else {
     Add-Check 'IR03 禁 DROP/ALTER (rename 除外)' 'PASS' '全部 V*.sql 无 DROP/ALTER' 'PASS'
 }
@@ -460,6 +535,32 @@ if ($dsVi.Count -gt 0) {
     Add-Check 'ST07 数据源 currentSchema' 'PASS' '全部 currentSchema 在 public/ecos_control/五引擎/ecos_dw 白名单' 'PASS'
 }
 
+# 19. ALTER TABLE ... ADD COLUMN 新列合规（S3-5 补 DR02/DR04/DR05 覆盖缺口；仅活单源 FAIL）
+$alterBad = @()
+$alterRe = [regex]'(?i)ALTER\s+TABLE\s+([a-zA-Z_]\w*)\s+ADD\s+(?:COLUMN\s+)?`"?([a-zA-Z_]\w*)`"?\s+(BOOLEAN|JSONB)\b'
+foreach ($f in ($allSql | Where-Object { Test-IsLiveScript $_.FullName })) {
+    $sqlRaw = Get-Content -LiteralPath $f.FullName -Raw
+    $sql = [regex]::Replace($sqlRaw, '(?s)/\*.*?\*/', '')
+    $sql = [regex]::Replace($sql, '(?m)--[^\r\n]*', '')
+    foreach ($m in $alterRe.Matches($sql)) {
+        $col = $m.Groups[2].Value; $type = $m.Groups[3].Value.ToUpper()
+        if ($type -eq 'BOOLEAN' -and $col -notmatch '^is_') { $alterBad += "$($f.Name) -> ADD $col BOOLEAN" }
+        if ($type -eq 'JSONB' -and $col -notmatch '_json$') { $alterBad += "$($f.Name) -> ADD $col JSONB" }
+    }
+}
+if ($alterBad.Count -gt 0) {
+    Add-Check 'DR04/05 ALTER ADD 列合规' 'FAIL' "活单源 $($alterBad.Count) 处: $(($alterBad | Select-Object -First 3) -join '; ')" 'FAIL'
+} else {
+    Add-Check 'DR04/05 ALTER ADD 列合规' 'PASS' '活单源 ALTER ADD BOOLEAN/JSONB 列均合规' 'PASS'
+}
+
+# S3-4 扫描集断言结论（空集/单侧缺失显式 FAIL，不参与 PASS）
+if ($scanRootMissing.Count -gt 0) {
+    Add-Check '扫描集完整性' 'FAIL' ($scanRootMissing -join '; ') 'FAIL'
+} else {
+    Add-Check '扫描集完整性' 'PASS' "活单源 $liveCount 枚 + 归档 $legacyCount 枚 = 合计 $($allSql.Count) 枚" 'PASS'
+}
+
 # 输出
 if ($Format -eq 'json') {
     $Result | ConvertTo-Json -Depth 6
@@ -478,4 +579,7 @@ if ($Format -eq 'json') {
     }
 }
 
+# S3-1（2026-12-03）：原脚本恒 exit 0 ⇒ FAIL 永不阻断（假绿根因之一）。
+# 现默认 FAIL ⇒ exit 1；人工巡检可 -NoFailExit 显式放开（仅用于观测，不用于 CI）。
+if ($Result.Failures.Count -gt 0 -and -not $NoFailExit) { exit 1 }
 exit 0

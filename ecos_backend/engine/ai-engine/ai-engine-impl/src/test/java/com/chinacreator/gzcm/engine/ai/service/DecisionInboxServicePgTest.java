@@ -103,7 +103,7 @@ class DecisionInboxServicePgTest {
         String decisionId = String.valueOf(ma.get("decisionId"));
         assertNotEquals("null", decisionId, "动作必须关联决策台账");
         List<Map<String, Object>> ledgerRows = jdbc.queryForList(
-                "SELECT decision_id, outcome, policy_evals::text AS pe FROM ecos_control.ecos_decision_ledger " +
+                "SELECT decision_id, outcome, policy_evals_json::text AS pe FROM ecos_control.ecos_decision_ledger " +
                 "WHERE decision_id = ?", decisionId);
         assertEquals(1, ledgerRows.size(), "台账必须恰一行");
         assertEquals("ACCEPTED", ledgerRows.get(0).get("outcome"));

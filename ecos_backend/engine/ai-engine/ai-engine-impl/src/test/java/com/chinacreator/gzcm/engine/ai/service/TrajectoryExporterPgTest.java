@@ -95,7 +95,7 @@ class TrajectoryExporterPgTest {
 
         // 往返一致：库里 payload 与原行 JSON 等价
         String stored = jdbc.queryForObject(
-                "SELECT payload::text FROM ecos_control.ecos_trajectory_corpus WHERE trajectory_id = 'traj-t1'",
+                "SELECT payload_json::text FROM ecos_control.ecos_trajectory_corpus WHERE trajectory_id = 'traj-t1'",
                 String.class);
         assertTrue(stored.contains("为什么营收下降"), "assistant/user 内容必须保真");
         assertTrue(stored.contains("ACCEPTED"));

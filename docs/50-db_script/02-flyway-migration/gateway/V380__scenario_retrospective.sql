@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS ecos_control.ecos_scenario_retrospective (
     question        TEXT,
     conclusion      TEXT,
     importance      SMALLINT     DEFAULT 1 NOT NULL,
-    metrics         JSONB,
+    metrics_json    JSONB,
     tenant_id       VARCHAR(64)  DEFAULT 'default' NOT NULL,
     create_time     TIMESTAMP    DEFAULT CURRENT_TIMESTAMP NOT NULL,
     is_deleted      SMALLINT     DEFAULT 0 NOT NULL

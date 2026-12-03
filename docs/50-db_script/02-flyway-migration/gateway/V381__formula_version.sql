@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS ecos_control.ecos_formula_version (
     revision        INTEGER      NOT NULL,
     formula_text    TEXT         NOT NULL,
     last_result     NUMERIC(20,6),
-    result_inputs   JSONB,
+    result_inputs_json JSONB,
     edited_by       VARCHAR(64),
     create_time     TIMESTAMP    DEFAULT CURRENT_TIMESTAMP NOT NULL,
     is_deleted      SMALLINT     DEFAULT 0 NOT NULL,

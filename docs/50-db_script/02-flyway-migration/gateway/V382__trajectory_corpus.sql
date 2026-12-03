@@ -4,7 +4,7 @@
 CREATE TABLE IF NOT EXISTS ecos_control.ecos_trajectory_corpus (
     corpus_id       VARCHAR(36)  PRIMARY KEY,
     trajectory_id   VARCHAR(36)  NOT NULL,
-    payload         JSONB        NOT NULL,
+    payload_json    JSONB        NOT NULL,
     create_time     TIMESTAMP    DEFAULT CURRENT_TIMESTAMP NOT NULL,
     is_deleted      SMALLINT     DEFAULT 0 NOT NULL
 );

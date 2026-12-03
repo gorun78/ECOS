@@ -107,8 +107,8 @@ public class TrajectoryExporter {
                 }
                 if (jdbc != null) {
                     jdbc.update("INSERT INTO ecos_control.ecos_trajectory_corpus "
-                                    + "(corpus_id, trajectory_id, payload) VALUES (?, ?, ?::jsonb) "
-                                    + "ON CONFLICT (trajectory_id) DO UPDATE SET payload = EXCLUDED.payload",
+                                    + "(corpus_id, trajectory_id, payload_json) VALUES (?, ?, ?::jsonb) "
+                                    + "ON CONFLICT (trajectory_id) DO UPDATE SET payload_json = EXCLUDED.payload_json",
                             UUID.randomUUID().toString(), String.valueOf(item.get("id")), line);
                 }
                 accepted++;

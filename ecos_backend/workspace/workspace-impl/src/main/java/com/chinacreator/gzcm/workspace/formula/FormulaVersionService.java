@@ -46,7 +46,7 @@ public class FormulaVersionService {
             double result = FormulaEngine.evaluate(formulaText, inputs);
             String inputsJson = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(inputs);
             jdbc.update("INSERT INTO ecos_control.ecos_formula_version "
-                            + "(formula_id, revision, formula_text, last_result, result_inputs, edited_by) "
+                            + "(formula_id, revision, formula_text, last_result, result_inputs_json, edited_by) "
                             + "VALUES (?, ?, ?, ?, ?::jsonb, ?)",
                     id, rev, formulaText, result, inputsJson, editedBy);
             return Map.of("formulaId", id, "revision", rev, "result", result);
@@ -63,7 +63,7 @@ public class FormulaVersionService {
         }
         return jdbc.queryForList(
                 "SELECT revision, formula_text AS \"formulaText\", last_result AS \"lastResult\", "
-                        + "result_inputs::text AS \"resultInputs\", edited_by AS \"editedBy\", "
+                        + "result_inputs_json::text AS \"resultInputs\", edited_by AS \"editedBy\", "
                         + "create_time AS \"createTime\" "
                         + "FROM ecos_control.ecos_formula_version WHERE formula_id = ? "
                         + "ORDER BY revision ASC", formulaId);
@@ -76,7 +76,7 @@ public class FormulaVersionService {
         }
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT revision, formula_text AS \"formulaText\", last_result AS \"lastResult\", "
-                        + "result_inputs::text AS \"resultInputs\" "
+                        + "result_inputs_json::text AS \"resultInputs\" "
                         + "FROM ecos_control.ecos_formula_version WHERE formula_id = ? AND revision = ?",
                 formulaId, revision);
         return rows.isEmpty() ? null : rows.get(0);

@@ -69,7 +69,7 @@ class OagDecisionLedgerWiringTest {
 
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT decision_id, run_id, scenario_id, scenario_version, pipeline_version, "
-                + "prompt_version, policy_evals::text AS pe, actions::text AS ac, outcome "
+                + "prompt_version, policy_evals_json::text AS pe, actions_json::text AS ac, outcome "
                 + "FROM ecos_control.ecos_decision_ledger WHERE run_id = ?", traceId);
         try {
             assertEquals(1, rows.size(), "管道完成必须恰落一条台账");

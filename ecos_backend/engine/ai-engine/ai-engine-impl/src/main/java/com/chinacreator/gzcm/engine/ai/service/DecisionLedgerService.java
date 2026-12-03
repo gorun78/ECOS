@@ -65,7 +65,7 @@ public class DecisionLedgerService {
         jdbc.update(
                 "INSERT INTO ecos_control.ecos_decision_ledger " +
                 "(decision_id, run_id, scenario_id, scenario_version, pipeline_version, " +
-                " prompt_version, context, policy_evals, actions, outcome, status, tenant_id, actor_id) " +
+                " prompt_version, context_json, policy_evals_json, actions_json, outcome, status, tenant_id, actor_id) " +
                 "VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?, 'OPEN', ?, ?)",
                 id, r.runId(), r.scenarioId(), r.scenarioVersion(), r.pipelineVersion(),
                 r.promptVersion(), toJson(r.context()), toJson(r.policyEvals()),
@@ -85,7 +85,7 @@ public class DecisionLedgerService {
         }
         int n = jdbc.update(
                 "UPDATE ecos_control.ecos_decision_ledger " +
-                "SET outcome = ?, actions = ?::jsonb, status = 'CLOSED', close_time = NOW() " +
+                "SET outcome = ?, actions_json = ?::jsonb, status = 'CLOSED', close_time = NOW() " +
                 "WHERE decision_id = ? AND status = 'OPEN' AND is_deleted = 0",
                 outcome, toJson(finalActions), decisionId);
         return n > 0;
@@ -100,7 +100,7 @@ public class DecisionLedgerService {
         }
         int n = jdbc.update(
                 "UPDATE ecos_control.ecos_decision_ledger " +
-                "SET policy_evals = COALESCE(policy_evals, '[]'::jsonb) || ?::jsonb " +
+                "SET policy_evals_json = COALESCE(policy_evals_json, '[]'::jsonb) || ?::jsonb " +
                 "WHERE decision_id = ? AND is_deleted = 0",
                 "[" + toJson(eval) + "]", decisionId);
         return n > 0;
@@ -115,8 +115,8 @@ public class DecisionLedgerService {
         }
         return jdbc.queryForList(
                 "SELECT decision_id, run_id, scenario_id, scenario_version, pipeline_version, " +
-                "prompt_version, context::text AS context, policy_evals::text AS policy_evals, " +
-                "actions::text AS actions, outcome, status, tenant_id, actor_id, " +
+                "prompt_version, context_json::text AS context, policy_evals_json::text AS policy_evals, " +
+                "actions_json::text AS actions, outcome, status, tenant_id, actor_id, " +
                 "create_time, close_time " +
                 "FROM ecos_control.ecos_decision_ledger " +
                 "WHERE run_id = ? AND is_deleted = 0 ORDER BY create_time ASC, decision_id ASC",
@@ -130,8 +130,8 @@ public class DecisionLedgerService {
         }
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT decision_id, run_id, scenario_id, scenario_version, pipeline_version, " +
-                "prompt_version, context::text AS context, policy_evals::text AS policy_evals, " +
-                "actions::text AS actions, outcome, status " +
+                "prompt_version, context_json::text AS context, policy_evals_json::text AS policy_evals, " +
+                "actions_json::text AS actions, outcome, status " +
                 "FROM ecos_control.ecos_decision_ledger " +
                 "WHERE decision_id = ? AND is_deleted = 0",
                 decisionId);

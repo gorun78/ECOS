@@ -44,13 +44,13 @@ public class ScenarioRetroPersistService {
             if (!existing.isEmpty()) {
                 String id = String.valueOf(existing.get(0).get("retro_id"));
                 jdbc.update("UPDATE ecos_control.ecos_scenario_retrospective SET conclusion = ?, "
-                                + "importance = ?, metrics = ?::jsonb, question = ? WHERE run_id = ?",
+                                + "importance = ?, metrics_json = ?::jsonb, question = ? WHERE run_id = ?",
                         conclusion, importance, json, question, runId);
                 return id;
             }
             String id = UUID.randomUUID().toString();
             jdbc.update("INSERT INTO ecos_control.ecos_scenario_retrospective "
-                            + "(retro_id, scenario_id, run_id, question, conclusion, importance, metrics) "
+                            + "(retro_id, scenario_id, run_id, question, conclusion, importance, metrics_json) "
                             + "VALUES (?, ?, ?, ?, ?, ?, ?::jsonb)",
                     id, scenarioId, runId, question, conclusion, importance, json);
             return id;
@@ -68,7 +68,7 @@ public class ScenarioRetroPersistService {
         try {
             List<Map<String, Object>> rows = jdbc.queryForList(
                     "SELECT retro_id AS \"retroId\", run_id AS \"runId\", question, conclusion, importance, "
-                            + "metrics::text AS metrics, create_time AS \"createTime\", "
+                            + "metrics_json::text AS metrics, create_time AS \"createTime\", "
                             + "EXTRACT(EPOCH FROM (NOW() - create_time)) / 86400.0 AS age_days "
                             + "FROM ecos_control.ecos_scenario_retrospective "
                             + "WHERE scenario_id = ? AND is_deleted = 0", scenarioId);
@@ -102,14 +102,14 @@ public class ScenarioRetroPersistService {
         }
         try {
             List<Map<String, Object>> cur = jdbc.queryForList(
-                    "SELECT question, metrics::text AS metrics, create_time FROM "
+                    "SELECT question, metrics_json::text AS metrics, create_time FROM "
                             + "ecos_control.ecos_scenario_retrospective WHERE run_id = ?", runId);
             if (cur.isEmpty()) {
                 return Map.of();
             }
             String question = (String) cur.get(0).get("question");
             List<Map<String, Object>> prev = jdbc.queryForList(
-                    "SELECT run_id, metrics::text AS metrics, conclusion, create_time FROM "
+                    "SELECT run_id, metrics_json::text AS metrics, conclusion, create_time FROM "
                             + "ecos_control.ecos_scenario_retrospective "
                             + "WHERE scenario_id = ? AND question = ? AND run_id <> ? AND create_time < "
                             + "(SELECT create_time FROM ecos_control.ecos_scenario_retrospective WHERE run_id = ?) "
