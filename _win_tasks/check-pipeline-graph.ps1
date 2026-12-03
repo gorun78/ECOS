@@ -1,4 +1,4 @@
-# check-pipeline-graph.ps1 - ECOS AIP pipeline definition_json legality checker.
+﻿# check-pipeline-graph.ps1 - ECOS AIP pipeline definition_json legality checker.
 # Usage:
 #   .\check-pipeline-graph.ps1                          # check live DB (needs ecos-postgres up)
 #   .\check-pipeline-graph.ps1 -File <definition.json>   # check one definition_json file
@@ -190,11 +190,22 @@ if ($File) {
     Report (Invoke-FamilyCheck $entries)
 }
 if ($Dir) {
-    foreach ($f in (Get-ChildItem -Path $Dir -Filter '*.json' -File | Sort-Object Name)) {
+    if (-not (Test-Path -LiteralPath $Dir)) {
+        Write-Output "FAIL -Dir 目录不存在: $Dir"
+        exit 1
+    }
+    $files = @(Get-ChildItem -Path $Dir -Filter '*.json' -File | Sort-Object Name)
+    # S4-1（2026-12-03）：空目录/零定义不得 PASS —— 空集判绿即假绿（审查要求显式失败）。
+    if ($files.Count -eq 0) {
+        Write-Output "FAIL -Dir 目录内无 *.json 定义（空集不得判 PASS）: $Dir"
+        exit 1
+    }
+    foreach ($f in $files) {
         $raw = [System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8)
         $entries += @{ Name = $f.BaseName; Def = ($raw | ConvertFrom-Json) }
     }
-    Report (Invoke-FamilyCheck $entries)
+    $results = Invoke-FamilyCheck $entries
+    Report $results
 }
 
 Write-Output 'usage: check-pipeline-graph.ps1 -File <json> | -Dir <folder> | -SelfTest'

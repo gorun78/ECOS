@@ -1,0 +1,124 @@
+{
+  "steps": {
+    "blocks": [],
+    "graph": {
+      "nodes": [
+        {
+          "id": "n_trigger",
+          "type": "trigger",
+          "position": {
+            "x": 100,
+            "y": 80
+          },
+          "data": {
+            "type": "trigger",
+            "label": "手动触发",
+            "config": {
+              "cronExpr": "",
+              "timezone": "Asia/Shanghai"
+            }
+          }
+        },
+        {
+          "id": "n_facts",
+          "type": "llm",
+          "position": {
+            "x": 320,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "曲线数据装载",
+            "config": {
+              "systemPrompt": "引用输入中的 SIMULATION 曲线数据，原样列出，禁止外推；若输入无曲线数据，显式声明『无模拟数据，累积效应不可得』。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0,
+              "maxTokens": 1200
+            }
+          }
+        },
+        {
+          "id": "n_elements",
+          "type": "llm",
+          "position": {
+            "x": 540,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "可积累要素",
+            "config": {
+              "systemPrompt": "识别可积累要素（数据/能力/关系/品牌），逐项标注可量化性。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0.3,
+              "maxTokens": 1600
+            }
+          }
+        },
+        {
+          "id": "n_accumulate",
+          "type": "llm",
+          "position": {
+            "x": 760,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "累积效应",
+            "config": {
+              "systemPrompt": "引用模拟曲线，说明累积效应与临界点；不得自行计算乘积或复利率。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0.1,
+              "maxTokens": 1600
+            }
+          }
+        },
+        {
+          "id": "n_conclude",
+          "type": "llm",
+          "position": {
+            "x": 980,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "结论成型",
+            "config": {
+              "systemPrompt": "输出【可积累要素】【临界点】【短期 vs 长期对比】【置信度】。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0.2,
+              "maxTokens": 1600
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "n_trigger",
+          "target": "n_facts",
+          "data": {}
+        },
+        {
+          "id": "e2",
+          "source": "n_facts",
+          "target": "n_elements",
+          "data": {}
+        },
+        {
+          "id": "e3",
+          "source": "n_elements",
+          "target": "n_accumulate",
+          "data": {}
+        },
+        {
+          "id": "e4",
+          "source": "n_accumulate",
+          "target": "n_conclude",
+          "data": {}
+        }
+      ]
+    },
+    "executionMode": "graph"
+  }
+}

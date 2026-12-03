@@ -1,4 +1,4 @@
-# verify-pseudo-impl.ps1 - ECOS pseudo-implementation scanner (read-only).
+﻿# verify-pseudo-impl.ps1 - ECOS pseudo-implementation scanner (read-only).
 # Usage:
 #   .\verify-pseudo-impl.ps1           # scan, exit 0 = clean / exit 1 = violations
 #   .\verify-pseudo-impl.ps1 -Refresh  # print current counts (use when intentionally shrinking baseline)
@@ -29,11 +29,13 @@ $Baseline = @{
 }
 
 # ── Explicit allowlist (each entry MUST cite why it is NOT a fake implementation) ──
-# kb KnowledgeListController:140 — staticBases() fallback when KB_BASES_JSON parse fails:
-#   documentCount=0 describes a REAL empty knowledge-base default, not a fabricated index status.
-$Allowlist = @(
-    'ecos_backend/engine/kb-engine/kb-engine-impl/src/main/java/com/chinacreator/gzcm/engine/kb/controller/KnowledgeListController.java'
+# 登记表格式（S4-3）：条目 = 路径 + 理由 + 负责人 + 复核日期；无理由/无负责人不得加入。
+$AllowlistRegistry = @(
+    @{ Path = 'ecos_backend/engine/kb-engine/kb-engine-impl/src/main/java/com/chinacreator/gzcm/engine/kb/controller/KnowledgeListController.java'
+       Why = 'staticBases() fallback when KB_BASES_JSON parse fails: documentCount=0 describes a REAL empty knowledge-base default, not a fabricated index status'
+       Owner = 'kb-engine'; ReviewBy = '2027-03-01' }
 )
+$Allowlist = @($AllowlistRegistry | ForEach-Object { $_.Path })
 
 function Get-JavaMainFiles {
     Get-ChildItem -Path $Backend -Recurse -Filter '*.java' -File |
@@ -95,6 +97,21 @@ function Test-Ratchet([string]$Name, [int]$Actual) {
 
 $stubJava = @($javaFiles | Where-Object { Select-String -Path $_.FullName -Pattern '\bstub\b' -Quiet -ErrorAction SilentlyContinue }).Count
 Test-Ratchet 'java-main-stub-keyword' $stubJava
+
+# S4-3：吞异常返回成功形态统计（catch 块内紧跟 return true/allowed）。
+# WARN 观测面：只登记不阻断（审查 §S4 的温和落地；转为硬门禁须先清算存量误报）。
+$swallowHits = New-Object System.Collections.Generic.List[string]
+foreach ($f in $javaFiles) {
+    $rel = $f.FullName.Substring($RepoRoot.Length + 1).Replace('\', '/')
+    if ($Allowlist -contains $rel) { continue }
+    $m = Select-String -Path $f.FullName -Pattern 'catch\s*\([^)]*\)\s*\{[^}]*return\s+(true|allowed)\b' -AllMatches -ErrorAction SilentlyContinue
+    foreach ($mm in $m) { $swallowHits.Add("$rel`:$($mm.LineNumber)") }
+}
+if ($swallowHits.Count -gt 0) {
+    $report.Add("[W:swallow-success] 吞异常返回成功形态 $($swallowHits.Count) 处（WARN 观测，须逐条核对是否 fail-open）")
+} else {
+    $report.Add("[W:swallow-success] 吞异常返回成功形态 0 处 (clean)")
+}
 
 $feFiles = Get-FrontendSrcFiles
 $stubFe = @($feFiles | Where-Object { Select-String -Path $_.FullName -Pattern '\bstub\b' -Quiet -ErrorAction SilentlyContinue }).Count

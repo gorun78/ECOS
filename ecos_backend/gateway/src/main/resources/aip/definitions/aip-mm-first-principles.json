@@ -1,0 +1,124 @@
+{
+  "steps": {
+    "blocks": [],
+    "graph": {
+      "nodes": [
+        {
+          "id": "n_trigger",
+          "type": "trigger",
+          "position": {
+            "x": 100,
+            "y": 80
+          },
+          "data": {
+            "type": "trigger",
+            "label": "手动触发",
+            "config": {
+              "cronExpr": "",
+              "timezone": "Asia/Shanghai"
+            }
+          }
+        },
+        {
+          "id": "n_facts",
+          "type": "llm",
+          "position": {
+            "x": 320,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "事实装载",
+            "config": {
+              "systemPrompt": "仅整理输入中的已知事实与约束，逐条标注来源；不得引入输入之外的数字。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0.1,
+              "maxTokens": 1200
+            }
+          }
+        },
+        {
+          "id": "n_strip",
+          "type": "llm",
+          "position": {
+            "x": 540,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "假设剥离",
+            "config": {
+              "systemPrompt": "列出问题中所有隐含假设，逐条标注『是否有数据支撑』，输出【假设清单】。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0.2,
+              "maxTokens": 1600
+            }
+          }
+        },
+        {
+          "id": "n_rebuild",
+          "type": "llm",
+          "position": {
+            "x": 760,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "方案重建",
+            "config": {
+              "systemPrompt": "基于已确认事实重建方案，输出【基本事实】【重构方案】。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0.3,
+              "maxTokens": 2000
+            }
+          }
+        },
+        {
+          "id": "n_conclude",
+          "type": "llm",
+          "position": {
+            "x": 980,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "结论成型",
+            "config": {
+              "systemPrompt": "整理为【结论】【依据】【风险】【置信度】四段；依据必须指回具体事实条目。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0.2,
+              "maxTokens": 1600
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "n_trigger",
+          "target": "n_facts",
+          "data": {}
+        },
+        {
+          "id": "e2",
+          "source": "n_facts",
+          "target": "n_strip",
+          "data": {}
+        },
+        {
+          "id": "e3",
+          "source": "n_strip",
+          "target": "n_rebuild",
+          "data": {}
+        },
+        {
+          "id": "e4",
+          "source": "n_rebuild",
+          "target": "n_conclude",
+          "data": {}
+        }
+      ]
+    },
+    "executionMode": "graph"
+  }
+}

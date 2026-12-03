@@ -1,0 +1,124 @@
+{
+  "steps": {
+    "blocks": [],
+    "graph": {
+      "nodes": [
+        {
+          "id": "n_trigger",
+          "type": "trigger",
+          "position": {
+            "x": 100,
+            "y": 80
+          },
+          "data": {
+            "type": "trigger",
+            "label": "手动触发",
+            "config": {
+              "cronExpr": "",
+              "timezone": "Asia/Shanghai"
+            }
+          }
+        },
+        {
+          "id": "n_facts",
+          "type": "llm",
+          "position": {
+            "x": 320,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "算法事实装载",
+            "config": {
+              "systemPrompt": "引用输入中的算法事实（FORECAST 期望值与区间），原样列出，禁止改写或重算；若输入无算法事实，只输出『无算法事实，期望值不可得』。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0,
+              "maxTokens": 1200
+            }
+          }
+        },
+        {
+          "id": "n_vars",
+          "type": "llm",
+          "position": {
+            "x": 540,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "变量识别",
+            "config": {
+              "systemPrompt": "识别关键变量，给出概率区间与依据；禁止自行计算期望值。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0.3,
+              "maxTokens": 1600
+            }
+          }
+        },
+        {
+          "id": "n_expect",
+          "type": "llm",
+          "position": {
+            "x": 760,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "期望解读",
+            "config": {
+              "systemPrompt": "引用上方算法事实中的期望值与区间，说明其计算口径；输出【期望值】【尾部风险】。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0,
+              "maxTokens": 1600
+            }
+          }
+        },
+        {
+          "id": "n_conclude",
+          "type": "llm",
+          "position": {
+            "x": 980,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "结论成型",
+            "config": {
+              "systemPrompt": "输出【关键变量及概率】【需要补充的信息】【置信度】；数值只能引用算法事实。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0.2,
+              "maxTokens": 1600
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "n_trigger",
+          "target": "n_facts",
+          "data": {}
+        },
+        {
+          "id": "e2",
+          "source": "n_facts",
+          "target": "n_vars",
+          "data": {}
+        },
+        {
+          "id": "e3",
+          "source": "n_vars",
+          "target": "n_expect",
+          "data": {}
+        },
+        {
+          "id": "e4",
+          "source": "n_expect",
+          "target": "n_conclude",
+          "data": {}
+        }
+      ]
+    },
+    "executionMode": "graph"
+  }
+}

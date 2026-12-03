@@ -99,9 +99,34 @@ jobs:
         working-directory: .
         run: pwsh -File _win_tasks/verify-pseudo-impl.ps1
 
+      # S2-4（2026-12-03）：OPA 策略正反例测试（data_access_test.rego）。
+      # 任一负向用例意外 allow ⇒ opa test 非零退出 ⇒ job 红。
+      # 版本钉 0.63.0：与 ecos-opa 容器一致（oracle 录制版本，见 _provenance.opaVersion）。
+      - name: OPA policy tests (S2-4)
+        run: |
+          curl -sSL -o /usr/local/bin/opa https://openpolicyagent.org/downloads/v0.63.0/opa_linux_amd64_static
+          chmod +x /usr/local/bin/opa
+          opa version
+          opa test ecos-docker/opa-policies/ -v
+
+      # S3-6（2026-12-03）：DB 迁移 lint —— 先自测扫描器自身（反例必须命中），再全量扫描。
+      # FAIL 即非零退出（脚本已修 exit 0 恒真的假绿缺陷）。
+      - name: DB migration lint self-test (S3-3)
+        working-directory: .
+        run: pwsh -File _win_tasks/db-migration-lint.ps1 -SelfTest
+
+      - name: DB migration lint full scan (S3-6)
+        working-directory: .
+        run: pwsh -File _win_tasks/db-migration-lint.ps1
+
       - name: Pipeline graph self-test (T-2.2)
         working-directory: .
         run: pwsh -File _win_tasks/check-pipeline-graph.ps1 -SelfTest
+
+      # S4-1（2026-12-03）：真实编排定义扫描（版本控制权威副本，不依赖 DB）。
+      - name: Pipeline graph definitions scan (S4-1)
+        working-directory: .
+        run: pwsh -File _win_tasks/check-pipeline-graph.ps1 -Dir ecos_backend/gateway/src/main/resources/aip/definitions
 
       - name: Archive gateway JAR
         uses: actions/upload-artifact@v4

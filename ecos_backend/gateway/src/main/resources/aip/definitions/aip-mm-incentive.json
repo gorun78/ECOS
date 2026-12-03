@@ -1,0 +1,149 @@
+{
+  "steps": {
+    "blocks": [],
+    "graph": {
+      "nodes": [
+        {
+          "id": "n_trigger",
+          "type": "trigger",
+          "position": {
+            "x": 100,
+            "y": 80
+          },
+          "data": {
+            "type": "trigger",
+            "label": "手动触发",
+            "config": {
+              "cronExpr": "",
+              "timezone": "Asia/Shanghai"
+            }
+          }
+        },
+        {
+          "id": "n_facts",
+          "type": "llm",
+          "position": {
+            "x": 320,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "事实装载",
+            "config": {
+              "systemPrompt": "仅整理输入中的已知事实与约束，不得引入输入之外的数字。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0.1,
+              "maxTokens": 1200
+            }
+          }
+        },
+        {
+          "id": "n_structure",
+          "type": "llm",
+          "position": {
+            "x": 540,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "激励结构",
+            "config": {
+              "systemPrompt": "列出问题涉及各方的【激励结构】【行为解释】。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0.3,
+              "maxTokens": 1600
+            }
+          }
+        },
+        {
+          "id": "n_mismatch",
+          "type": "llm",
+          "position": {
+            "x": 760,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "错配识别",
+            "config": {
+              "systemPrompt": "识别【错配点】，给出【调整方案】。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0.3,
+              "maxTokens": 1600
+            }
+          }
+        },
+        {
+          "id": "n_approval",
+          "type": "approval",
+          "position": {
+            "x": 980,
+            "y": 80
+          },
+          "data": {
+            "type": "approval",
+            "label": "人工确认门",
+            "config": {
+              "approver": "admin",
+              "timeout": "PT24H",
+              "domainCode": "default",
+              "targetEntity": "scenario",
+              "note": "批次一仅创建提案（PENDING_APPROVAL），不阻塞下游（D3，T-2.6 BLOCKED）"
+            }
+          }
+        },
+        {
+          "id": "n_conclude",
+          "type": "llm",
+          "position": {
+            "x": 1200,
+            "y": 80
+          },
+          "data": {
+            "type": "llm",
+            "label": "结论成型",
+            "config": {
+              "systemPrompt": "在已提交审批的方案基础上输出【结论】【待确认事项】【置信度】；注意：审批状态为『已提交审批』，不得表述为已审批通过。",
+              "model": "Qwen3.8-27B",
+              "temperature": 0.2,
+              "maxTokens": 1600
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "n_trigger",
+          "target": "n_facts",
+          "data": {}
+        },
+        {
+          "id": "e2",
+          "source": "n_facts",
+          "target": "n_structure",
+          "data": {}
+        },
+        {
+          "id": "e3",
+          "source": "n_structure",
+          "target": "n_mismatch",
+          "data": {}
+        },
+        {
+          "id": "e4",
+          "source": "n_mismatch",
+          "target": "n_approval",
+          "data": {}
+        },
+        {
+          "id": "e5",
+          "source": "n_approval",
+          "target": "n_conclude",
+          "data": {}
+        }
+      ]
+    },
+    "executionMode": "graph"
+  }
+}
