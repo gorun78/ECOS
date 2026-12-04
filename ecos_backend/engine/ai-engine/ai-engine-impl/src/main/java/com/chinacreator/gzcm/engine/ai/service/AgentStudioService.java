@@ -108,8 +108,34 @@ public class AgentStudioService {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** 流水线执行记录 — 内存存储（后续迁移至 PG） */
+    /** 流水线执行记录 — 无持久化上下文时的进程内兜底（P0-01：生产路径经 RunContext 写穿 DB，见 {@link AipPipelineRunService}） */
     private final Map<String, PipelineExecution> pipelineStore = new ConcurrentHashMap<>();
+
+    /** P0-01：运行持久化 DAO（无 RunContext 时为 null，纯进程内语义保持既有单测面）。 */
+    @Autowired(required = false)
+    private com.chinacreator.gzcm.engine.ai.dao.AipPipelineRunDao runDao;
+
+    /**
+     * P0-01：运行写穿上下文 — 非空时节点状态/终态同步落 {@code ecos_aip_pipeline_run*};
+     * 为空时保持原进程内行为（36 个既有单测零装配 DAO）。
+     */
+    public static final class RunContext {
+        final String tenantId;
+        final String actorId;
+        final String runId;
+        final String traceId;
+        final String inputSnapshot;
+
+        public RunContext(String tenantId, String actorId, String runId, String traceId, String inputSnapshot) {
+            this.tenantId = tenantId;
+            this.actorId = actorId;
+            this.runId = runId;
+            this.traceId = traceId;
+            this.inputSnapshot = inputSnapshot;
+        }
+
+        public String runId() { return runId; }
+    }
 
     /** 流水线节点真实执行线程池（daemon；节点内调 LLM/工具/属主端点，均为真实 IO） */
     private static final ExecutorService PIPELINE_EXECUTOR = Executors.newFixedThreadPool(
@@ -354,7 +380,16 @@ public class AgentStudioService {
      * @return PipelineExecution 包含执行ID和初始状态
      */
     public PipelineExecution startPipeline(String pipelineId, Map<String, Object> params) {
-        String executionId = "exec_" + UUID.randomUUID().toString().substring(0, 8);
+        return startPipeline(pipelineId, params, null);
+    }
+
+    /**
+     * P0-01：持久化上下文重载。{@code ctx != null} 时执行 id 使用 DB run id（状态机单一事实源），
+     * 节点状态/终态经 {@code runDao} 写穿；写穿失败只告警不阻断节点语义（DB 是记录面，
+     * 节点执行结果由节点自身保证，禁因记录面故障把成功节点改判失败）。
+     */
+    public PipelineExecution startPipeline(String pipelineId, Map<String, Object> params, RunContext ctx) {
+        String executionId = ctx != null ? ctx.runId : "exec_" + UUID.randomUUID().toString().substring(0, 8);
 
         PipelineExecution exec = new PipelineExecution();
         exec.setExecutionId(executionId);
@@ -425,7 +460,7 @@ public class AgentStudioService {
                 boolean suspended = false;
                 if ("graph".equalsIgnoreCase(text(inputParams.get("__executionMode")))
                         && !graphEdges.isEmpty()) {
-                    GraphRunOutcome g = runGraphMode(exec, orderedDefs, inputParams, graphEdges);
+                    GraphRunOutcome g = runGraphMode(exec, orderedDefs, inputParams, graphEdges, ctx);
                     executed = g.executed;
                     hasFailure = g.hasFailure;
                     failedNode = g.failedNode;
@@ -437,11 +472,17 @@ public class AgentStudioService {
                     if (trace == null) {
                         continue;
                     }
+                    // P0-01/P0-04：节点边界协作式取消（仅持久化上下文；纯内存语义不变）
+                    if (isCancelled(ctx)) {
+                        hasFailure = false;
+                        break;
+                    }
 
                     trace.setStatus("running");
                     long startNs = System.nanoTime();
                     trace.setStartedAt(LocalDateTime.now());
                     trace.setInputJson(toJson(def.config));
+                    writeThroughNode(ctx, def, "running", null, null, null);
 
                     NodeOutcome outcome = executeNode(def, inputParams, previousOutput);
                     long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
@@ -453,12 +494,14 @@ public class AgentStudioService {
                         trace.setStatus("success");
                         trace.setOutputJson(outcome.outputJson);
                         previousOutput = outcome.outputText;
+                        writeThroughNode(ctx, def, "success", elapsedMs, null, outcome.outputJson);
                     } else {
                         trace.setStatus("failed");
                         trace.setErrorMessage(outcome.error);
                         trace.setOutputJson(outcome.outputJson);
                         hasFailure = true;
                         failedNode = def.id;
+                        writeThroughNode(ctx, def, "failed", elapsedMs, outcome.error, outcome.outputJson);
                         log.warn("[AgentStudio] Node {} FAILED: {}", def.id, outcome.error);
                         for (int j = i + 1; j < orderedDefs.size(); j++) {
                             PipelineNodeTraceVO skipTrace = exec.getNodeTraces().get(orderedDefs.get(j).id);
@@ -467,6 +510,8 @@ public class AgentStudioService {
                                 skipTrace.setStartedAt(LocalDateTime.now());
                                 skipTrace.setCompletedAt(LocalDateTime.now());
                                 skipTrace.setLatencyMs(0L);
+                                writeThroughNode(ctx, orderedDefs.get(j), "skipped", 0L,
+                                        "前序节点失败（失败传播）", null);
                             }
                         }
                         break;
@@ -482,15 +527,16 @@ public class AgentStudioService {
                     // T-2.6：挂起态由 runGraphMode 已写入 PENDING_APPROVAL，这里只补结果体，
                     // 不置 completed、不置 completedAt（运行仍在途）。同时保存恢复上下文
                     // （定义/边/参数），resumePipeline 据此重放剩余图。
-                    Map<String, Object> ctx = new LinkedHashMap<>();
-                    ctx.put("defs", orderedDefs);
-                    ctx.put("edges", graphEdges);
-                    ctx.put("params", new LinkedHashMap<>(inputParams));
-                    exec.setResumeContext(ctx);
+                    Map<String, Object> resumeCtx = new LinkedHashMap<>();
+                    resumeCtx.put("defs", orderedDefs);
+                    resumeCtx.put("edges", graphEdges);
+                    resumeCtx.put("params", new LinkedHashMap<>(inputParams));
+                    exec.setResumeContext(resumeCtx);
                     exec.setCompletedAt(null);
                     result.put("message", "Pipeline suspended at approval node, awaiting decision");
                     result.put("approval", exec.getPendingApproval());
                     exec.setResult(result);
+                    writeThroughHeader(ctx, "PENDING_APPROVAL", null, null);
                     log.info("[AgentStudio] Pipeline {} suspended for approval: {}", executionId,
                             exec.getPendingApproval());
                     return;
@@ -499,9 +545,17 @@ public class AgentStudioService {
                     exec.setStatus("failed");
                     result.put("message", "Pipeline failed at node " + failedNode);
                     result.put("failedNode", failedNode);
+                    writeThroughHeader(ctx, "FAILED", "AIP-RUN-NODE-FAILED",
+                            "Pipeline failed at node " + failedNode);
+                } else if (isCancelled(ctx)) {
+                    // P0-01/P0-04：协作式取消 — 节点边界发现取消请求 ⇒ CANCELLED 终态，已执行节点结果保留
+                    exec.setStatus("CANCELLED");
+                    result.put("message", "Pipeline cancelled at node boundary");
+                    writeThroughHeader(ctx, "CANCELLED", null, null);
                 } else {
                     exec.setStatus("completed");
                     result.put("message", "Pipeline executed successfully (" + executed + " nodes)");
+                    writeThroughHeader(ctx, "SUCCEEDED", null, null);
                 }
                 result.put("params", inputParams);
                 exec.setResult(result);
@@ -514,6 +568,7 @@ public class AgentStudioService {
                 result.put("message", "Pipeline execution error: " + e.getMessage());
                 exec.setResult(result);
                 log.error("[AgentStudio] Pipeline execution failed: {}", executionId, e);
+                writeThroughHeader(ctx, "FAILED", "AIP-RUN-EXEC-ERROR", e.getMessage());
             } finally {
                 // 线程池复用：不清上下文会把上一个调用者的身份带给下一个编排（越权风险）
                 org.springframework.security.core.context.SecurityContextHolder.clearContext();
@@ -542,6 +597,11 @@ public class AgentStudioService {
      */
     private GraphRunOutcome runGraphMode(PipelineExecution exec, List<PipelineNodeDef> defs,
                                          Map<String, Object> params, List<String[]> edges) {
+        return runGraphMode(exec, defs, params, edges, null);
+    }
+
+    private GraphRunOutcome runGraphMode(PipelineExecution exec, List<PipelineNodeDef> defs,
+                                         Map<String, Object> params, List<String[]> edges, RunContext ctx) {
         GraphRunOutcome out = new GraphRunOutcome();
         Map<String, PipelineNodeDef> byId = new LinkedHashMap<>();
         for (PipelineNodeDef d : defs) {
@@ -625,10 +685,15 @@ public class AgentStudioService {
                     done.add(def.id);
                     continue;
                 }
+                // P0-01/P0-04：节点边界协作式取消（仅持久化上下文）
+                if (isCancelled(ctx)) {
+                    return out;
+                }
                 trace.setStatus("running");
                 long startNs = System.nanoTime();
                 trace.setStartedAt(LocalDateTime.now());
                 trace.setInputJson(toJson(def.config));
+                writeThroughNode(ctx, def, "running", null, null, null);
                 NodeOutcome outcome = executeNode(def, params, previousOutput);
                 long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
                 trace.setCompletedAt(LocalDateTime.now());
@@ -640,6 +705,7 @@ public class AgentStudioService {
                     trace.setStatus("failed");
                     trace.setErrorMessage(outcome.error);
                     trace.setOutputJson(outcome.outputJson);
+                    writeThroughNode(ctx, def, "failed", elapsedMs, outcome.error, outcome.outputJson);
                     out.hasFailure = true;
                     out.failedNode = def.id;
                     failed.add(def.id);
@@ -650,6 +716,7 @@ public class AgentStudioService {
                 trace.setOutputJson(outcome.outputJson);
                 previousOutput = outcome.outputText;
                 done.add(def.id);
+                writeThroughNode(ctx, def, "success", elapsedMs, null, outcome.outputJson);
 
                 // T-2.6（2026-12-01）：approval 真阻塞（graph 模式 + approvalBlocking=true）。
                 // 提案已创建，运行置 PENDING_APPROVAL 并记录挂起快照；下游节点保持 pending，
@@ -687,6 +754,8 @@ public class AgentStudioService {
             PipelineNodeTraceVO t = exec.getNodeTraces().get(def.id);
             if (t != null && "pending".equals(t.getStatus())) {
                 markSkipped(exec, def.id, skipReasons.getOrDefault(def.id, "图中不可达（入边均未激活）"));
+                writeThroughNode(ctx, def, "skipped", 0L,
+                        skipReasons.getOrDefault(def.id, "图中不可达（入边均未激活）"), null);
             }
         }
         return out;
@@ -1175,6 +1244,86 @@ public class AgentStudioService {
         } catch (NumberFormatException e) {
             return fallback;
         }
+    }
+
+    // ═══════════════ P0-01 持久化写穿辅助 ═══════════════
+
+    /** 节点状态写穿（ctx 为空或 DAO 未装配时静默跳过；写失败只告警，不改判节点结果）。 */
+    private void writeThroughNode(RunContext ctx, PipelineNodeDef def, String status,
+                                  Long latencyMs, String error, String outputJson) {
+        if (ctx == null || runDao == null || def == null) return;
+        try {
+            runDao.updateNodeStatus(ctx.tenantId, ctx.runId, def.id, status, latencyMs,
+                    "failed".equals(status) ? "AIP-NODE-FAILED" : null,
+                    error, toJson(def.config), outputJson);
+            if ("failed".equals(status) || "success".equals(status) || "skipped".equals(status)) {
+                runDao.insertEvent(ctx.tenantId, ctx.runId, "NODE_" + status.toUpperCase(),
+                        null, null, def.id, null, ctx.actorId, ctx.traceId);
+            }
+        } catch (RuntimeException e) {
+            log.warn("[AgentStudio] node 写穿失败（不影响节点结果）: run={} node={} err={}",
+                    ctx.runId, def.id, e.getMessage());
+        }
+    }
+
+    /** run 头终态写穿。 */
+    private void writeThroughHeader(RunContext ctx, String status, String errorCode, String errorMessage) {
+        if (ctx == null || runDao == null) return;
+        try {
+            runDao.finishRun(ctx.tenantId, ctx.runId, status, errorCode, errorMessage, ctx.actorId);
+            runDao.insertEvent(ctx.tenantId, ctx.runId, "STATE_CHANGED", null, status, null,
+                    null, ctx.actorId, ctx.traceId);
+        } catch (RuntimeException e) {
+            log.warn("[AgentStudio] run 头写穿失败: run={} status={} err={}", ctx.runId, status, e.getMessage());
+        }
+    }
+
+    /** 协作式取消检查（仅持久化上下文；内存语义不做取消，保持既有单测行为）。 */
+    private boolean isCancelled(RunContext ctx) {
+        if (ctx == null || runDao == null) return false;
+        try {
+            return runDao.isCancelRequested(ctx.tenantId, ctx.runId);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * P0-01：持久化上下文恢复（从 DB run 快照重建图上下文）。
+     * 语义与 {@link #resumePipeline(String, String)} 一致，仅供 {@code AipPipelineRunService} 调用。
+     */
+    public PipelineExecution resumePipelineForRun(String tenantId, String runId, String decision, RunContext ctx) {
+        PipelineExecution exec = pipelineStore.get(runId);
+        if (exec == null || !"PENDING_APPROVAL".equals(exec.getStatus())) {
+            log.warn("[AgentStudio] resumePipelineForRun 拒绝：run={} 非 PENDING_APPROVAL 或不在本实例", runId);
+            return null;
+        }
+        PipelineExecution after = resumePipeline(runId, decision);
+        if (after == null) return null;
+        if ("REJECTED".equals(after.getStatus())) {
+            writeThroughHeader(ctx, "REJECTED", null, "审批被拒绝，编排终止");
+        } else if ("completed".equals(after.getStatus())) {
+            writeThroughHeader(ctx, "SUCCEEDED", null, null);
+        } else if ("failed".equals(after.getStatus())) {
+            writeThroughHeader(ctx, "FAILED", "AIP-RUN-NODE-FAILED", null);
+        } else if ("PENDING_APPROVAL".equals(after.getStatus())) {
+            if (runDao != null) {
+                try {
+                    runDao.markPendingApproval(tenantId, runId, ctx.actorId);
+                } catch (RuntimeException ignored) {
+                    // 记录面失败不阻断
+                }
+            }
+        } else if ("running".equals(after.getStatus())) {
+            if (runDao != null) {
+                try {
+                    runDao.resumeRunning(tenantId, runId, ctx.actorId);
+                } catch (RuntimeException ignored) {
+                    // 记录面失败不阻断
+                }
+            }
+        }
+        return after;
     }
 
     // ═══════════════ getPipelineStatus ═══════════════

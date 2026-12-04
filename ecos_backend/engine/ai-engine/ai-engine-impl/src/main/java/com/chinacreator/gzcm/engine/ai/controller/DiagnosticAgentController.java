@@ -32,12 +32,16 @@ public class DiagnosticAgentController {
     private final RestTemplate restTemplate;
     private final DiagnosticAgentService diagnosticAgentService;
 
+    /** P0-06：诊断工具执行统一收口到裁决咽喉（禁 controller 内直调绕过裁决/审计）。 */
+    private final com.chinacreator.gzcm.engine.ai.service.ToolExecutorService toolExecutorService;
 
     public DiagnosticAgentController(
             DiagnosticAgentService diagnosticAgentService,
-            @Qualifier("aiRestTemplate") RestTemplate restTemplate) {
+            @Qualifier("aiRestTemplate") RestTemplate restTemplate,
+            org.springframework.beans.factory.ObjectProvider<com.chinacreator.gzcm.engine.ai.service.ToolExecutorService> toolExecutorProvider) {
         this.diagnosticAgentService = diagnosticAgentService;
         this.restTemplate = restTemplate;
+        this.toolExecutorService = toolExecutorProvider.getIfAvailable();
     }
 
     /** 诊断工具条目（DB 行 7 键；硬编码条目不落 id/schema 两键）。 */
@@ -189,33 +193,35 @@ public class DiagnosticAgentController {
             return ApiResponse.badRequest("tool参数不能为空");
         }
 
-        ToolExecuteVO result;
-        String executedAt = new java.util.Date().toString();
-
-        switch (toolCode) {
-            case "query_worldmodel_deviation":
-                result = new ToolExecuteVO(toolCode, queryGoalDeviations(), null, null, null,
-                        null, null, null, null, null, null, executedAt);
-                break;
-            case "trace_causal_chain":
-                result = new ToolExecuteVO(toolCode, null, queryCausalChains(), null, null,
-                        null, null, null, null, null, null, executedAt);
-                break;
-            case "generate_scenarios":
-                result = new ToolExecuteVO(toolCode, null, null, queryScenarios(), null,
-                        null, null, null, null, null, null, executedAt);
-                break;
-            case "query_knowledge_graph":
-                result = executeKnowledgeGraphQuery(body, executedAt);
-                break;
-            default:
-                // 尝试从ecos_tool_definition查
-                result = new ToolExecuteVO(toolCode, null, null, null,
-                        "Tool " + toolCode + " executed (generic)",
-                        null, null, null, null, null, null, executedAt);
+        // P0-06：统一经 ToolExecutorService 咽喉（裁决→沙箱→限流→审计→执行），
+        // controller 内不再按工具码直调内部查询（原实现在裁决/审计之外侧路执行）。
+        if (toolExecutorService == null) {
+            return ApiResponse.error(503, "AI-TOOL-503: 工具执行咽喉未装配，拒绝执行（fail-closed）");
         }
-
+        Map<String, Object> args = new LinkedHashMap<>(body);
+        args.remove("tool");
+        com.chinacreator.gzcm.engine.ai.service.ToolExecutorService.ToolResult r =
+                toolExecutorService.execute(toolCode, args);
+        if (!r.isSuccess()) {
+            return ApiResponse.error(statusOf(r.getErrorClass()), "AI-TOOL-DENIED: " + r.getError());
+        }
+        String executedAt = new java.util.Date().toString();
+        String content = r.getContent();
+        ToolExecuteVO result = new ToolExecuteVO(toolCode, null, null, null, content,
+                null, null, null, null, null, null, executedAt);
         return ApiResponse.success(result);
+    }
+
+    /** 错误类字符串 → HTTP 状态（与 AiErrorClass 枚举对齐；未知按 403 拒绝）。 */
+    private static int statusOf(String errorClass) {
+        if (errorClass == null) return 403;
+        return switch (errorClass) {
+            case "INVALID_ARGUMENT" -> 400;
+            case "GUARDRAIL_FAIL_CLOSED" -> 503;
+            case "TOOL_BACKEND_ERROR" -> 502;
+            case "STUB_CAPABILITY" -> 501;
+            default -> 403;
+        };
     }
 
     // ═══════════════ Agent配置 ═══════════════

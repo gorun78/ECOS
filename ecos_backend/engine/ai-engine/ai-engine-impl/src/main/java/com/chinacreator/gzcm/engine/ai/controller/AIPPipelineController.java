@@ -67,17 +67,20 @@ public class AIPPipelineController {
     private final ToolSubjectResolver subjectResolver;
     private final AipPipelineTemplateService templateService;
     private final AipPipelineExecutionService executionService;
+    private final com.chinacreator.gzcm.engine.ai.pipeline.AipPipelineRunService runService;
     private final com.chinacreator.gzcm.engine.ai.service.AgentStudioService studioServiceForResume;
 
     public AIPPipelineController(ObjectProvider<AipPipelineDao> pipelineDaoProvider,
                                  ObjectProvider<ToolSubjectResolver> subjectResolverProvider,
                                  ObjectProvider<AipPipelineTemplateService> templateServiceProvider,
                                  ObjectProvider<AipPipelineExecutionService> executionServiceProvider,
+                                 ObjectProvider<com.chinacreator.gzcm.engine.ai.pipeline.AipPipelineRunService> runServiceProvider,
                                  ObjectProvider<com.chinacreator.gzcm.engine.ai.service.AgentStudioService> studioProvider) {
         this.pipelineDao = pipelineDaoProvider.getIfAvailable();
         this.subjectResolver = subjectResolverProvider.getIfAvailable();
         this.templateService = templateServiceProvider.getIfAvailable();
         this.executionService = executionServiceProvider.getIfAvailable();
+        this.runService = runServiceProvider.getIfAvailable();
         this.studioServiceForResume = studioProvider.getIfAvailable();
     }
 
@@ -165,23 +168,45 @@ public class AIPPipelineController {
     // ═══════════════ 执行 ═══════════════
 
     /**
-     * 执行编排（2026-11-23 语义修正）。
+     * 执行编排（2026-11-23 语义修正；2026-12-04 P0-01 收敛为「持久化运行事实源」）。
      *
-     * <p><b>原实现缺陷</b>：只把行刷成 {@code completed} + {@code last_executed_at}，一个节点都不跑。
-     * 现改为：从 {@code definition_json.steps.graph} 取图 → 拓扑排序 → 复用 AgentStudioService
-     * 六类节点真实执行 → 同步等终态；失败/超时如实上报（禁伪成功）。
-     * 回执 4 键（pipelineId/status/message/executedAt）保持不变，另追加节点轨迹与执行 id。</p>
+     * <p><b>P0-01 改造</b>：run 记录落 {@code ecos_ai.ecos_aip_pipeline_run*}} 三表，
+     * 回执保留既有 4 键（pipelineId/status/message/executedAt）并追加 runId/nodeTraces/outputs。
+     * 支持 {@code inputs.idempotencyKey} 幂等键：同键重放返回既有 run 不重复执行。</p>
      */
     @PostMapping("/{id}/execute")
     public ApiResponse<Map<String, Object>> executePipeline(@PathVariable String id,
                                                             @RequestBody(required = false) Map<String, Object> inputs) {
         AipPipelineDO existing = pipelineDao.findById(currentTenant(), id).orElse(null);
         if (existing == null) return ApiResponse.notFound("Pipeline " + id + " 不存在");
+        Map<String, Object> body = inputs == null ? Map.of() : inputs;
+        Object idemRaw = body.get("idempotencyKey");
+        String idempotencyKey = idemRaw == null ? null : String.valueOf(idemRaw);
+        Map<String, Object> runInputs = new LinkedHashMap<>(body);
+        runInputs.remove("idempotencyKey");
+        runInputs.remove("timeoutMillis");
+        long timeout = body.get("timeoutMillis") instanceof Number n
+                ? n.longValue() : AipPipelineExecutionService.DEFAULT_TIMEOUT_MS;
+
+        if (runService != null && runService.hasDao()) {
+            Map<String, Object> view = runService.executeSync(currentTenant(), currentOperator(),
+                    id, runInputs, idempotencyKey, timeout);
+            String status = String.valueOf(view.get("status"));
+            String rowStatus = "SUCCEEDED".equals(status) ? "completed" : "failed";
+            pipelineDao.markExecuted(currentTenant(), id, rowStatus, currentOperator());
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("pipelineId", id);
+            data.put("status", "SUCCEEDED".equals(status) ? "executed" : "failed");
+            data.put("message", view.getOrDefault("message", view.get("errorMessage")));
+            data.put("executedAt", Instant.now().toString());
+            data.putAll(view); // runId/executionId/nodeTraces/definitionHash/...
+            return ApiResponse.success(data);
+        }
         if (executionService == null) {
             return ApiResponse.error(503, "AIP-EXEC-503: 编排执行器未装配");
         }
         AipPipelineExecutionService.Result result =
-                executionService.execute(currentTenant(), id, inputs, AipPipelineExecutionService.DEFAULT_TIMEOUT_MS);
+                executionService.execute(currentTenant(), id, runInputs, timeout);
         String rowStatus = result.degraded() ? "failed" : "completed";
         pipelineDao.markExecuted(currentTenant(), id, rowStatus, currentOperator());
         log.info("AIP Pipeline executed: {} status={} degraded={}", id, result.status(), result.degraded());
@@ -213,6 +238,15 @@ public class AIPPipelineController {
                                                             @RequestBody Map<String, Object> body) {
         String decision = body == null || body.get("decision") == null
                 ? null : String.valueOf(body.get("decision"));
+        // P0-01：持久化运行优先（重启后可恢复）；旧内存路径仅做未持久化运行的适配
+        if (runService != null && runService.hasDao()) {
+            Map<String, Object> view = runService.resume(currentTenant(), currentOperator(), executionId, decision);
+            if (view != null) {
+                Map<String, Object> data = new LinkedHashMap<>(view);
+                data.put("executionId", executionId);
+                return ApiResponse.success(data);
+            }
+        }
         var after = studioResumeService() == null ? null
                 : studioResumeService().resumePipeline(executionId, decision);
         if (after == null) {
@@ -232,6 +266,71 @@ public class AIPPipelineController {
         });
         data.put("nodeTraces", traces);
         return ApiResponse.success(data);
+    }
+
+    // ═══════════════ P0-01 运行事实源端点 ═══════════════
+
+    /**
+     * 异步启动一次运行 — POST /api/v1/aip/pipelines/{id}/runs。
+     *
+     * <p>提交即返回 runId（不占 HTTP 线程）；body 支持 {@code idempotencyKey}/{@code timeoutMillis}
+     * 与任意节点入参。幂等命中返回既有 run（不重复执行副作用）。</p>
+     */
+    @PostMapping("/{id}/runs")
+    public ApiResponse<Map<String, Object>> startRun(@PathVariable String id,
+                                                     @RequestBody(required = false) Map<String, Object> body) {
+        if (pipelineDao.findById(currentTenant(), id).isEmpty()) {
+            return ApiResponse.notFound("Pipeline " + id + " 不存在");
+        }
+        if (runService == null || !runService.hasDao()) {
+            return ApiResponse.error(503, "AIP-RUN-503: 运行事实源未装配（V389 未迁移或 DAO 不可用）");
+        }
+        Map<String, Object> b = body == null ? Map.of() : body;
+        String idempotencyKey = b.get("idempotencyKey") == null ? null : String.valueOf(b.get("idempotencyKey"));
+        long timeout = b.get("timeoutMillis") instanceof Number n
+                ? n.longValue() : com.chinacreator.gzcm.engine.ai.pipeline.AipPipelineRunService.DEFAULT_RUN_TIMEOUT_MS;
+        Map<String, Object> inputs = new LinkedHashMap<>(b);
+        inputs.remove("idempotencyKey");
+        inputs.remove("timeoutMillis");
+        var run = runService.startRun(currentTenant(), currentOperator(), id, inputs, idempotencyKey, timeout);
+        return ApiResponse.success(runService.toView(run));
+    }
+
+    /** 运行详情 — GET /api/v1/aip/pipelines/runs/{runId}（重启后从 DB 还原）。 */
+    @GetMapping("/runs/{runId}")
+    public ApiResponse<Map<String, Object>> getRun(@PathVariable String runId) {
+        if (runService == null || !runService.hasDao()) {
+            return ApiResponse.error(503, "AIP-RUN-503: 运行事实源未装配");
+        }
+        return runService.getRun(currentTenant(), runId)
+                .map(ApiResponse::success)
+                .orElseGet(() -> ApiResponse.notFound("Run " + runId + " 不存在"));
+    }
+
+    /** 运行列表 — GET /api/v1/aip/pipelines/run-list?pipelineId=&status=&limit=&offset=
+     *  （单段字面量 {@code /runs} 会被 {@code /{id}} 通配先吃掉，实测同 template-sources 注释，故用复合段）。 */
+    @GetMapping("/run-list")
+    public ApiResponse<List<Map<String, Object>>> listRuns(@org.springframework.web.bind.annotation.RequestParam(required = false) String pipelineId,
+                                                           @org.springframework.web.bind.annotation.RequestParam(required = false) String status,
+                                                           @org.springframework.web.bind.annotation.RequestParam(defaultValue = "50") int limit,
+                                                           @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int offset) {
+        if (runService == null || !runService.hasDao()) {
+            return ApiResponse.success(List.of());
+        }
+        return ApiResponse.success(runService.listRuns(currentTenant(), pipelineId, status, limit, offset));
+    }
+
+    /** 请求取消 — POST /api/v1/aip/pipelines/runs/{runId}/cancel（终态不可取消 ⇒ 409）。 */
+    @PostMapping("/runs/{runId}/cancel")
+    public ApiResponse<Map<String, Object>> cancelRun(@PathVariable String runId) {
+        if (runService == null || !runService.hasDao()) {
+            return ApiResponse.error(503, "AIP-RUN-503: 运行事实源未装配");
+        }
+        Map<String, Object> view = runService.cancel(currentTenant(), currentOperator(), runId);
+        if (view == null) {
+            return ApiResponse.error(409, "AIP-CANCEL-409: 运行不存在或已终态（终态不可取消）");
+        }
+        return ApiResponse.success(view);
     }
 
     /** resume 走同一 AgentStudioService 实例（executionService 内部持有）；独立取不到时返回 null。 */

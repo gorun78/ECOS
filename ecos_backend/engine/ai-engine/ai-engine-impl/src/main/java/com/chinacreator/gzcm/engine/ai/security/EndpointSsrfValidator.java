@@ -204,7 +204,9 @@ public final class EndpointSsrfValidator {
         }
         String first = h.split(":")[0];
         if (first.isEmpty()) {
-            return true; // 形如 ::x 的压缩前缀，非上面显式拒绝者，按公网放行（保守）
+            // 形如 ::x 的压缩前缀无法归类到显式放行段 ⇒ fail-closed 拒绝
+            // （F06-04：粗筛不得作为放行依据；此前按公网放行被 GuardrailComplianceArchTest 判违规）
+            return false;
         }
         try {
             int seg = Integer.parseInt(first, 16);
