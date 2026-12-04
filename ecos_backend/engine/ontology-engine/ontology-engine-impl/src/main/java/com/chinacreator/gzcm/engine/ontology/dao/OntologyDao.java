@@ -43,17 +43,28 @@ public class OntologyDao extends JdbcTemplateDaoSupport {
     };
 
     private final RowMapper<OntologyProperty> PROP_MAPPER = (rs, rn) -> {
-        // V200: ecos_ontology_property 已无 description / unique_flag 列 —— 二次分辨率列不读，
-        // 守行只带 V200 实存列（否则 SELECT * + 死列读抛 "栏位名称不存在"）。
+        // V385（OW-003/OW-007）：description/unique_flag/enum_values/default_value/validation_rule/
+        // ref_entity_code/max_length/min_value/max_value/primary_key_flag 已全部有列，逐列读出——
+        // 此前只读 12 列，VO 声明了全字段却恒 null（「赋值后丢弃」的读侧断链）。
         OntologyProperty p = new OntologyProperty();
         p.setId(rs.getString("id"));
         p.setEntityId(rs.getString("entity_id"));
         p.setCode(rs.getString("code"));
         p.setName(rs.getString("name"));
+        p.setDescription(rs.getString("description"));
         p.setPropertyType(rs.getString("property_type"));
         p.setRequiredFlag(rs.getInt("required_flag"));
         p.setSearchableFlag(rs.getInt("searchable_flag"));
+        p.setUniqueFlag(rs.getInt("unique_flag"));
+        p.setPrimaryKeyFlag(rs.getInt("primary_key_flag"));
         p.setSortOrder(rs.getInt("sort_order"));
+        p.setEnumValues(rs.getString("enum_values"));
+        p.setDefaultValue(rs.getString("default_value"));
+        p.setValidationRule(rs.getString("validation_rule"));
+        p.setRefEntityCode(rs.getString("ref_entity_code"));
+        p.setMaxLength((Integer) rs.getObject("max_length"));
+        p.setMinValue(rs.getObject("min_value") == null ? null : rs.getBigDecimal("min_value").doubleValue());
+        p.setMaxValue(rs.getObject("max_value") == null ? null : rs.getBigDecimal("max_value").doubleValue());
         p.setFunctionType(rs.getString("function_type"));
         p.setFunctionExpression(rs.getString("function_expression"));
         p.setCreatedAt(ts(rs.getTimestamp("created_at")));
@@ -67,6 +78,10 @@ public class OntologyDao extends JdbcTemplateDaoSupport {
         r.setTargetEntityId(rs.getString("target_entity_id"));
         r.setCode(rs.getString("code"));
         r.setName(rs.getString("name"));
+        // V385（OW-004）：描述与映射键真实读写，不再固定空串
+        r.setDescription(rs.getString("description"));
+        r.setSourceKey(rs.getString("source_key"));
+        r.setTargetKey(rs.getString("target_key"));
         r.setRelationshipType(rs.getString("relationship_type"));
         r.setCreatedAt(ts(rs.getTimestamp("created_at")));
         return r;
@@ -124,7 +139,7 @@ public class OntologyDao extends JdbcTemplateDaoSupport {
         return jdbcTemplate.update("""
             INSERT INTO ecos_ontology_entity (id, ontology_id, code, name, description, entity_type, sort_order, domain_id, domain, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?,
-                    COALESCE((SELECT d.code FROM ecos_domain d WHERE d.id = ?), 'default'),
+                    COALESCE((SELECT d.code FROM ecos_ontology.ecos_domain d WHERE d.id = ?), 'default'),
                     NOW(), NOW())
             """, entity.getId(), entity.getOntologyId(), entity.getCode(),
             entity.getName(), entity.getDescription(), entity.getEntityType(), entity.getSortOrder(),
@@ -155,10 +170,22 @@ public class OntologyDao extends JdbcTemplateDaoSupport {
         return jdbcTemplate.update("""
             UPDATE ecos_ontology_entity SET
                 domain_id = ?,
-                domain = COALESCE((SELECT d.code FROM ecos_domain d WHERE d.id = ?), 'default'),
+                domain = COALESCE((SELECT d.code FROM ecos_ontology.ecos_domain d WHERE d.id = ?), 'default'),
                 updated_at = NOW()
             WHERE id = ?
             """, domainId, domainId, id);
+    }
+
+    /** OW-010：查双列不一致的实体（domain_id 解析出的域码 ≠ domain 列）。 */
+    public List<java.util.Map<String, Object>> findDomainInconsistencies(int limit) {
+        return jdbcTemplate.queryForList(
+            "SELECT e.id, e.domain_id, e.domain, d.code AS expected_domain "
+                + "FROM ecos_ontology_entity e "
+                + "LEFT JOIN ecos_ontology.ecos_domain d ON d.id = e.domain_id "
+                + "WHERE e.is_deleted = 0 AND ("
+                + "  (e.domain_id IS NOT NULL AND d.id IS NOT NULL AND e.domain IS DISTINCT FROM d.code)"
+                + "  OR (e.domain_id IS NULL AND e.domain IS DISTINCT FROM 'default')"
+                + ") ORDER BY e.id LIMIT ?", limit);
     }
 
     public int deleteEntity(String id) {
@@ -180,32 +207,79 @@ public class OntologyDao extends JdbcTemplateDaoSupport {
     }
 
     public int insertProperty(OntologyProperty prop) {
-        // V200: 无 description / unique_flag 列，仅落实存列
+        // V385（OW-003/OW-007）：DTO 声明的全部属性元字段均已落列，逐字段写入——
+        // 此前枚举值/默认值/校验规则/引用实体/最大长度/最小最大值/描述/唯一性/主键
+        // 全部「Service 赋值后丢弃」（假成功链路）。
         return jdbcTemplate.update("""
-            INSERT INTO ecos_ontology_property (id, entity_id, code, name, property_type, required_flag, searchable_flag, sort_order, function_type, function_expression, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+            INSERT INTO ecos_ontology_property (id, entity_id, code, name, description, property_type,
+                required_flag, searchable_flag, unique_flag, primary_key_flag, sort_order,
+                enum_values, default_value, validation_rule, ref_entity_code,
+                max_length, min_value, max_value, function_type, function_expression, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
             """, prop.getId(), prop.getEntityId(), prop.getCode(), prop.getName(),
-            prop.getPropertyType(), prop.getRequiredFlag(), prop.getSearchableFlag(),
-            prop.getSortOrder(),
+            prop.getDescription(), prop.getPropertyType(), prop.getRequiredFlag(), prop.getSearchableFlag(),
+            prop.getUniqueFlag(), prop.getPrimaryKeyFlag(), prop.getSortOrder(),
+            prop.getEnumValues(), prop.getDefaultValue(), prop.getValidationRule(), prop.getRefEntityCode(),
+            prop.getMaxLength(), prop.getMinValue(), prop.getMaxValue(),
             prop.getFunctionType(), prop.getFunctionExpression());
     }
 
     public int updateProperty(String id, String code, String name, String description, String propertyType,
                                Integer requiredFlag, Integer searchableFlag, Integer uniqueFlag,
                                String functionType, String functionExpression) {
-        // V200: description / unique_flag 不落列；description/uniqueFlag 参数保留以兼容签名
+        // 旧签名保留兼容（调用方沿用它做部分更新）；全字段更新走 updatePropertyFull。
+        // V385：description / unique_flag 自此真实落库（此前参数收下即丢弃）。
         return jdbcTemplate.update("""
             UPDATE ecos_ontology_property SET
                 code = COALESCE(?, code),
                 name = COALESCE(?, name),
+                description = COALESCE(?, description),
                 property_type = COALESCE(?, property_type),
                 required_flag = COALESCE(?, required_flag),
                 searchable_flag = COALESCE(?, searchable_flag),
+                unique_flag = COALESCE(?, unique_flag),
                 function_type = COALESCE(?, function_type),
-                function_expression = COALESCE(?, function_expression)
+                function_expression = COALESCE(?, function_expression),
+                updated_at = NOW()
             WHERE id = ? AND is_deleted = 0
-            """, code, name, propertyType, requiredFlag, searchableFlag,
+            """, code, name, description, propertyType, requiredFlag, searchableFlag, uniqueFlag,
             functionType, functionExpression, id);
+    }
+
+    /**
+     * V385（OW-003/OW-007）：全字段更新重载——属性编辑器提交的全部元字段逐列落库。
+     * <p>null = 不改（COALESCE）；0/null 的布尔标志按「未设置」处理，避免把存量值覆盖为 0。</p>
+     */
+    public int updatePropertyFull(String id, OntologyProperty prop) {
+        return jdbcTemplate.update("""
+            UPDATE ecos_ontology_property SET
+                code = COALESCE(?, code),
+                name = COALESCE(?, name),
+                description = COALESCE(?, description),
+                property_type = COALESCE(?, property_type),
+                required_flag = COALESCE(?, required_flag),
+                searchable_flag = COALESCE(?, searchable_flag),
+                unique_flag = COALESCE(?, unique_flag),
+                primary_key_flag = COALESCE(?, primary_key_flag),
+                enum_values = COALESCE(?, enum_values),
+                default_value = COALESCE(?, default_value),
+                validation_rule = COALESCE(?, validation_rule),
+                ref_entity_code = COALESCE(?, ref_entity_code),
+                max_length = COALESCE(?, max_length),
+                min_value = COALESCE(?, min_value),
+                max_value = COALESCE(?, max_value),
+                function_type = COALESCE(?, function_type),
+                function_expression = COALESCE(?, function_expression),
+                updated_at = NOW()
+            WHERE id = ? AND is_deleted = 0
+            """, prop.getCode(), prop.getName(), prop.getDescription(), prop.getPropertyType(),
+            prop.getRequiredFlag() == 0 ? null : prop.getRequiredFlag(),
+            prop.getSearchableFlag() == 0 ? null : prop.getSearchableFlag(),
+            prop.getUniqueFlag() == 0 ? null : prop.getUniqueFlag(),
+            prop.getPrimaryKeyFlag() == 0 ? null : prop.getPrimaryKeyFlag(),
+            prop.getEnumValues(), prop.getDefaultValue(), prop.getValidationRule(), prop.getRefEntityCode(),
+            prop.getMaxLength(), prop.getMinValue(), prop.getMaxValue(),
+            prop.getFunctionType(), prop.getFunctionExpression(), id);
     }
 
     public int deleteProperty(String id) {
@@ -239,11 +313,29 @@ public class OntologyDao extends JdbcTemplateDaoSupport {
     }
 
     public int insertRelationship(OntologyRelationship rel) {
+        // V385（OW-004）：描述与映射键真实落库（此前前端固定空串，语义丢失）。
         return jdbcTemplate.update("""
-            INSERT INTO ecos_ontology_relationship (id, source_entity_id, target_entity_id, code, name, relationship_type, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, NOW())
+            INSERT INTO ecos_ontology_relationship (id, source_entity_id, target_entity_id, code, name,
+                description, source_key, target_key, relationship_type, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
             """, rel.getId(), rel.getSourceEntityId(), rel.getTargetEntityId(),
-            rel.getCode(), rel.getName(), rel.getRelationshipType());
+            rel.getCode(), rel.getName(), rel.getDescription(), rel.getSourceKey(), rel.getTargetKey(),
+            rel.getRelationshipType());
+    }
+
+    /** V385（OW-004）：关系全字段更新（名称/描述/类型/映射键）。 */
+    public int updateRelationship(String id, String name, String description, String relationshipType,
+                                  String sourceKey, String targetKey) {
+        return jdbcTemplate.update("""
+            UPDATE ecos_ontology_relationship SET
+                name = COALESCE(?, name),
+                description = COALESCE(?, description),
+                relationship_type = COALESCE(?, relationship_type),
+                source_key = COALESCE(?, source_key),
+                target_key = COALESCE(?, target_key),
+                update_time = NOW()
+            WHERE id = ? AND is_deleted = 0
+            """, name, description, relationshipType, sourceKey, targetKey, id);
     }
 
     // D134（2026-11-16）：关系表的时间列是 update_time，没有 updated_at

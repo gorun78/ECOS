@@ -80,7 +80,10 @@ export interface OntologyProperty {
   functionExpression?: string;
   requiredFlag: number;
   searchableFlag: number;
+  /** 唯一性标志（≠主键；对应 V385 primary_key_flag 为独立列） */
   uniqueFlag?: number;
+  /** OW-003：主键标志（V385 新增列，与 uniqueFlag 正交） */
+  primaryKeyFlag?: number;
   sortOrder?: number;
 }
 
@@ -92,6 +95,12 @@ export interface OntologyRelationship {
   code: string;
   name: string;
   relationshipType: string;
+  /** OW-004：关系描述（此前前端恒空） */
+  description?: string;
+  /** OW-004：源实体关联字段（映射键） */
+  sourceKey?: string;
+  /** OW-004：目标实体关联字段（映射键） */
+  targetKey?: string;
 }
 
 /** 动态路径拼接 (T2 备注: 此函数仅作为私有 helper, 不对前端页面暴露) */
@@ -140,6 +149,10 @@ export async function fetchOntologies(): Promise<Array<{ id: string; code: strin
 
 /**
  * 创建本体
+ *
+ * @deprecated OW-009（2026-12-03）：后端旧本体创建已停用（恒 409 + 指向权威域源
+ * {@code POST /api/v1/ecos/domains}）。本函数仅为历史兼容保留，页面禁止调用；
+ * 正常业务路径须走域 API。
  */
 export async function createOntology(data: { code: string; name: string; description?: string }): Promise<any> {
   return apiFetchData(ECOS_ONTOLOGIES_BASE, {
@@ -300,13 +313,53 @@ export async function deleteRelationship(relId: string): Promise<void> {
 // 保证「列表加载」与「创建后重拉」两条路径产出一致。
 // ================================================================
 
-/** 后端 propertyType（大写枚举）→ 前端 PropertyDataType（小写） */
+/**
+ * 后端 propertyType（大写枚举）→ 前端 PropertyDataType（小写）。
+ *
+ * <p>OW-005（2026-12-03）：显式映射表——此前 NUMBER/DATETIME/JSON 被静默降级为 'string'
+ * （实测三种类型在编辑器回显时全部丢失）。同时兼容旧别名（NUMBER→decimal、
+ * DATETIME→timestamp）与直接小写值；未识别值显式回落 'string' 而非猜测。</p>
+ */
+const PROPERTY_TYPE_ALIASES: Record<string, PropertyType['dataType']> = {
+  string: 'string',
+  integer: 'integer',
+  int: 'integer',
+  decimal: 'decimal',
+  number: 'decimal',
+  numeric: 'decimal',
+  float: 'decimal',
+  double: 'decimal',
+  boolean: 'boolean',
+  bool: 'boolean',
+  date: 'date',
+  datetime: 'timestamp',
+  timestamp: 'timestamp',
+  geopoint: 'geopoint',
+  json: 'json',
+  object: 'json',
+};
+
 export function normalizePropertyDataType(raw?: string): PropertyType['dataType'] {
   const value = String(raw || 'string').trim().toLowerCase();
-  const allowed: PropertyType['dataType'][] = [
-    'string', 'integer', 'decimal', 'boolean', 'date', 'timestamp', 'geopoint',
-  ];
-  return (allowed as string[]).includes(value) ? (value as PropertyType['dataType']) : 'string';
+  return PROPERTY_TYPE_ALIASES[value] ?? 'string';
+}
+
+/**
+ * 前端 PropertyDataType → 后端 propertyType（大写）。
+ * <p>OW-005 写侧配套：编辑器保存时不再上传前端小写值，后端拿到的永远是库里同构的大写枚举。</p>
+ */
+export function toBackendPropertyType(raw?: string): string {
+  const value = String(raw || 'string').trim().toLowerCase();
+  switch (PROPERTY_TYPE_ALIASES[value] ?? 'string') {
+    case 'integer': return 'INTEGER';
+    case 'decimal': return 'DECIMAL';
+    case 'boolean': return 'BOOLEAN';
+    case 'date': return 'DATE';
+    case 'timestamp': return 'TIMESTAMP';
+    case 'geopoint': return 'GEOPOINT';
+    case 'json': return 'JSON';
+    default: return 'STRING';
+  }
 }
 
 /** 后端属性 VO → 前端 PropertyType */
@@ -316,7 +369,9 @@ export function mapPropertyToPropertyType(p: OntologyProperty): PropertyType {
     displayName: p.name || p.code || '',
     apiName: p.code || '',
     dataType: normalizePropertyDataType(p.propertyType),
-    isPrimaryKey: Number(p.uniqueFlag ?? 0) === 1,
+    // OW-003：主键与唯一性两个独立标识，各自读自己的列（修复前 isPrimaryKey 读 uniqueFlag 属语义混淆）
+    isPrimaryKey: Number(p.primaryKeyFlag ?? 0) === 1,
+    isUnique: Number(p.uniqueFlag ?? 0) === 1,
     description: p.description || '',
     required: Number(p.requiredFlag ?? 0) === 1,
     searchable: Number(p.searchableFlag ?? 0) === 1,
@@ -351,17 +406,25 @@ export function mapEntityToObjectType(
 export function mapRelationshipToLinkType(rel: OntologyRelationship): LinkType {
   const cardinality =
     rel.relationshipType === 'ONE_TO_ONE' ? '1:1'
-      : rel.relationshipType === 'MANY_TO_MANY' ? 'N:N'
-        : '1:N';
+      : rel.relationshipType === 'MANY_TO_ONE' ? 'N:1'
+        : rel.relationshipType === 'MANY_TO_MANY' ? 'M:N'
+          : '1:N';
   return {
     id: String(rel.id),
     displayName: rel.name || `${rel.sourceEntityId}→${rel.targetEntityId}`,
     apiName: rel.code || '',
-    description: '',
+    // OW-004：描述与映射键不再固定为空（修复前三者恒空，关系语义丢失）
+    description: rel.description || '',
     sourceObjectType: rel.sourceEntityId,
     targetObjectType: rel.targetEntityId,
     cardinality: cardinality as LinkType['cardinality'],
-    mapping: { type: 'foreign_key', foreignKeyMapping: { sourceKey: '', targetKey: '' } },
+    mapping: {
+      type: 'foreign_key',
+      foreignKeyMapping: {
+        sourceKey: rel.sourceKey || '',
+        targetKey: rel.targetKey || '',
+      },
+    },
   };
 }
 

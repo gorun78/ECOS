@@ -110,7 +110,10 @@ public class BeliefDao extends JdbcTemplateDaoSupport {
         try {
             return jdbcTemplate.queryForMap(
                 "SELECT id, variable_name, domain, status, version, lifecycle_state, " +
-                "probability, prob_kind, calibration_ref, model_ref, scope_ref, as_of_time, update_time " +
+                "probability, prob_kind, calibration_ref, model_ref, scope_ref, as_of_time, update_time, " +
+                // TASK-009：证据链/主体（任意信念可查看证据与适用条件；反证从证据表反查）
+                // + 来源追踪（scenario_id/mind_id 原值回传，缺省即 null 不伪造）
+                "last_evidence_id, subject_type, subject_id, scenario_id, mind_id " +
                 "FROM ecos_cognitive_belief WHERE id = ? AND is_deleted = 0", id);
         } catch (EmptyResultDataAccessException e) {
             return null;

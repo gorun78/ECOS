@@ -25,13 +25,19 @@ public class KnowledgeGraphController {
     @Autowired
     private KnowledgeGraphService kgService;
 
+    /** TASK-007：图谱质量检查服务（只读治理端点）。 */
+    @Autowired
+    private com.chinacreator.gzcm.engine.kb.dao.KnowledgeGraphQualityDao graphQualityService;
+
     @GetMapping("/graph")
     public ApiResponse<Map<String, Object>> getGraph(
             @RequestParam(required = false) String domain,
-            @RequestParam(required = false) List<String> categoryIds) {
+            @RequestParam(required = false) List<String> categoryIds,
+            @RequestParam(required = false) Integer limit) {
         try {
             // PMO-C T3: categoryIds 为空 = 全量（与既有行为一致）；非空 = 按分类白名单过滤
-            Map<String, Object> graph = kgService.getGraph(domain, categoryIds);
+            // TASK-003：limit 节点上限（≤0/null = 全量；硬上限 2000，服务端截断 + 悬空边裁剪）
+            Map<String, Object> graph = kgService.getGraph(domain, categoryIds, limit);
             return ApiResponse.success(graph);
         } catch (Exception e) {
             log.error("Failed to fetch knowledge graph: {}", e.getMessage(), e);
@@ -118,5 +124,32 @@ public class KnowledgeGraphController {
         info.put("source", source);
         info.put("status", source.startsWith("PostgreSQL") ? "ok" : "degraded");
         return ApiResponse.success(info);
+    }
+
+    /**
+     * TASK-007（2026-12-03）：图谱质量检查（孤立节点/悬空边/未挂类型/重复标签/
+     * 版本落后/不可追溯），返回逐项计数与样本（只读治理端点）。
+     */
+    @GetMapping("/graph/quality")
+    public ApiResponse<Map<String, Object>> graphQuality(
+            @RequestParam(required = false) String domain) {
+        try {
+            return ApiResponse.success(graphQualityService.check(domain));
+        } catch (Exception e) {
+            log.error("图谱质量检查失败: {}", e.getMessage(), e);
+            return ApiResponse.internalError("图谱质量检查失败");
+        }
+    }
+
+    /** TASK-007：本体版本变化影响识别（版本落后的图实例清单）。 */
+    @GetMapping("/graph/ontology-impact")
+    public ApiResponse<Map<String, Object>> ontologyVersionImpact(
+            @RequestParam String ontologyId) {
+        try {
+            return ApiResponse.success(graphQualityService.ontologyVersionImpact(ontologyId));
+        } catch (Exception e) {
+            log.error("本体版本影响识别失败: {}", e.getMessage(), e);
+            return ApiResponse.internalError("本体版本影响识别失败");
+        }
     }
 }

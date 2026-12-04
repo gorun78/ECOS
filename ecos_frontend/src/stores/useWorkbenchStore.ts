@@ -41,6 +41,7 @@ import {
   fetchRelationships,
   createRelationship as apiCreateRelationship,
   deleteRelationship as apiDeleteRelationship,
+  toBackendPropertyType,
 } from "../services/ontologyApi";
 import { extractDomainsFromKG } from "../adapters/domainAdapter";
 import { fetchDatanetResourcesAll, fetchDatanetPreview } from "../services/datanetMetadataApi";
@@ -502,7 +503,11 @@ export const useWorkbenchStore = create<WorkbenchState>()(
       ) => {
         set({ error: null });
         try {
-          const newProp = await apiCreateProperty(entityId, data);
+          // OW-005：写侧统一转换前端小写 dataType → 后端大写枚举（此前直接透传小写）
+          const newProp = await apiCreateProperty(entityId, {
+            ...data,
+            propertyType: toBackendPropertyType(data.propertyType),
+          });
 
           set((state) => {
             const existing = state.properties[entityId] || [];
@@ -541,7 +546,11 @@ export const useWorkbenchStore = create<WorkbenchState>()(
       ) => {
         set({ error: null });
         try {
-          const updated = await apiUpdateProperty(entityId, propId, data);
+          // OW-005：写侧统一转换（对齐创建腿）
+          const updated = await apiUpdateProperty(entityId, propId, {
+            ...data,
+            propertyType: toBackendPropertyType(data.propertyType),
+          });
 
           set((state) => {
             const existing = state.properties[entityId] || [];

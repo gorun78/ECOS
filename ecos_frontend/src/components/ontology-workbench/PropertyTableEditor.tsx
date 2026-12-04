@@ -311,6 +311,16 @@ export default function PropertyTableEditor({ entityId }: PropertyTableEditorPro
 
   return (
     <div>
+      {/* OW-008：属性操作错误条（store.error 此前只写不渲 ⇒ 实际静默）
+          配色走 useTheme danger token（§七 禁结构字面色） */}
+      {store.error && (
+        <div
+          role="alert"
+          className={`mb-2 px-2 py-1.5 rounded text-[11px] border ${styles.dangerBg} ${styles.dangerText} ${styles.dangerBorder}`}
+        >
+          {store.error}
+        </div>
+      )}
       {/* 头部操作栏 */}
       <div className="flex items-center justify-between mb-3">
         <h4 className={`text-[11px] font-semibold ${styles.text} flex items-center gap-1.5`}>

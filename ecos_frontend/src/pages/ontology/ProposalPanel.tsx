@@ -172,7 +172,9 @@ export default function ProposalPanel({
       description: p.description || '',
       propertyType: String(p.dataType || 'string').toUpperCase(),
       requiredFlag: p.required ? 1 : 0,
-      uniqueFlag: p.isPrimaryKey ? 1 : 0,
+      // OW-003：主键与唯一性分别写自己的列（修复前 isPrimaryKey 被写进 uniqueFlag）
+      uniqueFlag: p.isUnique ? 1 : 0,
+      primaryKeyFlag: p.isPrimaryKey ? 1 : 0,
       searchableFlag: p.searchable ? 1 : 0,
     };
     if (withId) {

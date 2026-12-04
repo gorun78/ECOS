@@ -715,3 +715,53 @@ export function retryImport(id: string) {
     /* noop */
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TASK-006（2026-12-03）：文档版本生命周期（Document → DocumentVersion → Chunk → Embedding）
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface DocVersion {
+  id: string;
+  doc_id: string;
+  version_no: number;
+  object_key?: string;
+  original_file_name?: string;
+  content_hash?: string;
+  parse_status?: string;
+  is_current?: boolean;
+  create_time?: string;
+  [key: string]: unknown;
+}
+
+export interface StaleEmbeddingReport {
+  docId: string;
+  currentVersion: number;
+  staleCount: number;
+  items: Array<Record<string, unknown>>;
+}
+
+/** 文档版本列表（倒序）。 */
+export async function fetchDocVersions(docId: string, limit = 20): Promise<DocVersion[]> {
+  return apiFetchData<DocVersion[]>(
+    `${KNOWLEDGE_BASE}/docs/${encodeURIComponent(docId)}/versions?limit=${limit}`,
+  );
+}
+
+/** 登记新版本（旧版本自动退位；同一事务）。 */
+export async function registerDocVersion(
+  docId: string,
+  body: { objectKey?: string; originalFileName?: string; contentHash?: string; domain?: string; operator?: string },
+): Promise<{ previousVersion: number; currentVersion: number }> {
+  return apiFetchData(`${KNOWLEDGE_BASE}/docs/${encodeURIComponent(docId)}/versions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+/** 失效向量识别（旧版本 chunk 上的向量）。 */
+export async function fetchStaleEmbeddings(docId: string): Promise<StaleEmbeddingReport> {
+  return apiFetchData<StaleEmbeddingReport>(
+    `${KNOWLEDGE_BASE}/docs/${encodeURIComponent(docId)}/stale-embeddings`,
+  );
+}

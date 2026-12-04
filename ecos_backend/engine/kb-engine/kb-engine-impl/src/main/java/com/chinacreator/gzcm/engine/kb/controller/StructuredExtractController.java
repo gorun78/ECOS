@@ -33,6 +33,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -205,19 +206,24 @@ public class StructuredExtractController {
         int offset = (safePageNum - 1) * safePageSize;
         List<Map<String, Object>> rows;
         try {
-            rows = queryService.listWatermarkRows(safePageSize, offset);
+            // TASK-011：改读真实审计台账（此前把水位行投影成恒 SUCCESS 的假作业记录）
+            rows = queryService.listAuditJobs(safePageSize, offset);
         } catch (DataAccessException e) {
-            log.warn("E4 查询抽取水位失败（表未建或不可访问）: {}", e.getMessage());
+            log.warn("E4 查询抽取审计台账失败（表未建或不可访问）: {}", e.getMessage());
             return ApiResponse.success(new ArrayList<>());
         }
         List<StructuredExtractJobVO> out = new ArrayList<>(rows.size());
         for (Map<String, Object> row : rows) {
             StructuredExtractJobVO vo = new StructuredExtractJobVO();
-            vo.setJobId(null);
-            vo.setMode(KnowledgeExtractRunService.MODE_INCREMENTAL);
-            vo.setStatus("SUCCESS");
-            vo.setStartedAt(formatTs(row.get("updated_at")));
-            vo.setDurationMs(null);
+            vo.setJobId(row.get("job_id") != null ? String.valueOf(row.get("job_id"))
+                    : (row.get("task_id") != null ? String.valueOf(row.get("task_id")) : null));
+            vo.setMode(row.get("mode") != null ? String.valueOf(row.get("mode"))
+                    : KnowledgeExtractRunService.MODE_INCREMENTAL);
+            // 真实状态（PENDING/RUNNING/SUCCESS/FAILED 由审计写入方决定），缺失时显式 UNKNOWN
+            vo.setStatus(row.get("status") != null ? String.valueOf(row.get("status")) : "UNKNOWN");
+            vo.setStartedAt(formatTs(row.get("created_at")));
+            Object d = row.get("duration_ms");
+            vo.setDurationMs(d instanceof Number ? ((Number) d).longValue() : null);
             out.add(vo);
         }
         return ApiResponse.success(out);
@@ -232,6 +238,33 @@ public class StructuredExtractController {
      * NOT_FOUND + detail 说明原因；若 kg_sync_log 中确有同前缀记录（未来批次或 Sync 侧
      * 落地），则返回对应 status + op / errorMessage / report 摘要。</p>
      */
+    /** TASK-011：作业状态全量聚合（只增不改；前端 KPI 用，替代「只统计前 5 条」）。 */
+    @GetMapping("/jobs/stats")
+    public ApiResponse<Map<String, Object>> jobStats() {
+        try {
+            List<Map<String, Object>> rows = queryService.countJobsByStatus();
+            Map<String, Long> byStatus = new LinkedHashMap<>();
+            long total = 0L;
+            for (Map<String, Object> row : rows) {
+                String st = row.get("status") != null ? String.valueOf(row.get("status")).toLowerCase() : "unknown";
+                Object c = row.get("cnt");
+                long n = c instanceof Number ? ((Number) c).longValue() : 0L;
+                byStatus.merge(st, n, Long::sum);
+                total += n;
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("total", total);
+            out.put("byStatus", byStatus);
+            out.put("running", byStatus.getOrDefault("running", 0L) + byStatus.getOrDefault("in_progress", 0L));
+            out.put("source", "ecos_kb_extract_audit");
+            return ApiResponse.success(out);
+        } catch (DataAccessException e) {
+            log.warn("E4 作业状态聚合失败（表未建或不可访问）: {}", e.getMessage());
+            return ApiResponse.success(Map.of("total", 0, "byStatus", Map.of(), "running", 0,
+                    "source", "ecos_kb_extract_audit", "degraded", true));
+        }
+    }
+
     @GetMapping("/jobs/{jobId}")
     public ApiResponse<StructuredExtractJobDetailVO> getJob(@PathVariable String jobId) {
         if (jobId == null || !jobId.startsWith(KnowledgeExtractRunService.JOB_ID_PREFIX)) {

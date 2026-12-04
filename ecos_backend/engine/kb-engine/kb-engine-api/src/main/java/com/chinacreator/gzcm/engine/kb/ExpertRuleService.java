@@ -19,5 +19,10 @@ public interface ExpertRuleService {
 
     Map<String, Object> executeRule(String ruleId, Map<String, Object> context);
 
+    /** TASK-002⑥（只增不改）：规则执行记录（含规则版本、结果、错误码），新→旧。 */
+    default List<Map<String, Object>> listExecutions(String ruleId, int limit) {
+        return List.of();
+    }
+
     int batchImport(List<ExpertRule> rules);
 }

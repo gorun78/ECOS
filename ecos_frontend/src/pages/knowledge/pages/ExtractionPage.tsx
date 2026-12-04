@@ -25,6 +25,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ONTOLOGY_MAPPINGS_BASE } from '../../../services/ontology/ontologyMappingApi';
+import { KNOWLEDGE_BASE } from '../../../api/knowledgeClient';
 import {
   AlertCircle, ArrowDownUp, Boxes, Check, FileUp, Loader2,
   Layers, Send, Sparkles, ScanEye, Scissors, Network,
@@ -132,7 +133,7 @@ export default function ExtractionPage() {
     setSnapMsg(null);
     try {
       const r = await apiFetchData<{ entityCount?: number; relationCount?: number; versionNo?: string }>(
-        '/api/v1/knowledge/extract/ontology-snapshot/rebuild',
+        `${KNOWLEDGE_BASE}/extract/ontology-snapshot/rebuild`,
         { method: 'POST', body: JSON.stringify({ ontologyId: oid }) },
       );
       setSnapMsg({

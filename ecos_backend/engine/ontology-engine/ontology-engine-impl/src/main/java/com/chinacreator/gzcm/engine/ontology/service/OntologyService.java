@@ -184,6 +184,43 @@ public class OntologyService {
         });
     }
 
+    /** OW-001：父对象归属校验失败（跨本体/跨实体伪造父 ID）。 */
+    public static class OwnershipViolationException extends RuntimeException {
+        public OwnershipViolationException(String message) { super(message); }
+    }
+
+    /**
+     * OW-001：校验实体确属给定本体（ontologyId 空 = 不校验，兼容域-scoped 调用）。
+     *
+     * @throws OwnershipViolationException 实体不存在或不属于该本体
+     */
+    private OntologyEntity requireEntityOwnedBy(String entityId, String ontologyId) {
+        OntologyEntity entity = repository.findEntityById(entityId)
+            .orElseThrow(() -> new OwnershipViolationException("ONT-001: Entity '" + entityId + "' not found"));
+        if (ontologyId != null && !ontologyId.isBlank()
+                && !ontologyId.equals(entity.getOntologyId())) {
+            throw new OwnershipViolationException(
+                "ONT-403: Entity '" + entityId + "' does not belong to ontology '" + ontologyId + "'");
+        }
+        return entity;
+    }
+
+    /**
+     * OW-001：更新实体 — 先校验归属（路径 ontologyId ↔ entityId），再修改；
+     * 校验与修改在同一请求线程内紧邻执行（无事务下的最小竞态窗口，见 OW-006 说明）。
+     */
+    public Optional<OntologyEntityVO> updateEntityOwned(String ontologyId, String entityId, OntologyEntitySaveDTO dto) {
+        requireEntityOwnedBy(entityId, ontologyId);
+        return updateEntity(entityId, dto);
+    }
+
+    /** OW-001：删除实体 — 归属校验后级联（归属校验与级联在同一事务内，见 {@link #deleteEntity}）。 */
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public boolean deleteEntityOwned(String ontologyId, String entityId) {
+        requireEntityOwnedBy(entityId, ontologyId);
+        return deleteEntity(entityId);
+    }
+
     public Optional<OntologyEntityVO> updateEntity(String entityId, OntologyEntitySaveDTO dto) {        return repository.findEntityById(entityId).map(existing -> {
             repository.updateEntity(entityId, dto.getCode(), dto.getName(),
                 dto.getDescription(), dto.getEntityType());
@@ -241,7 +278,90 @@ public class OntologyService {
             .collect(Collectors.toList());
     }
 
+    /** OW-003/OW-007：按属性 ID 回读完整 VO（验收测试与详情端点共用）。 */
+    public OntologyPropertyVO findPropertyVO(String propId) {
+        return repository.findPropertyById(propId).map(this::propToVO).orElse(null);
+    }
+
+    /** OW-004：按关系 ID 回读完整 VO。 */
+    public OntologyRelationshipVO findRelationshipVO(String relId) {
+        return repository.findRelationshipById(relId).map(this::relToVO).orElse(null);
+    }
+
+    /** OW-010：双列一致性检查（只读；limit 收敛 1..500）。 */
+    public List<Map<String, Object>> findDomainInconsistencies(int limit) {
+        int safe = Math.min(Math.max(limit, 1), 500);
+        return repository.findDomainInconsistencies(safe);
+    }
+
+    /** OW-010：带归属校验的改域（写侧保证双列同写，漂移消除）。 */
+    public boolean updateEntityDomainOwned(String ontologyId, String entityId, String domainId) {
+        // ontologyId 为空仅校验实体存在（requireEntityOwnedBy 对空 ontologyId 跳过归属分支）
+        requireEntityOwnedBy(entityId, ontologyId);
+        return repository.updateEntityDomain(entityId, domainId) > 0;
+    }
+
+    /**
+     * OW-001：属性更新 — 校验属性确属路径 entityId，再全字段更新（OW-003/OW-007）。
+     *
+     * @throws OwnershipViolationException 属性不存在或不属于该实体
+     */
+    public OntologyPropertyVO updatePropertyOwned(String entityId, String propId, OntologyPropertySaveDTO dto) {
+        OntologyProperty existing = repository.findPropertyById(propId)
+            .orElseThrow(() -> new OwnershipViolationException("ONT-001: Property '" + propId + "' not found"));
+        if (entityId != null && !entityId.isBlank() && !entityId.equals(existing.getEntityId())) {
+            throw new OwnershipViolationException(
+                "ONT-403: Property '" + propId + "' does not belong to entity '" + entityId + "'");
+        }
+        OntologyProperty patch = new OntologyProperty();
+        patch.setCode(dto.getCode());
+        patch.setName(dto.getName());
+        patch.setDescription(dto.getDescription());
+        patch.setPropertyType(dto.getPropertyType());
+        patch.setRequiredFlag(dto.getRequiredFlag() != null ? dto.getRequiredFlag() : 0);
+        patch.setSearchableFlag(dto.getSearchableFlag() != null ? dto.getSearchableFlag() : 0);
+        patch.setUniqueFlag(dto.getUniqueFlag() != null ? dto.getUniqueFlag() : 0);
+        patch.setPrimaryKeyFlag(dto.getPrimaryKeyFlag() != null ? dto.getPrimaryKeyFlag() : 0);
+        patch.setEnumValues(dto.getEnumValues());
+        patch.setDefaultValue(dto.getDefaultValue());
+        patch.setValidationRule(dto.getValidationRule());
+        patch.setRefEntityCode(dto.getRefEntityCode());
+        patch.setMaxLength(dto.getMaxLength());
+        patch.setMinValue(dto.getMinValue());
+        patch.setMaxValue(dto.getMaxValue());
+        patch.setFunctionType(dto.getFunctionType());
+        patch.setFunctionExpression(dto.getFunctionExpression());
+        repository.updatePropertyFull(propId, patch);
+        return repository.findPropertyById(propId).map(this::propToVO).orElse(null);
+    }
+
+    /** OW-001：属性删除 — 校验属性确属路径 entityId。 */
+    public boolean deletePropertyOwned(String entityId, String propId) {
+        OntologyProperty existing = repository.findPropertyById(propId)
+            .orElseThrow(() -> new OwnershipViolationException("ONT-001: Property '" + propId + "' not found"));
+        if (entityId != null && !entityId.isBlank() && !entityId.equals(existing.getEntityId())) {
+            throw new OwnershipViolationException(
+                "ONT-403: Property '" + propId + "' does not belong to entity '" + entityId + "'");
+        }
+        return repository.deleteProperty(propId) > 0;
+    }
+
+    /** OW-001：关系删除 — 校验关系确属路径 entityId（source 或 target 任一端）。 */
+    public boolean deleteRelationshipOwned(String entityId, String relId) {
+        OntologyRelationship existing = repository.findRelationshipById(relId)
+            .orElseThrow(() -> new OwnershipViolationException("ONT-001: Relationship '" + relId + "' not found"));
+        if (entityId != null && !entityId.isBlank()
+                && !entityId.equals(existing.getSourceEntityId())
+                && !entityId.equals(existing.getTargetEntityId())) {
+            throw new OwnershipViolationException(
+                "ONT-403: Relationship '" + relId + "' does not involve entity '" + entityId + "'");
+        }
+        return deleteRelationship(relId);
+    }
+
     public OntologyPropertyVO createProperty(String entityId, OntologyPropertySaveDTO dto) {
+        // OW-001：创建属性前校验实体存在（避免给不存在实体挂属性）
+        requireEntityOwnedBy(entityId, null);
         OntologyProperty prop = new OntologyProperty();
         String id = nextId("prop", "ecos_ontology_property");
         prop.setId(id);
@@ -253,6 +373,7 @@ public class OntologyService {
         prop.setRequiredFlag(dto.getRequiredFlag() != null ? dto.getRequiredFlag() : 0);
         prop.setSearchableFlag(dto.getSearchableFlag() != null ? dto.getSearchableFlag() : 0);
         prop.setUniqueFlag(dto.getUniqueFlag() != null ? dto.getUniqueFlag() : 0);
+        prop.setPrimaryKeyFlag(dto.getPrimaryKeyFlag() != null ? dto.getPrimaryKeyFlag() : 0);
         prop.setSortOrder(1);
         prop.setEnumValues(dto.getEnumValues() != null ? dto.getEnumValues() : "");
         prop.setDefaultValue(dto.getDefaultValue() != null ? dto.getDefaultValue() : "");
@@ -303,7 +424,23 @@ public class OntologyService {
         return loaded;
     }
 
+    /** OW-004：关系类型闭集（OW-004 验收：未知枚举显式报错，不默认降级为 ONE_TO_MANY）。 */
+    public static final java.util.Set<String> VALID_RELATIONSHIP_TYPES = java.util.Set.of(
+        "ONE_TO_ONE", "ONE_TO_MANY", "MANY_TO_ONE", "MANY_TO_MANY");
+
     public OntologyRelationshipVO createRelationship(String sourceEntityId, OntologyRelationshipSaveDTO dto) {
+        // OW-001：源实体必须存在；目标实体必须存在且与源实体属于同一本体（禁跨本体连边）
+        OntologyEntity source = requireEntityOwnedBy(sourceEntityId, null);
+        String targetId = dto.getTargetEntityId();
+        if (targetId == null || targetId.isBlank()) {
+            throw new IllegalArgumentException("ONT-002: targetEntityId 不能为空");
+        }
+        OntologyEntity target = requireEntityOwnedBy(targetId, null);
+        if (source.getOntologyId() != null && target.getOntologyId() != null
+                && !source.getOntologyId().equals(target.getOntologyId())) {
+            throw new OwnershipViolationException("ONT-403: 跨本体关系禁止——source 属本体 '"
+                    + source.getOntologyId() + "'，target 属本体 '" + target.getOntologyId() + "'");
+        }
         OntologyRelationship rel = new OntologyRelationship();
         String id = nextId("rel", "ecos_ontology_relationship");
         rel.setId(id);
@@ -311,7 +448,16 @@ public class OntologyService {
         rel.setTargetEntityId(dto.getTargetEntityId() != null ? dto.getTargetEntityId() : "");
         rel.setCode(dto.getCode() != null ? dto.getCode() : "");
         rel.setName(dto.getName() != null ? dto.getName() : "");
-        rel.setRelationshipType(dto.getRelationshipType() != null ? dto.getRelationshipType() : "ONE_TO_MANY");
+        // V385（OW-004）：描述与映射键不再丢弃；未知关系类型显式拒绝（禁静默降级为 ONE_TO_MANY）
+        rel.setDescription(dto.getDescription());
+        rel.setSourceKey(dto.getSourceKey());
+        rel.setTargetKey(dto.getTargetKey());
+        String relType = dto.getRelationshipType();
+        if (relType != null && !relType.isBlank() && !VALID_RELATIONSHIP_TYPES.contains(relType)) {
+            throw new IllegalArgumentException("ONT-030: 未知关系类型 '" + relType
+                    + "'（合法值: " + VALID_RELATIONSHIP_TYPES + "）");
+        }
+        rel.setRelationshipType(relType != null && !relType.isBlank() ? relType : "ONE_TO_MANY");
         try {
             repository.insertRelationship(rel);
         } catch (DuplicateKeyException e) {
@@ -428,6 +574,7 @@ public class OntologyService {
         vo.setRequiredFlag(p.getRequiredFlag());
         vo.setSearchableFlag(p.getSearchableFlag());
         vo.setUniqueFlag(p.getUniqueFlag());
+        vo.setPrimaryKeyFlag(p.getPrimaryKeyFlag());
         vo.setSortOrder(p.getSortOrder());
         vo.setEnumValues(p.getEnumValues());
         vo.setDefaultValue(p.getDefaultValue());
@@ -451,6 +598,9 @@ public class OntologyService {
         vo.setCode(r.getCode());
         vo.setName(r.getName());
         vo.setRelationshipType(r.getRelationshipType());
+        vo.setDescription(r.getDescription());
+        vo.setSourceKey(r.getSourceKey());
+        vo.setTargetKey(r.getTargetKey());
         vo.setCreatedAt(r.getCreatedAt() != null ? r.getCreatedAt().toString() : null);
         return vo;
     }
@@ -559,7 +709,13 @@ public class OntologyService {
      * UPDATE SET is_deleted=1, status='ARCHIVED'。Wave31OntologyConvergenceTest C1
      * verify(ontRepo).deletePropertiesByEntity / deleteRelationshipsByEntity /
      * deleteActionsByEntity / deleteEntity 4 次调用零改动仍 PASS。
+     *
+     * <p><b>OW-006（2026-12-03）</b>：此前 4 步各自 autocommit——任一步失败会留下
+     * 「属性/关系已软删、实体仍 ACTIVE」的半删状态。现由 {@code @Transactional(rollbackFor=Exception.class)}
+     * 包住（事务管理器 = runtime-core {@code MyBatisConfig#transactionManager}，
+     * Controller → Service 跨 Bean 调用经代理生效；同 Bean 内部调用不经此方法时不含事务）。</p>
      */
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public boolean deleteEntity(String entityId) {
         Optional<OntologyEntity> existing = repository.findEntityById(entityId);
         if (existing.isEmpty()) return false;
@@ -590,6 +746,8 @@ public class OntologyService {
         prop.setRequiredFlag(toInt(body.getOrDefault("requiredFlag", 0)));
         prop.setSearchableFlag(toInt(body.getOrDefault("searchableFlag", 0)));
         prop.setUniqueFlag(toInt(body.getOrDefault("uniqueFlag", 0)));
+        // OW-003：主键与唯一性各自独立（旧 Map 路径此前无主键列）
+        prop.setPrimaryKeyFlag(toInt(body.getOrDefault("primaryKeyFlag", 0)));
         prop.setSortOrder(1);
         prop.setEnumValues(String.valueOf(body.getOrDefault("enumValues", "")));
         prop.setDefaultValue(String.valueOf(body.getOrDefault("defaultValue", "")));
@@ -629,8 +787,27 @@ public class OntologyService {
             Double maxValue = body.containsKey("maxValue") ? toDouble(body.get("maxValue")) : null;
             String functionType = body.containsKey("functionType") ? String.valueOf(body.get("functionType")) : null;
             String functionExpression = body.containsKey("functionExpression") ? String.valueOf(body.get("functionExpression")) : null;
-            repository.updateProperty(propId, code, name, description, propertyType, requiredFlag, searchableFlag, uniqueFlag,
-                functionType, functionExpression);
+            Integer primaryKeyFlag = body.containsKey("primaryKeyFlag") ? toInt(body.get("primaryKeyFlag")) : null;
+            // OW-003/OW-007：旧 Map 路径升级为全字段更新（此前 primaryKeyFlag 等元字段被静默丢弃）
+            OntologyProperty patch = new OntologyProperty();
+            patch.setCode(code);
+            patch.setName(name);
+            patch.setDescription(description);
+            patch.setPropertyType(propertyType);
+            patch.setRequiredFlag(requiredFlag == null ? 0 : requiredFlag);
+            patch.setSearchableFlag(searchableFlag == null ? 0 : searchableFlag);
+            patch.setUniqueFlag(uniqueFlag == null ? 0 : uniqueFlag);
+            patch.setPrimaryKeyFlag(primaryKeyFlag == null ? 0 : primaryKeyFlag);
+            patch.setEnumValues(enumValues);
+            patch.setDefaultValue(defaultValue);
+            patch.setValidationRule(validationRule);
+            patch.setRefEntityCode(refEntityCode);
+            patch.setMaxLength(maxLength);
+            patch.setMinValue(minValue);
+            patch.setMaxValue(maxValue);
+            patch.setFunctionType(functionType);
+            patch.setFunctionExpression(functionExpression);
+            repository.updatePropertyFull(propId, patch);
             return repository.findPropertyById(propId).map(this::propToMap).orElse(null);
         });
     }
@@ -661,7 +838,16 @@ public class OntologyService {
         rel.setTargetEntityId(String.valueOf(body.getOrDefault("targetEntityId", "")));
         rel.setCode(String.valueOf(body.getOrDefault("code", "")));
         rel.setName(String.valueOf(body.getOrDefault("name", "")));
-        rel.setRelationshipType(String.valueOf(body.getOrDefault("relationshipType", "ONE_TO_MANY")));
+        // OW-004：旧 Map 路径同步落描述与映射键（此前丢失）
+        rel.setDescription(body.containsKey("description") ? String.valueOf(body.get("description")) : null);
+        rel.setSourceKey(body.containsKey("sourceKey") ? String.valueOf(body.get("sourceKey")) : null);
+        rel.setTargetKey(body.containsKey("targetKey") ? String.valueOf(body.get("targetKey")) : null);
+        String mapRelType = body.containsKey("relationshipType") ? String.valueOf(body.get("relationshipType")) : null;
+        if (mapRelType != null && !mapRelType.isBlank() && !VALID_RELATIONSHIP_TYPES.contains(mapRelType)) {
+            throw new IllegalArgumentException("ONT-030: 未知关系类型 '" + mapRelType
+                    + "'（合法值: " + VALID_RELATIONSHIP_TYPES + "）");
+        }
+        rel.setRelationshipType(mapRelType != null && !mapRelType.isBlank() ? mapRelType : "ONE_TO_MANY");
         try {
             repository.insertRelationship(rel);
         } catch (DuplicateKeyException e) {
@@ -712,6 +898,7 @@ public class OntologyService {
         m.put("requiredFlag", p.getRequiredFlag());
         m.put("searchableFlag", p.getSearchableFlag());
         m.put("uniqueFlag", p.getUniqueFlag());
+        m.put("primaryKeyFlag", p.getPrimaryKeyFlag());
         m.put("sortOrder", p.getSortOrder());
         m.put("enumValues", p.getEnumValues());
         m.put("defaultValue", p.getDefaultValue());
@@ -735,6 +922,10 @@ public class OntologyService {
         m.put("code", r.getCode());
         m.put("name", r.getName());
         m.put("relationshipType", r.getRelationshipType());
+        // OW-004：Map 输出补齐描述与映射键（此前前端拿到恒空）
+        m.put("description", r.getDescription());
+        m.put("sourceKey", r.getSourceKey());
+        m.put("targetKey", r.getTargetKey());
         m.put("createdAt", r.getCreatedAt() != null ? r.getCreatedAt().toString() : null);
         return m;
     }

@@ -43,6 +43,7 @@ import {
   type KnowledgeTabId,
   type ActivePage,
   ACTIVE_PAGES,
+  KNOWLEDGE_BUSINESS_ENTRIES,
   ACTIVE_PAGE_I18N_KEYS,
   ACTIVE_PAGE_ICONS,
   DEPRECATED_TABS,
@@ -247,16 +248,18 @@ export default function KnowledgeView({ onBack, activeTab: controlledTab }: Know
             </div>
           </div>
 
-          {/* [Knowledge Workbench] 6 平铺 Page（F1 主侧栏） */}
+          {/* [Knowledge Workbench] TASK-010：四业务入口分组（路由与深链不变） */}
           <div className="flex-1 overflow-y-auto py-2 px-2 space-y-1">
-            <div className={sectionLabelClass}>
-              {t('knowledge.nav.section_workbench')}
-            </div>
-            {ACTIVE_PAGES.map(page => {
-              const isActive = activePage === page && route.kind === 'page';
-              const Icon = ACTIVE_PAGE_ICONS[page];
-              return renderPageNav(page, isActive, Icon);
-            })}
+            {KNOWLEDGE_BUSINESS_ENTRIES.map(entry => (
+              <div key={entry.id}>
+                <div className={sectionLabelClass}>{t(entry.i18nKey)}</div>
+                {entry.pages.map(page => {
+                  const isActive = activePage === page && route.kind === 'page';
+                  const Icon = ACTIVE_PAGE_ICONS[page];
+                  return renderPageNav(page, isActive, Icon);
+                })}
+              </div>
+            ))}
           </div>
 
           {/* 侧栏底部：引擎配置（与数据工作台引擎配置同款，靠底展示） */}

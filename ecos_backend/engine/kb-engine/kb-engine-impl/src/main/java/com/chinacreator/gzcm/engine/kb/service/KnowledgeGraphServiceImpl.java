@@ -55,8 +55,21 @@ public class KnowledgeGraphServiceImpl implements KnowledgeGraphService {
         return getGraph(domain, null);
     }
 
+    /** TASK-003：节点上限硬保护（防一次拉全图拖垮页面/服务端）。 */
+    public static final int GRAPH_LIMIT_HARD_MAX = 2000;
+
     @Override
     public Map<String, Object> getGraph(String domain, List<String> categoryIds) {
+        return getGraph(domain, categoryIds, null);
+    }
+
+    /**
+     * TASK-003：带 limit 的图谱查询。
+     * <p>limit 正数时节点截断（保序：库序前 N），边仅保留两端都在节点集内的（不返回悬空边），
+     * 并附 {@code truncated/totalNodes/limit} 元数据；limit ≤ 0 / null 全量（兼容旧行为）。</p>
+     */
+    @Override
+    public Map<String, Object> getGraph(String domain, List<String> categoryIds, Integer limit) {
         try {
             List<KnowledgeNode> nodes = domain != null ? nodeMapper.findByDomain(domain) : nodeMapper.findAll();
             List<KnowledgeEdge> edges = edgeMapper.findAll();
@@ -87,9 +100,36 @@ public class KnowledgeGraphServiceImpl implements KnowledgeGraphService {
                 nodes = filteredNodes;
                 edges = filteredEdges;
             }
+            // TASK-003：节点数量上限
+            int totalNodes = nodes.size();
+            boolean truncated = false;
+            if (limit != null && limit > 0) {
+                int cap = Math.min(limit, GRAPH_LIMIT_HARD_MAX);
+                if (nodes.size() > cap) {
+                    nodes = new ArrayList<>(nodes.subList(0, cap));
+                    truncated = true;
+                    Set<String> keptIds = new HashSet<>();
+                    for (KnowledgeNode n : nodes) {
+                        keptIds.add(n.getId());
+                    }
+                    List<KnowledgeEdge> trimmed = new ArrayList<>(edges.size());
+                    for (KnowledgeEdge e : edges) {
+                        if (e != null && keptIds.contains(e.getSourceNodeId())
+                                && keptIds.contains(e.getTargetNodeId())) {
+                            trimmed.add(e);
+                        }
+                    }
+                    edges = trimmed;
+                }
+            }
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("nodes", nodes);
             result.put("edges", edges);
+            result.put("totalNodes", totalNodes);
+            result.put("truncated", truncated);
+            if (limit != null && limit > 0) {
+                result.put("limit", Math.min(limit, GRAPH_LIMIT_HARD_MAX));
+            }
             return result;
         } catch (Exception e) {
             log.error("Failed to fetch graph from PG: {}", e.getMessage(), e);

@@ -284,8 +284,10 @@ export interface CreatePropertyDTO {
   description?: string;
   propertyType: string;
   requiredFlag?: number;
-  /** 唯一/主键标识：1=主键(唯一)，0=普通属性 */
+  /** 唯一性标志：1=值唯一（≠主键），0=不唯一 */
   uniqueFlag?: number;
+  /** 主键标志（OW-003：与 uniqueFlag 正交，禁互相转换） */
+  primaryKeyFlag?: number;
   searchableFlag?: number;
   sortOrder?: number;
   functionType?: string;
@@ -299,8 +301,10 @@ export interface UpdatePropertyDTO {
   description?: string;
   propertyType?: string;
   requiredFlag?: number;
-  /** 唯一/主键标识：1=主键(唯一)，0=普通属性 */
+  /** 唯一性标志：1=值唯一（≠主键），0=不唯一 */
   uniqueFlag?: number;
+  /** 主键标志（OW-003：与 uniqueFlag 正交，禁互相转换） */
+  primaryKeyFlag?: number;
   searchableFlag?: number;
   sortOrder?: number;
   functionType?: string;

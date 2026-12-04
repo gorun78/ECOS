@@ -88,8 +88,11 @@ public class KnowledgeLifecycleService {
             LifecycleAssetVO asset = new LifecycleAssetVO();
             asset.setId(str(row.get("id")));
             asset.setName(str(row.get("title")));
-            asset.setType("ARTICLE");
-            asset.setState(toAssetState(str(row.get("status"))));
+            // TASK-004：类型按真实来源取（knowledge_article 行 = ARTICLE；后续统一资产表扩展时由 row 带 type）
+            asset.setType(row.get("asset_type") != null ? str(row.get("asset_type")) : "ARTICLE");
+            // TASK-004：状态缺失时显式 UNKNOWN（此前兜底为 draft，等于伪造生命周期状态）
+            String rawStatus = str(row.get("status"));
+            asset.setState(rawStatus == null || rawStatus.isBlank() ? "UNKNOWN" : toAssetState(rawStatus));
             asset.setUpdatedAt(toIso(row.get("updated_at")));
             asset.setUpdatedBy(null);
             assets.add(asset);
@@ -118,9 +121,12 @@ public class KnowledgeLifecycleService {
             LifecycleAuditEntryVO entry = new LifecycleAuditEntryVO();
             entry.setId("sync-" + str(row.get("id")));
             entry.setAssetId(str(row.get("object_type")));
-            entry.setFrom("draft");
+            // TASK-005：审计条目的 from/operator 无真实数据源时显式 null（此前硬编码
+            // "draft"/"kb-engine" 属伪造审计语义）。kg_sync_log 无状态迁移列，
+            // 真实状态迁移审计待 V385 资产事件表写入方接入后以 event 投影替代。
+            entry.setFrom(row.get("from_status") != null ? str(row.get("from_status")) : null);
             entry.setTo(toStateFromRunStatus(str(row.get("status"))));
-            entry.setOperator("kb-engine");
+            entry.setOperator(row.get("operator_id") != null ? str(row.get("operator_id")) : null);
             entry.setAt(toIso(row.get("created_at")));
             entry.setAction(str(row.get("op")));
             entries.add(entry);
@@ -131,6 +137,81 @@ public class KnowledgeLifecycleService {
     }
 
     // ── 私有辅助 ──────────────────────────────────────────────
+
+    /**
+     * TASK-005：生命周期状态迁移（真实落库 + 事件留痕）。
+     *
+     * <p>状态机（闭集，非法迁移显式 400）：</p>
+     * <pre>
+     *  DRAFT → ACTIVE | ARCHIVED
+     *  ACTIVE → DEPRECATED | ARCHIVED
+     *  DEPRECATED → ACTIVE | ARCHIVED
+     *  ARCHIVED → （终态）
+     * </pre>
+     *
+     * <p>资产来源：{@code ecos_knowledge.knowledge_article}（当前唯一在册资产表）。
+     * 迁移写 article.status 并追加 {@code ecos_knowledge_asset_event} 一行；
+     * 同一事务内完成（{@code @Transactional}），事件写失败则回滚状态变更。</p>
+     */
+    public Map<String, Object> transitionAsset(String assetId, String targetStateRaw, String reason, String evidenceRef) {
+        String[] row = lifeAssetDao().requireArticle(assetId);
+        String fromState = row[0];
+        String title = row[1];
+        if (!LIFECYCLE_STATES.contains(targetStateRaw == null ? "" : targetStateRaw.trim().toLowerCase(Locale.ROOT))) {
+            throw new ValidationException("targetState 非法（合法值: " + LIFECYCLE_STATES + "）");
+        }
+        String targetState = targetStateRaw.trim().toLowerCase(Locale.ROOT);
+        if (!isTransitionAllowed(fromState.toUpperCase(Locale.ROOT), targetState.toUpperCase(Locale.ROOT))) {
+            throw new ValidationException("ONT-405: 非法状态迁移 " + fromState + " → " + targetState);
+        }
+        String operator = currentOperatorOrNull();
+        transitionTransactional(assetId, title, fromState, targetState, reason, evidenceRef, operator);
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("assetId", assetId);
+        out.put("assetName", title);
+        out.put("fromState", fromState);
+        out.put("toState", targetState);
+        out.put("operatorId", operator);
+        out.put("eventRecorded", operator == null ? "operator-null-honest" : "ok");
+        return out;
+    }
+
+    private static final java.util.Map<String, java.util.Set<String>> TRANSITIONS = java.util.Map.of(
+            "DRAFT", java.util.Set.of("ACTIVE", "ARCHIVED"),
+            "ACTIVE", java.util.Set.of("DEPRECATED", "ARCHIVED"),
+            "DEPRECATED", java.util.Set.of("ACTIVE", "ARCHIVED"),
+            "ARCHIVED", java.util.Set.of());
+
+    static boolean isTransitionAllowed(String from, String to) {
+        java.util.Set<String> allowed = TRANSITIONS.get(from);
+        return allowed != null && allowed.contains(to);
+    }
+
+    /** 操作者：取 ServiceContext.userId，缺失返回 null（不伪造 "kb-engine"）。 */
+    private String currentOperatorOrNull() {
+        try {
+            var ctx = com.chinacreator.gzcm.common.security.header.ServiceContext.current();
+            return ctx != null && ctx.getUserId() != null && !ctx.getUserId().isBlank() ? ctx.getUserId() : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public void transitionTransactional(String assetId, String title, String fromState, String toState,
+                                        String reason, String evidenceRef, String operator) {
+        int updated = lifeAssetDao().updateArticleStatus(assetId, toState);
+        if (updated == 0) {
+            throw new ValidationException("ONT-001: 资产不存在或状态已变: " + assetId);
+        }
+        lifeAssetDao().insertAssetEvent("article-" + assetId, assetId, "ARTICLE", "TRANSITION",
+                fromState, toState, operator, reason, evidenceRef);
+        log.info("生命周期迁移: {} {}→{} operator={}", assetId, fromState, toState, operator);
+    }
+
+    private com.chinacreator.gzcm.engine.kb.dao.KnowledgeLifecycleDao lifeAssetDao() {
+        return knowledgeLifecycleDao;
+    }
 
     /** 校验并归一化生命周期状态；空返回 null，非法抛 {@link ValidationException}。 */
     private String normalizeState(String status) {

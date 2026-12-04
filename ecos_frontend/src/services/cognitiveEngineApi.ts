@@ -161,6 +161,20 @@ export async function fetchBeliefs(params?: { domain?: string }) {
   return apiFetchData(`${COGNITIVE_BASE}/beliefs${q ? "?" + q : ""}`);
 }
 
+/** TASK-009（2026-12-03）：决策依据治理列表（分页只读；category 可空 = 全量）。 */
+export async function fetchDecisionBases(params?: { category?: string; pageNum?: number; pageSize?: number }) {
+  const qs = new URLSearchParams();
+  if (params?.category) qs.set("category", params.category);
+  qs.set("pageNum", String(params?.pageNum ?? 1));
+  qs.set("pageSize", String(params?.pageSize ?? 20));
+  return apiFetchData(`${COGNITIVE_BASE}/decision-basis?${qs.toString()}`);
+}
+
+/** TASK-009（2026-12-04）：决策依据单条只读解析（GET /decision-basis/{decisionId}，review 段+证据面）。 */
+export async function fetchDecisionBasisDetail(decisionId: string) {
+  return apiFetchData(`${COGNITIVE_BASE}/decision-basis/${encodeURIComponent(decisionId)}`);
+}
+
 export async function fetchBelief(id: string) {
   return apiFetchData(`${COGNITIVE_BASE}/beliefs/${encodeURIComponent(id)}`);
 }

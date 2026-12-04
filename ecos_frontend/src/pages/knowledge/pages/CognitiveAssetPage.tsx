@@ -19,6 +19,7 @@ import { useLanguage } from '../../../components/LanguageContext';
 import {
   fetchCognitiveAssetCatalog,
   fetchBeliefs,
+  fetchDecisionBases,
   fetchHypotheses,
   fetchModels,
   isCognitiveApiError,
@@ -35,6 +36,8 @@ import CandidateReviewPanel from '../components/CandidateReviewPanel';
  * 如实按空态呈现，避免制造必然失败的 4xx。
  */
 const LIST_DISPATCH: Record<string, (domain?: string) => Promise<unknown> | null> = {
+  // TASK-009：决策依据治理列表（后端 DecisionBasisListController，本轮新增）
+  DECISION_BASIS: () => fetchDecisionBases({ pageSize: 50 }),
   BELIEF: (d) => (d ? fetchBeliefs({ domain: d }) : null),
   HYPOTHESIS: (d) => fetchHypotheses(d ? { domain: d } : undefined),
   MODEL: () => fetchModels(),
@@ -57,6 +60,8 @@ export default function CognitiveAssetPage() {
   const [listStatus, setListStatus] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle');
   const [listError, setListError] = useState<{ message: string; traceId?: string; engineDown: boolean } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** TASK-009：选中行的资产类（DECISION_BASIS 走独立只读端点，须随选择传入抽屉） */
+  const [selectedClass, setSelectedClass] = useState<string | null>(null);
 
   const loadCatalog = useCallback(async () => {
     setCatalog({ status: 'loading' });
@@ -241,7 +246,8 @@ export default function CognitiveAssetPage() {
         {listStatus === 'ok' && rows.length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {rows.map(r => (
-              <CognitiveAssetCard key={`${r.assetClass}:${r.assetId}`} row={r} active={selectedId === r.assetId} onSelect={setSelectedId} />
+              <CognitiveAssetCard key={`${r.assetClass}:${r.assetId}`} row={r} active={selectedId === r.assetId}
+                onSelect={(id) => { setSelectedId(id); setSelectedClass(r.assetClass); }} />
             ))}
           </div>
         )}
@@ -253,7 +259,7 @@ export default function CognitiveAssetPage() {
         lifecycleStates={catalog.status === 'ok' ? catalog.data?.lifecycleStates ?? [] : []}
       />
 
-      <CognitiveAssetResolveDrawer assetId={selectedId} onClose={() => setSelectedId(null)} />
+      <CognitiveAssetResolveDrawer assetId={selectedId} assetClass={selectedClass} onClose={() => { setSelectedId(null); setSelectedClass(null); }} />
     </div>
   );
 }

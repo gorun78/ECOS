@@ -249,7 +249,7 @@ export default function OntologyWorkbenchLayout() {
       setServerObjectTypes(list);
       setObjectTypes(applyEnterpriseDemoBindings(list));
     } catch (e: any) {
-      showToast('error', t('ow.msg.dataLoadFailed'));
+      showToast('error', t('ow.msg.dataLoadFailed').replace('{error}', String(e?.message || e)));
     }
   };
 
@@ -266,16 +266,8 @@ export default function OntologyWorkbenchLayout() {
           entityType: 'MASTER',
         });
         showToast('success', t('ow.msg.objectCreated').replace('{name}', created.name));
-        // Reload from backend（实体列表 + 各实体属性，映射收敛到 mapEntityToObjectType）
-        const entities = await fetchEntities(DEFAULT_ONTOLOGY_ID).catch((): any[] => []);
-        const propsResponses = await Promise.all(
-          (entities || []).map((e: any) => fetchProperties(e.id).catch((): any[] => []))
-        );
-        const list: ObjectType[] = (entities || []).map((e: any, idx: number) =>
-          mapEntityToObjectType(e, propsResponses[idx] || [])
-        );
-        setServerObjectTypes(list);
-        updateObjectTypes(applyEnterpriseDemoBindings(list));
+        // OW-008：创建后重拉失败必须显式提示并保留 last-good 列表（此前 .catch(()=>[]) 静默清空）
+        await reloadObjects();
       } catch (e: any) {
         showToast('error', t('ow.msg.createFailed').replace('{error}', String(e.message)));
       }
@@ -295,8 +287,14 @@ export default function OntologyWorkbenchLayout() {
           relationshipType: 'ONE_TO_MANY',
         });
         showToast('success', t('ow.msg.linkCreated'));
-        const rels = await fetchRelationships().catch((): any[] => []);
-        updateLinkTypes((rels || []).map(mapRelationshipToLinkType));
+        // OW-008：重拉失败显式提示，保留 last-good（此前静默清空链接列表）
+        try {
+          const rels = await fetchRelationships();
+          updateLinkTypes((rels || []).map(mapRelationshipToLinkType));
+        } catch (reloadErr: any) {
+          showToast('error', t('ow.msg.dataLoadFailed'));
+          void reloadErr;
+        }
       } catch (e: any) {
         showToast('error', t('ow.msg.linkCreateFailed').replace('{error}', String(e.message)));
       }

@@ -25,4 +25,20 @@ public class OntologyRelationshipSaveDTO {
 
     /** 关系类型（默认 ONE_TO_MANY） */
     private String relationshipType;
+
+    /** V385（OW-004）：关系描述 */
+    private String description;
+
+    /** V385（OW-004）：源实体关联字段（映射键） */
+    private String sourceKey;
+
+    /** V385（OW-004）：目标实体关联字段（映射键） */
+    private String targetKey;
+
+    public String getDescription() { return description; }
+    public void setDescription(String description) { this.description = description; }
+    public String getSourceKey() { return sourceKey; }
+    public void setSourceKey(String sourceKey) { this.sourceKey = sourceKey; }
+    public String getTargetKey() { return targetKey; }
+    public void setTargetKey(String targetKey) { this.targetKey = targetKey; }
 }

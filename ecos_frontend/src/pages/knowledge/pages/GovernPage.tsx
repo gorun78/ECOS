@@ -20,7 +20,7 @@
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
-import { Activity, Fan, FlaskConical, GitFork, ListChecks, ScanSearch, ScrollText, ShieldCheck } from 'lucide-react';
+import { Activity, Fan, FlaskConical, GitFork, Layers, ListChecks, ScanSearch, ScrollText, ShieldCheck } from 'lucide-react';
 import { useLanguage } from '../../../components/LanguageContext';
 import { useTheme } from '../../../components/ThemeContext';
 import ProfilesTab from './components/govern/ProfilesTab';
@@ -30,6 +30,7 @@ import AuditFeedCard from './components/govern/AuditFeedCard';
 import QualityMetricsTable from './components/govern/QualityMetricsTable';
 import RuleRepoTable from './components/govern/RuleRepoTable';
 import EvalRunPanel from './components/govern/EvalRunPanel';
+import AssetRegistryTab from './components/govern/AssetRegistryTab';
 
 const SUB_TABS = [
   { id: 'profiles', icon: Fan, i18nKey: 'knowledge.govern.sub_profiles' },
@@ -39,6 +40,8 @@ const SUB_TABS = [
   { id: 'quality', icon: Activity, i18nKey: 'knowledge.govern.sub_quality' },
   { id: 'rules', icon: ListChecks, i18nKey: 'knowledge.govern.sub_rules' },
   { id: 'eval', icon: FlaskConical, i18nKey: 'knowledge.govern.sub_eval' },
+  // TASK-004/012：统一资产目录 + 血缘影响分析（新增第 8 子 Tab，只增不改）
+  { id: 'registry', icon: Layers, i18nKey: 'knowledge.govern.sub_registry' },
 ] as const;
 
 type SubTabId = (typeof SUB_TABS)[number]['id'];
@@ -117,6 +120,7 @@ export default function GovernPage() {
         {active === 'quality' && <QualityMetricsTable />}
         {active === 'rules' && <RuleRepoTable />}
         {active === 'eval' && <EvalRunPanel />}
+        {active === 'registry' && <AssetRegistryTab />}
       </div>
     </div>
   );

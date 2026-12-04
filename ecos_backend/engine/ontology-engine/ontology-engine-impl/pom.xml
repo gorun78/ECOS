@@ -129,5 +129,12 @@
             <artifactId>archunit-junit5</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- OW-006（2026-12-03）：级联删除事务回滚的真实 PG 故障注入测试需要驱动
+             （仅 test 作用域，不进发布包；PG 不可达时测试整类跳过，不假绿） -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
 </dependencies>
 </project>

@@ -89,6 +89,13 @@ public class DecisionBasisService {
      * @param hash       Agent 引用的 pinned hash（可缺省；同上）
      * @return 只读解析结果（契约原文「只读解析结果，无写回」）
      */
+    /** TASK-009：决策依据治理列表（只读分页，limit 收敛 1..100）。 */
+    public java.util.List<Map<String, Object>> list(String category, int pageNum, int pageSize) {
+        int safeSize = Math.min(Math.max(pageSize, 1), 100);
+        int safePage = Math.max(pageNum, 1);
+        return decisionDao.listDecisions(category, safePage, safeSize);
+    }
+
     public Map<String, Object> resolve(String decisionId, String version, String hash) {
         String id = requireDecisionId(decisionId);
         String pinnedVersion = requireCitation(version, CognitiveApiPaths.PARAM_VERSION);

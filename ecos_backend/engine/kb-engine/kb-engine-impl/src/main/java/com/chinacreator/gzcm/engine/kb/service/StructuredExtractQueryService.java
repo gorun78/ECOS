@@ -37,6 +37,16 @@ public class StructuredExtractQueryService {
         return structuredExtractQueryDao.listWatermarkRows(limit, offset);
     }
 
+    /** TASK-011：作业列表改读真实审计台账（E4 不再投影假 SUCCESS）。 */
+    public List<Map<String, Object>> listAuditJobs(int limit, int offset) {
+        return structuredExtractQueryDao.listAuditJobs(limit, offset);
+    }
+
+    /** TASK-011：作业状态全量聚合（KPI 服务端口径）。 */
+    public List<Map<String, Object>> countJobsByStatus() {
+        return structuredExtractQueryDao.countAuditJobsByStatus();
+    }
+
     /**
      * 按 jobId 反查 {@code kg_sync_log} 最近一条记录，供 E5 作业详情使用。
      *

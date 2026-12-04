@@ -33,6 +33,9 @@ public class OntologyPropertySaveDTO {
     /** 唯一标志（null=不更新，新增默认 0） */
     private Integer uniqueFlag;
 
+    /** V385（OW-003）：主键标志——与 uniqueFlag（唯一性）正交，禁互相转换 */
+    private Integer primaryKeyFlag;
+
     /** 枚举值 JSON 数组（null=不更新） */
     private String enumValues;
 

@@ -59,6 +59,14 @@ public class ExpertRuleController {
         return ApiResponse.success(expertRuleService.executeRule(ruleId, context));
     }
 
+    /** TASK-002⑥：规则执行记录（含规则版本/结果/错误），供规则详情页「执行记录」面消费。 */
+    @GetMapping("/{ruleId}/executions")
+    public ApiResponse<List<Map<String, Object>>> listExecutions(
+            @PathVariable String ruleId,
+            @RequestParam(defaultValue = "20") int limit) {
+        return ApiResponse.success(expertRuleService.listExecutions(ruleId, limit));
+    }
+
     @PostMapping("/batch-import")
     public ApiResponse<Map<String, Object>> batchImport(@RequestBody List<ExpertRule> rules) {
         int count = expertRuleService.batchImport(rules);

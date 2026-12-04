@@ -41,6 +41,9 @@ public class OntologyPropertyVO {
     /** 唯一标志（1=是 0=否） */
     private Integer uniqueFlag;
 
+    /** V385（OW-003）：主键标志（与 uniqueFlag 唯一性正交） */
+    private Integer primaryKeyFlag;
+
     /** 排序权重 */
     private Integer sortOrder;
 

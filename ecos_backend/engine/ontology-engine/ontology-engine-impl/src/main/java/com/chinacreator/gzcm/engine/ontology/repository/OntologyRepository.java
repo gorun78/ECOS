@@ -90,6 +90,12 @@ public class OntologyRepository {
             requiredFlag, searchableFlag, uniqueFlag, functionType, functionExpression);
     }
 
+    /** V385（OW-003/OW-007）：属性全字段更新（属性编辑器提交的全部元字段）。 */
+    public int updatePropertyFull(String id, OntologyProperty prop) {
+        return dao.updatePropertyFull(id, prop);
+    }
+
+
     /** 逻辑删除 property (T17)：按 id 单行逻辑删除。 */
     public int deleteProperty(String id) {
         return dao.deleteProperty(id);
@@ -116,6 +122,12 @@ public class OntologyRepository {
 
     public int insertRelationship(OntologyRelationship rel) {
         return dao.insertRelationship(rel);
+    }
+
+    /** V385（OW-004）：关系全字段更新（名称/描述/类型/映射键）。 */
+    public int updateRelationship(String id, String name, String description, String relationshipType,
+                                  String sourceKey, String targetKey) {
+        return dao.updateRelationship(id, name, description, relationshipType, sourceKey, targetKey);
     }
 
     /** 逻辑删除 relationship (T17)：按 id 单行逻辑删除。 */
@@ -167,6 +179,11 @@ public class OntologyRepository {
 
     public List<OntologyEntity> findEntitiesByDomain(String domainCode) {
         return dao.findEntitiesByDomain(domainCode);
+    }
+
+    /** OW-010：双列一致性检查（domain_id 解析码 vs domain 列）。 */
+    public java.util.List<java.util.Map<String, Object>> findDomainInconsistencies(int limit) {
+        return dao.findDomainInconsistencies(limit);
     }
 
     public List<OntologyEntity> findAllEntities() {

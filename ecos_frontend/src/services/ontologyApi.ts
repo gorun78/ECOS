@@ -45,6 +45,7 @@ import {
   fetchRelationships,
   createRelationship,
   deleteRelationship,
+  toBackendPropertyType,
 } from "./ontology/ontologyModelApi";
 import {
   fetchEngineHealth,

@@ -37,6 +37,28 @@ public class StructuredExtractQueryDao extends JdbcTemplateDaoSupport {
                 limit, offset);
     }
 
+    /**
+     * TASK-011（2026-12-03）：作业列表改读真实审计台账 {@code ecos_kb_extract_audit}。
+     *
+     * <p>重组前 E4 把水位行投影成「SUCCESS」假状态（status 恒 SUCCESS、durationMs 恒 null），
+     * 违反无假真理。现直接返回审计行的真实 status/duration/行数统计；无审计行时列表为空。</p>
+     */
+    public List<Map<String, Object>> listAuditJobs(int limit, int offset) {
+        return jdbcTemplate.queryForList(
+                "SELECT job_id, task_id, extract_mode AS mode, status, duration_ms, "
+                        + "rows_total, rows_ok, rows_failed, error_message, create_time AS created_at "
+                        + "FROM " + schema + ".ecos_kb_extract_audit "
+                        + "ORDER BY create_time DESC LIMIT ? OFFSET ?",
+                limit, offset);
+    }
+
+    /** TASK-011：作业状态聚合计数（服务端全量，供 KPI 使用；前端不再只统计前 5 条）。 */
+    public List<Map<String, Object>> countAuditJobsByStatus() {
+        return jdbcTemplate.queryForList(
+                "SELECT status, COUNT(1) AS cnt FROM " + schema + ".ecos_kb_extract_audit "
+                        + "GROUP BY status");
+    }
+
     public List<Map<String, Object>> findLatestSyncLogByJobId(String jobId) {
         return jdbcTemplate.queryForList(
                 "SELECT status, sync_op AS op, report_json AS report, error_message, "

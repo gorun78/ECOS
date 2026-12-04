@@ -79,15 +79,17 @@ export function normalizeAssetRows(raw: unknown, assetClass: CognitiveAssetClass
       const assetId = firstString(row, ['assetId', 'id', 'hypothesisId', 'beliefId', 'modelId', 'model_id']);
       if (!assetId) return null; // 无 id 无法 resolve，丢弃（不显示假行）
       const label =
-        firstString(row, ['statement', 'variableName', 'variable_name', 'name', 'title', 'modelName', 'reason']) ?? assetId;
+        firstString(row, ['statement', 'variableName', 'variable_name', 'name', 'title', 'scenario', 'modelName', 'reason']) ?? assetId;
       const detail =
         firstString(row, assetClass === 'BELIEF'
           ? ['reason', 'description', 'domain']
           : assetClass === 'MODEL'
             ? ['modelType', 'model_type', 'description', 'status']
-            : ['reason', 'description', 'mindId', 'domain']);
+            : assetClass === 'DECISION_BASIS'
+              ? ['category', 'reasoning', 'description']
+              : ['reason', 'description', 'mindId', 'domain']);
       const status = firstString(row, ['lifecycleState', 'lifecycle_state', 'status']);
-      const updatedAt = firstString(row, ['updatedAt', 'updated_at', 'updateTime', 'update_time']);
+      const updatedAt = firstString(row, ['updatedAt', 'updated_at', 'updateTime', 'update_time', 'created_at']);
       return {
         assetId,
         assetClass,
@@ -104,12 +106,62 @@ export function normalizeAssetRows(raw: unknown, assetClass: CognitiveAssetClass
 
 /**
  * 补充设计 §1.2 / 前端设计方案 §1.4.2 对 B 层承诺、但后端**尚无治理列表端点**的类型
- * （取证 2026-10-12：cognitive-engine `CognitiveApiPaths` 资产路径池仅
+ * （取证 2026-10-12；TASK-009 2026-12-03 已补 DECISION_BASIS 列表端点，本清单仅剩 PATTERN_CASE：cognitive-engine `CognitiveApiPaths` 资产路径池仅
  * catalog/resolve/proposals/transitions；catalog.governedAssetClasses 恒为
  * BELIEF/HYPOTHESIS/MODEL；Decision Basis / Pattern·Case 无列表端点）。
  * 仅用于列表页「端点未就绪」引导块渲染（复盘 S6），不参与 LIST_DISPATCH、不伪装成资产类。
  */
-export const PENDING_GOVERNED_CLASSES = ['DECISION_BASIS', 'PATTERN_CASE'] as const;
+export const PENDING_GOVERNED_CLASSES = ['PATTERN_CASE', 'EXPERIENCE', 'RULE', 'PATTERN', 'CASE'] as const;
+
+/**
+ * resolve 路由裁决（TASK-009，2026-12-04）：BELIEF/HYPOTHESIS/MODEL 走
+ * `/assets/{id}/resolve` 前缀路由；DECISION_BASIS 用独立只读端点
+ * `/decision-basis/{decisionId}`（resolve 前缀路由不认决策 id，直调必 400）。
+ * 未支持类返回 null（UI 如实提示，不发必败请求）。
+ */
+export type ResolveRoute = 'asset-resolve' | 'decision-basis';
+export function resolveRouteFor(assetClass: string | null | undefined): ResolveRoute | null {
+  if (!assetClass) return null;
+  if (assetClass === 'BELIEF' || assetClass === 'HYPOTHESIS' || assetClass === 'MODEL') return 'asset-resolve';
+  if (assetClass === 'DECISION_BASIS') return 'decision-basis';
+  return null;
+}
+
+/** 决策依据详情载荷（DecisionBasisService#resolve 响应投影，键名与后端逐字一致）。 */
+export interface DecisionBasisDetail {
+  decisionId?: string;
+  readOnly?: boolean;
+  decision?: Record<string, unknown>;
+  cognitiveEvidence?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+/** 把决策依据详情投影为统一解析视图（字段缺失即 null，不伪造资产语义）。 */
+export function projectDecisionBasisDetail(raw: unknown): Record<string, unknown> {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const decision = (o.decision && typeof o.decision === 'object' ? o.decision : {}) as Record<string, unknown>;
+  const evidence = (o.cognitiveEvidence && typeof o.cognitiveEvidence === 'object'
+    ? o.cognitiveEvidence : {}) as Record<string, unknown>;
+  return {
+    assetId: o.decisionId ?? decision.id ?? null,
+    assetClass: 'DECISION_BASIS',
+    assetType: 'DECISION_BASIS',
+    lifecycleState: null,
+    lifecycleSource: 'decision-basis-endpoint',
+    category: decision.category ?? null,
+    scenario: decision.scenario ?? null,
+    reasoning: decision.reasoning ?? null,
+    outcome: decision.outcome ?? null,
+    confidence: decision.confidence ?? null,
+    decisionMaker: decision.decision_maker ?? null,
+    validFrom: decision.valid_from ?? null,
+    validUntil: decision.valid_until ?? null,
+    approvals: evidence.approvals ?? [],
+    precedents: evidence.precedents ?? [],
+    provenance: evidence.provenance ?? [],
+    activePolicies: evidence.active_policies ?? [],
+  };
+}
 
 /** 生命周期态 → i18n key（服务端 CognitiveAssetStatus 名单源；未知值回落 raw 展示，禁伪造映射）。 */
 export function assetStatusLabelKey(state: string | null): string | null {

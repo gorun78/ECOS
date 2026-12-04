@@ -69,6 +69,8 @@ public class CognitiveAssetLifecycleService {
     private static final String KEY_BELIEF = "BELIEF";
     private static final String KEY_HYPOTHESIS = "HYPOTHESIS";
     private static final String KEY_MODEL = "MODEL";
+    /** TASK-009：决策依据（列表端点见 DecisionBasisController#listDecisionBasis）。 */
+    private static final String KEY_DECISION_BASIS = "DECISION_BASIS";
 
     private final BeliefDao beliefDao;
     private final HypothesisDao hypothesisDao;
@@ -77,6 +79,12 @@ public class CognitiveAssetLifecycleService {
     private final CognitiveAuditFallback auditFallback;
     @Autowired(required = false)
     private EventBusService eventBus;
+    /** TASK-009：信念证据链/反证展示（只读；可选注入，测试环境可缺省）。 */
+    @Autowired(required = false)
+    private com.chinacreator.gzcm.engine.cognitive2.dao.EvidenceDao evidenceDao;
+    /** TASK-009：使用记录（mind_update 候选轨迹，只读；可选注入）。 */
+    @Autowired(required = false)
+    private com.chinacreator.gzcm.engine.cognitive2.dao.MindUpdateDao mindUpdateDao;
 
     public CognitiveAssetLifecycleService(BeliefDao beliefDao,
                                           HypothesisDao hypothesisDao,
@@ -102,7 +110,7 @@ public class CognitiveAssetLifecycleService {
         layers.put("C", "运行时推理产物：默认不作为业务事实落盘，经 traceId/runId 关联审计事件（临时、可过期）");
         data.put("layers", layers);
         data.put("objects", catalogService.catalog());
-        data.put("governedAssetClasses", List.of(KEY_BELIEF, KEY_HYPOTHESIS, KEY_MODEL));
+        data.put("governedAssetClasses", List.of(KEY_BELIEF, KEY_HYPOTHESIS, KEY_MODEL, KEY_DECISION_BASIS));
         data.put("lifecycleStates", cognitiveVocabulary());
         return data;
     }
@@ -139,9 +147,27 @@ public class CognitiveAssetLifecycleService {
         dto.put("updatedAt", row.get("update_time") == null ? null : String.valueOf(row.get("update_time")));
         if (KEY_BELIEF.equals(ref.assetType())) {
             setConfidenceTriplet(dto, row);
+            // TASK-009：证据链 + 反证 + 适用范围/有效期（验收：任意信念可查看证据与适用条件）
+            setEvidenceAndScope(dto, row);
         }
+        // TASK-009：来源追踪（scenario/mind 原值）+ 使用记录（候选轨迹，只读证据面）
+        setSourceTrace(dto, row);
         dto.put("objectKey", referenceObjectKey(ref.assetType()));
         return dto;
+    }
+
+    /** TASK-009：来源（scenario_id/mind_id 原值，缺省 null 不伪造）+ 使用记录（mind_update 候选轨迹）。 */
+    private void setSourceTrace(Map<String, Object> dto, Map<String, Object> row) {
+        String scenarioId = clean(row.get("scenario_id"));
+        String mindId = clean(row.get("mind_id"));
+        dto.put("sourceScenarioId", scenarioId);
+        dto.put("sourceMindId", mindId);
+        // 使用/引用记录：该资产作为 target 被提交过的候选变更（谁/何时/何目标态）；表缺省注入时为空表
+        java.util.List<Map<String, Object>> usage = mindUpdateDao == null
+            ? java.util.List.of()
+            : mindUpdateDao.listByTarget(clean(row.get("id")), 20);
+        dto.put("usageRecords", usage);
+        dto.put("usageRecordCount", usage.size());
     }
 
     // ── transition（§8.4 状态机；非法 ⇒ 409 原行不变）─────
@@ -365,6 +391,24 @@ public class CognitiveAssetLifecycleService {
         dto.put("confidenceProbability", probability instanceof Number n ? n.doubleValue() : null);
         dto.put("confidenceKind", kindOpt.map(Enum::name).orElse(null));
         dto.put("calibrationRef", clean(beliefRow.get("calibration_ref")));
+    }
+
+    /** TASK-009：信念证据链（last_evidence + 反证）与适用条件（scope/时点/主体）。 */
+    private void setEvidenceAndScope(Map<String, Object> dto, Map<String, Object> beliefRow) {
+        dto.put("scopeRef", clean(beliefRow.get("scope_ref")));
+        dto.put("modelRef", clean(beliefRow.get("model_ref")));
+        dto.put("asOfTime", beliefRow.get("as_of_time") == null ? null : String.valueOf(beliefRow.get("as_of_time")));
+        dto.put("subjectType", clean(beliefRow.get("subject_type")));
+        dto.put("subjectId", clean(beliefRow.get("subject_id")));
+        String lastEvidenceId = clean(beliefRow.get("last_evidence_id"));
+        dto.put("lastEvidenceId", lastEvidenceId);
+        dto.put("lastEvidence", evidenceDao == null || lastEvidenceId == null ? null : evidenceDao.findById(lastEvidenceId));
+        // 反证：证据表 refuting_evidence_ids 指向本证据的 CONFLICTED 证据（按 source_ref 关联）
+        String variableName = clean(beliefRow.get("variable_name"));
+        java.util.List<Map<String, Object>> refuting = evidenceDao == null || variableName == null
+            ? java.util.List.of() : evidenceDao.findRefutingFor(variableName);
+        dto.put("refutingEvidences", refuting);
+        dto.put("refutingCount", refuting.size());
     }
 
     private static String referenceObjectKey(String assetType) {

@@ -48,6 +48,27 @@ public class EvidenceDao extends JdbcTemplateDaoSupport {
     }
 
     /** 证据详情（未删除）；无记录返回 null。 */
+    /** TASK-009：按一批证据 id 取概要（信念证据链/反证展示；空列表返回空）。 */
+    public java.util.List<Map<String, Object>> findByIds(java.util.List<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return java.util.List.of();
+        }
+        String in = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+        return jdbcTemplate.queryForList(
+            "SELECT " + EVIDENCE_COLUMNS + " FROM ecos_cognitive_evidence WHERE id IN (" + in + ") AND is_deleted = 0",
+            ids.toArray());
+    }
+
+    /** TASK-009：与某变量相关的反证事实（source_ref 命中变量名且 CONFLICTED 的证据）。 */
+    public java.util.List<Map<String, Object>> findRefutingFor(String variableName) {
+        return jdbcTemplate.queryForList(
+            "SELECT " + EVIDENCE_COLUMNS + " FROM ecos_cognitive_evidence "
+                + "WHERE is_deleted = 0 AND status = 'CONFLICTED' "
+                + "AND (source_ref = ? OR source_ref LIKE ?) "
+                + "ORDER BY create_time DESC LIMIT 20",
+            variableName, "%" + variableName + "%");
+    }
+
     public Map<String, Object> findById(String id) {
         try {
             return jdbcTemplate.queryForMap(

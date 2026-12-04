@@ -8,11 +8,15 @@ import com.chinacreator.gzcm.engine.kb.service.KnowledgeLifecycleService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 知识资产生命周期控制器 — {@code GET /api/v1/knowledge/assets} 与
@@ -73,6 +77,32 @@ public class KnowledgeLifecycleController {
         } catch (Exception e) {
             log.error("生命周期审计查询失败: {}", e.getMessage(), e);
             return ApiResponse.internalError("查询失败");
+        }
+    }
+
+    /**
+     * TASK-005：生命周期状态迁移（前端此前调用即 404）。
+     *
+     * <p>迁移合法性由服务端状态机裁决；每次迁移写 {@code ecos_knowledge_asset_event}
+     * （操作者/原因/触发源取自请求，缺失显式 null，不伪造）。</p>
+     *
+     * <p>请求体：{@code {"targetState": "deprecated", "reason": "...", "evidenceRef": "..."}}</p>
+     */
+    @PostMapping("/assets/{assetId}/transition")
+    public ApiResponse<Map<String, Object>> transitionAsset(
+            @PathVariable String assetId,
+            @RequestBody Map<String, Object> body) {
+        try {
+            String target = body == null ? null : String.valueOf(body.get("targetState"));
+            String reason = body == null || body.get("reason") == null ? null : String.valueOf(body.get("reason"));
+            String evidenceRef = body == null || body.get("evidenceRef") == null
+                    ? null : String.valueOf(body.get("evidenceRef"));
+            return ApiResponse.success(lifecycleService.transitionAsset(assetId, target, reason, evidenceRef));
+        } catch (ValidationException e) {
+            return ApiResponse.badRequest(e.getMessage());
+        } catch (Exception e) {
+            log.error("生命周期迁移失败 asset={}: {}", assetId, e.getMessage(), e);
+            return ApiResponse.internalError("迁移失败");
         }
     }
 }

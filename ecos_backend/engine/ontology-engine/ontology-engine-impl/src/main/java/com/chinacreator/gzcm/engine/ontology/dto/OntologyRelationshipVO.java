@@ -30,6 +30,15 @@ public class OntologyRelationshipVO {
     /** 关系类型（如 ONE_TO_ONE / ONE_TO_MANY / MANY_TO_MANY） */
     private String relationshipType;
 
+    /** V385（OW-004）：关系描述 */
+    private String description;
+
+    /** V385（OW-004）：源实体关联字段 */
+    private String sourceKey;
+
+    /** V385（OW-004）：目标实体关联字段 */
+    private String targetKey;
+
     /** 创建时间 ISO 字符串 */
     private String createdAt;
 }

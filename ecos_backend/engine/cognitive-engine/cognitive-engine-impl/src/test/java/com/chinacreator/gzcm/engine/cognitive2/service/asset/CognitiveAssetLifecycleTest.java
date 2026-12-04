@@ -351,6 +351,8 @@ class CognitiveAssetLifecycleTest {
         assertEquals(11, ((List<?>) data.get("objects")).size());
         assertEquals(3, ((Map<?, ?>) data.get("layers")).size());
         assertTrue(((List<?>) data.get("governedAssetClasses")).contains("BELIEF"));
+        // TASK-009：DECISION_BASIS 纳入治理类（列表端点见 DecisionBasisController#listDecisionBasis）
+        assertTrue(((List<?>) data.get("governedAssetClasses")).contains("DECISION_BASIS"));
         assertEquals(12, ((List<?>) data.get("lifecycleStates")).size());
     }
 

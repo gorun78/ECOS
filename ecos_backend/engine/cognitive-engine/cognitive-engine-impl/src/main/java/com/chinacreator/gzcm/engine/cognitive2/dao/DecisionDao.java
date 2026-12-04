@@ -51,6 +51,19 @@ public class DecisionDao extends JdbcTemplateDaoSupport {
     }
 
     /** 决策详情（按主键）；无记录返回空列表。 */
+    /** TASK-009：决策依据治理列表（分页；category 可空 = 全量）。 */
+    public List<Map<String, Object>> listDecisions(String category, int pageNum, int pageSize) {
+        int offset = Math.max(pageNum - 1, 0) * pageSize;
+        if (category == null || category.isBlank()) {
+            return jdbcTemplate.queryForList(
+                "SELECT * FROM ecos_decision ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                pageSize, offset);
+        }
+        return jdbcTemplate.queryForList(
+            "SELECT * FROM ecos_decision WHERE category = ? ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            category, pageSize, offset);
+    }
+
     public List<Map<String, Object>> findDecisionById(String id) {
         return jdbcTemplate.queryForList(
             "SELECT * FROM ecos_decision WHERE id = ?", id

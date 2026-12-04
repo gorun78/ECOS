@@ -87,16 +87,20 @@ public class OntologyController {
             @RequestBody OntologySaveDTO dto) {
         return ontologyService.updateOntology(id, dto)
             .map(ApiResponse::success)
-            .orElseGet(() -> ApiResponse.notFound("本体 " + id + " 不存在"));
+            .orElseGet(() -> ApiResponse.error(409,
+                "本体主表已在 V200 schema 治理中并入域表，本路径不再承载更新；"
+                    + "请改用权威域源 /api/v1/ontology/domains"));
     }
 
-    /** 删除本体（逻辑删除，Wave B-3 T17）。 */
+    /** 删除本体（逻辑删除，Wave B-3 T17）。OW-009：旧面停用统一 409（此前误报 404）。 */
     @DeleteMapping("/{id}")
     public ApiResponse<String> deleteOntology(@PathVariable String id) {
         if (ontologyService.deleteOntology(id)) {
             return ApiResponse.success("本体 " + id + " 已删除");
         }
-        return ApiResponse.notFound("本体 " + id + " 不存在");
+        return ApiResponse.error(409,
+            "本体主表已在 V200 schema 治理中并入域表，本路径不再承载删除；"
+                + "请改用权威域源 /api/v1/ontology/domains");
     }
 
     /** 列出指定本体的关系（保留旧语义 — 走 Map 路径,未来 T16-2 强类型化）。 */
@@ -124,26 +128,47 @@ public class OntologyController {
         return ApiResponse.success(ent);
     }
 
-    /** 更新实体 — 接收 {@code OntologyEntitySaveDTO}；(不存在 → 404)。 */
+    /** 更新实体 — 接收 {@code OntologyEntitySaveDTO}；(不存在 → 404)。OW-001：校验实体归属路径 ontologyId。 */
     @PutMapping("/{ontologyId}/entities/{entityId}")
     public ApiResponse<OntologyEntityVO> updateEntity(
             @PathVariable String ontologyId,
             @PathVariable String entityId,
             @RequestBody OntologyEntitySaveDTO dto) {
-        return ontologyService.updateEntity(entityId, dto)
-            .map(ApiResponse::success)
-            .orElseGet(() -> ApiResponse.notFound("实体 " + entityId + " 不存在"));
+        try {
+            return ontologyService.updateEntityOwned(ontologyId, entityId, dto)
+                .map(ApiResponse::success)
+                .orElseGet(() -> ApiResponse.notFound("实体 " + entityId + " 不存在"));
+        } catch (OntologyService.OwnershipViolationException e) {
+            return mapOwnershipError(e);
+        }
     }
 
-    /** 删除实体（级联清理属性/关系/动作 — 逻辑删除 Wave B-3 T17）。 */
+    /** 删除实体（级联清理属性/关系/动作 — 逻辑删除 Wave B-3 T17）。OW-001：校验归属。 */
     @DeleteMapping("/{ontologyId}/entities/{entityId}")
     public ApiResponse<String> deleteEntity(
             @PathVariable String ontologyId,
             @PathVariable String entityId) {
-        if (ontologyService.deleteEntity(entityId)) {
-            return ApiResponse.success("实体 " + entityId + " 已删除");
+        try {
+            if (ontologyService.deleteEntityOwned(ontologyId, entityId)) {
+                return ApiResponse.success("实体 " + entityId + " 已删除");
+            }
+            return ApiResponse.notFound("实体 " + entityId + " 不存在");
+        } catch (OntologyService.OwnershipViolationException e) {
+            return mapOwnershipError(e);
         }
-        return ApiResponse.notFound("实体 " + entityId + " 不存在");
+    }
+
+    /**
+     * OW-001：归属校验异常 → 403（资源不可访问）/ 404（资源不存在）。
+     * <p>不暴露「资源存在但不属于你」与「资源不存在」的细分差异以外的信息——
+     * 二者都用同族错误码，避免枚举探测。</p>
+     */
+    private <T> ApiResponse<T> mapOwnershipError(OntologyService.OwnershipViolationException e) {
+        String msg = e.getMessage() == null ? "" : e.getMessage();
+        if (msg.startsWith("ONT-001")) {
+            return ApiResponse.notFound(msg);
+        }
+        return ApiResponse.error(403, msg);
     }
 
     // ═══════════════ 属性 CRUD ═══════════════════
@@ -164,26 +189,36 @@ public class OntologyController {
         return ApiResponse.success(prop);
     }
 
-    /** 更新属性 — 接收 {@code OntologyPropertySaveDTO}。 */
+    /** 更新属性 — 接收 {@code OntologyPropertySaveDTO}。OW-001：校验属性归属路径 entityId。 */
     @PutMapping("/entities/{entityId}/properties/{propId}")
     public ApiResponse<OntologyPropertyVO> updateProperty(
             @PathVariable String entityId,
             @PathVariable String propId,
             @RequestBody OntologyPropertySaveDTO dto) {
-        return ontologyService.updateProperty(propId, dto)
-            .map(ApiResponse::success)
-            .orElseGet(() -> ApiResponse.notFound("属性 " + propId + " 不存在"));
+        try {
+            OntologyPropertyVO vo = ontologyService.updatePropertyOwned(entityId, propId, dto);
+            if (vo == null) {
+                return ApiResponse.notFound("属性 " + propId + " 不存在");
+            }
+            return ApiResponse.success(vo);
+        } catch (OntologyService.OwnershipViolationException e) {
+            return mapOwnershipError(e);
+        }
     }
 
-    /** 删除属性（逻辑删除，Wave B-3 T17）。 */
+    /** 删除属性（逻辑删除，Wave B-3 T17）。OW-001：校验属性归属路径 entityId。 */
     @DeleteMapping("/entities/{entityId}/properties/{propId}")
     public ApiResponse<String> deleteProperty(
             @PathVariable String entityId,
             @PathVariable String propId) {
-        if (ontologyService.deleteProperty(propId)) {
-            return ApiResponse.success("属性 " + propId + " 已删除");
+        try {
+            if (ontologyService.deletePropertyOwned(entityId, propId)) {
+                return ApiResponse.success("属性 " + propId + " 已删除");
+            }
+            return ApiResponse.notFound("属性 " + propId + " 不存在");
+        } catch (OntologyService.OwnershipViolationException e) {
+            return mapOwnershipError(e);
         }
-        return ApiResponse.notFound("属性 " + propId + " 不存在");
     }
 
     // ═══════════════ 关系 CRUD ═══════════════════
@@ -200,25 +235,35 @@ public class OntologyController {
         return ApiResponse.success(ontologyService.listAllRelationshipsVO());
     }
 
-    /** 创建关系 — 接收 {@code OntologyRelationshipSaveDTO}（source 由 path 传入）。 */
+    /** 创建关系 — 接收 {@code OntologyRelationshipSaveDTO}（source 由 path 传入）。OW-001/004：同本体校验 + 类型闭集。 */
     @PostMapping("/entities/{entityId}/relationships")
     public ApiResponse<OntologyRelationshipVO> createRelationship(
             @PathVariable String entityId,
             @RequestBody OntologyRelationshipSaveDTO dto) {
-        OntologyRelationshipVO rel = ontologyService.createRelationship(entityId, dto);
-        log.info("Relationship created via DB: {} {}→{}", rel.getId(), entityId, rel.getTargetEntityId());
-        return ApiResponse.success(rel);
+        try {
+            OntologyRelationshipVO rel = ontologyService.createRelationship(entityId, dto);
+            log.info("Relationship created via DB: {} {}→{}", rel.getId(), entityId, rel.getTargetEntityId());
+            return ApiResponse.success(rel);
+        } catch (OntologyService.OwnershipViolationException e) {
+            return mapOwnershipError(e);
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.badRequest(e.getMessage());
+        }
     }
 
-    /** 删除关系（逻辑删除，Wave B-3 T17）。 */
+    /** 删除关系（逻辑删除，Wave B-3 T17）。OW-001：校验关系涉及路径 entityId。 */
     @DeleteMapping("/entities/{entityId}/relationships/{relId}")
     public ApiResponse<String> deleteRelationship(
             @PathVariable String entityId,
             @PathVariable String relId) {
-        if (ontologyService.deleteRelationship(relId)) {
-            return ApiResponse.success("关系 " + relId + " 已删除");
+        try {
+            if (ontologyService.deleteRelationshipOwned(entityId, relId)) {
+                return ApiResponse.success("关系 " + relId + " 已删除");
+            }
+            return ApiResponse.notFound("关系 " + relId + " 不存在");
+        } catch (OntologyService.OwnershipViolationException e) {
+            return mapOwnershipError(e);
         }
-        return ApiResponse.notFound("关系 " + relId + " 不存在");
     }
 
     // ═══════════════ Entity 详情 & 依赖分析 ═══════════════════
@@ -237,6 +282,16 @@ public class OntologyController {
     @GetMapping("/entities/{entityId}/dependencies")
     public ApiResponse<OntologyEntityDependenciesVO> getEntityDependencies(@PathVariable String entityId) {
         return ApiResponse.success(ontologyService.getEntityDependenciesVO(entityId));
+    }
+
+    /**
+     * OW-010：实体归属双列（domain_id / domain）一致性检查（只读治理端点）。
+     * <p>返回不一致行（期望域码 vs 实际 domain 列），V386 迁移脚本负责修复存量。</p>
+     */
+    @GetMapping("/entities/domain-consistency")
+    public ApiResponse<java.util.List<java.util.Map<String, Object>>> checkDomainConsistency(
+            @RequestParam(value = "limit", defaultValue = "100") int limit) {
+        return ApiResponse.success(ontologyService.findDomainInconsistencies(limit));
     }
 
     // ═══════════════ Domain-scoped Entity ═══════════════════

@@ -21,7 +21,8 @@ export type PropertyDataType =
   | "boolean"
   | "date"
   | "timestamp"
-  | "geopoint";
+  | "geopoint"
+  | "json";
 
 /** 本体属性定义 */
 export interface PropertyType {
@@ -29,8 +30,10 @@ export interface PropertyType {
   displayName: string;
   apiName: string;
   dataType: PropertyDataType;
-  /** 主键标识 — 对应后端 ecos_ontology_property.unique_flag */
+  /** 主键标识 — 对应后端 ecos_ontology_property.primary_key_flag（与唯一性正交） */
   isPrimaryKey: boolean;
+  /** 唯一性标识 — 对应后端 ecos_ontology_property.unique_flag（≠主键） */
+  isUnique?: boolean;
   description: string;
   /** 必填 — 对应后端 ecos_ontology_property.required_flag */
   required?: boolean;

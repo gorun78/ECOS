@@ -448,6 +448,21 @@ export interface CognitiveAssetResolution {
   confidenceKind?: string | null;
   calibrationRef?: string | null;
   objectKey?: string | null;
+  // TASK-009：证据链 + 反证 + 适用条件（服务端 belief 分支返回）
+  lastEvidenceId?: string | null;
+  lastEvidence?: Record<string, unknown> | null;
+  refutingEvidences?: Array<Record<string, unknown>>;
+  refutingCount?: number;
+  scopeRef?: string | null;
+  modelRef?: string | null;
+  asOfTime?: string | null;
+  subjectType?: string | null;
+  subjectId?: string | null;
+  // TASK-009：来源追踪 + 使用记录（resolve 服务端全类返回；缺省 null/空，不伪造）
+  sourceScenarioId?: string | null;
+  sourceMindId?: string | null;
+  usageRecords?: Array<Record<string, unknown>>;
+  usageRecordCount?: number;
 }
 
 /** 拉认知资产目录（模式/词表；只读、零 SQL）。 */
@@ -697,6 +712,8 @@ export {
   fetchEvidenceById,
   createEvidence,
   fetchBeliefs,
+  fetchDecisionBases,
+  fetchDecisionBasisDetail,
   fetchBelief,
   createBelief,
   updateBeliefByEvidence,

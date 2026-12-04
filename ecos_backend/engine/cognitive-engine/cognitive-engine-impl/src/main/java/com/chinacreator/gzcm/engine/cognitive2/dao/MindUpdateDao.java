@@ -102,6 +102,22 @@ public class MindUpdateDao extends JdbcTemplateDaoSupport {
     }
 
     /**
+     * TASK-009：按目标资产列候选轨迹（「资产被 Agent/认知引擎使用」的引用记录口径）。
+     *
+     * <p>target_id = 资产 id（belief/hypothesis）；返回该资产被提交过哪些候选变更
+     * （谁、何时、何种目标态），即使用/引用记录的只读证据面。空表 != 零引用，仅如实返回。</p>
+     */
+    public List<Map<String, Object>> listByTarget(String targetId, int limit) {
+        int lim = Math.max(1, Math.min(limit, 100));
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, mind_id, agent_run_id, target_type, target_id, status, " +
+                "reviewed_by, reviewed_at, create_time FROM " + MIND_UPDATE_TABLE +
+                " WHERE target_id = ? AND is_deleted = 0 ORDER BY create_time DESC, id DESC LIMIT " + lim,
+                targetId);
+        return rows == null ? new ArrayList<>() : rows;
+    }
+
+    /**
      * 受控置终态（唯一写 ACCEPTED／REJECTED 的入口径）。
      *
      * @param newStatus ACCEPTED 或 REJECTED（调用方经词表校验后传入字面）。

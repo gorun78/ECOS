@@ -17,6 +17,8 @@ public class OntologyProperty {
     private int requiredFlag;
     private int searchableFlag;
     private int uniqueFlag;
+    /** V385（OW-003）：主键标志——与 uniqueFlag（唯一性）正交，禁互相转换 */
+    private int primaryKeyFlag;
     private int sortOrder;
     private String enumValues;       // JSON 数组: ["VIP","Gold","Silver"]
     private String defaultValue;
@@ -58,6 +60,9 @@ public class OntologyProperty {
 
     public int getUniqueFlag() { return uniqueFlag; }
     public void setUniqueFlag(int uniqueFlag) { this.uniqueFlag = uniqueFlag; }
+
+    public int getPrimaryKeyFlag() { return primaryKeyFlag; }
+    public void setPrimaryKeyFlag(int primaryKeyFlag) { this.primaryKeyFlag = primaryKeyFlag; }
 
     public int getSortOrder() { return sortOrder; }
     public void setSortOrder(int sortOrder) { this.sortOrder = sortOrder; }

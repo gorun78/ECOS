@@ -55,11 +55,62 @@ public class OntologyDomainDao extends JdbcTemplateDaoSupport {
         return TenantContextHolder.getTenantId();
     }
 
+    /**
+     * OW-002：系统管理员判定（显式授权腿）。
+     * <p>角色来自 {@code ServiceContext}（X-ECOS-ROLE 信任头 / JWT roles claim）。
+     * {@code admin / ROLE_SUPER_ADMIN / SUPER_ADMIN} 视为系统管理员；其余一律按普通租户请求处理。</p>
+     */
+    static boolean isSystemAdmin() {
+        try {
+            var ctx = com.chinacreator.gzcm.common.security.header.ServiceContext.current();
+            if (ctx == null || ctx.getRoles() == null) {
+                return false;
+            }
+            for (String r : ctx.getRoles().split(",")) {
+                String role = r.trim();
+                if ("admin".equalsIgnoreCase(role) || "ROLE_SUPER_ADMIN".equalsIgnoreCase(role)
+                        || "SUPER_ADMIN".equalsIgnoreCase(role)) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * OW-002：租户上下文缺失时 fail-closed。
+     * <p>此前 {@code tid == null} 分支直接执行无 tenant 条件的全表查询/修改（fail-open，
+     * 数据范围从当前租户扩大为全局）。现语义：</p>
+     * <ul>
+     *   <li>有 tenant → 本租户可见（含共享行 tenant_id IS NULL）；</li>
+     *   <li>无 tenant + 系统管理员 → 全局访问（显式授权，写审计日志）；</li>
+     *   <li>无 tenant + 普通请求 → <b>只允许共享行（tenant_id IS NULL）</b>，禁止触达任何租户数据。</li>
+     * </ul>
+     */
+    private static boolean globalAccessAllowed() {
+        if (currentTenantId() != null && !currentTenantId().isBlank()) {
+            return false;
+        }
+        boolean admin = isSystemAdmin();
+        if (admin) {
+            org.slf4j.LoggerFactory.getLogger(OntologyDomainDao.class)
+                .info("OW-002: 系统管理员在无租户上下文下执行全局访问（显式授权腿）");
+        }
+        return admin;
+    }
+
     public List<OntologyDomain> findAll() {
         String base = "SELECT d.* FROM " + DOMAIN_TABLE + " d";
         String tid = currentTenantId();
         if (tid == null || tid.isBlank()) {
-            return jdbcTemplate.query(base + " ORDER BY d.sort_order, d.created_at DESC", ROW_MAPPER);
+            if (globalAccessAllowed()) {
+                return jdbcTemplate.query(base + " ORDER BY d.sort_order, d.created_at DESC", ROW_MAPPER);
+            }
+            // OW-002 fail-closed：无租户上下文仅可见共享行
+            return jdbcTemplate.query(
+                base + " WHERE d.tenant_id IS NULL ORDER BY d.sort_order, d.created_at DESC", ROW_MAPPER);
         }
         return jdbcTemplate.query(
             base + " WHERE (d.tenant_id = ? OR d.tenant_id IS NULL) ORDER BY d.sort_order, d.created_at DESC",
@@ -71,8 +122,13 @@ public class OntologyDomainDao extends JdbcTemplateDaoSupport {
         String sql;
         Object[] args;
         if (tid == null || tid.isBlank()) {
-            sql = "SELECT * FROM " + DOMAIN_TABLE + " WHERE code = ?";
-            args = new Object[]{code};
+            if (globalAccessAllowed()) {
+                sql = "SELECT * FROM " + DOMAIN_TABLE + " WHERE code = ?";
+                args = new Object[]{code};
+            } else {
+                sql = "SELECT * FROM " + DOMAIN_TABLE + " WHERE code = ? AND tenant_id IS NULL";
+                args = new Object[]{code};
+            }
         } else {
             sql = "SELECT * FROM " + DOMAIN_TABLE + " WHERE code = ? AND (tenant_id = ? OR tenant_id IS NULL)";
             args = new Object[]{code, tid};
@@ -86,8 +142,13 @@ public class OntologyDomainDao extends JdbcTemplateDaoSupport {
         String sql;
         Object[] args;
         if (tid == null || tid.isBlank()) {
-            sql = "SELECT * FROM " + DOMAIN_TABLE + " WHERE id = ?";
-            args = new Object[]{id};
+            if (globalAccessAllowed()) {
+                sql = "SELECT * FROM " + DOMAIN_TABLE + " WHERE id = ?";
+                args = new Object[]{id};
+            } else {
+                sql = "SELECT * FROM " + DOMAIN_TABLE + " WHERE id = ? AND tenant_id IS NULL";
+                args = new Object[]{id};
+            }
         } else {
             sql = "SELECT * FROM " + DOMAIN_TABLE + " WHERE id = ? AND (tenant_id = ? OR tenant_id IS NULL)";
             args = new Object[]{id, tid};
@@ -100,7 +161,12 @@ public class OntologyDomainDao extends JdbcTemplateDaoSupport {
         String tid = currentTenantId();
         Long count;
         if (tid == null || tid.isBlank()) {
-            count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + DOMAIN_TABLE + " WHERE code = ?", Long.class, code);
+            if (globalAccessAllowed()) {
+                count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + DOMAIN_TABLE + " WHERE code = ?", Long.class, code);
+            } else {
+                count = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM " + DOMAIN_TABLE + " WHERE code = ? AND tenant_id IS NULL", Long.class, code);
+            }
         } else {
             count = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM " + DOMAIN_TABLE + " WHERE code = ? AND (tenant_id = ? OR tenant_id IS NULL)",
@@ -123,17 +189,32 @@ public class OntologyDomainDao extends JdbcTemplateDaoSupport {
         String sql;
         Object[] args;
         if (tid == null || tid.isBlank()) {
-            sql = """
-                UPDATE ecos_ontology.ecos_domain SET
-                    code = COALESCE(?, code),
-                    name = COALESCE(?, name),
-                    owner = COALESCE(?, owner),
-                    description = COALESCE(?, description),
-                    status = COALESCE(?, status),
-                    updated_at = NOW()
-                WHERE id = ?
-                """;
-            args = new Object[]{code, name, owner, description, status, id};
+            if (globalAccessAllowed()) {
+                sql = """
+                    UPDATE ecos_ontology.ecos_domain SET
+                        code = COALESCE(?, code),
+                        name = COALESCE(?, name),
+                        owner = COALESCE(?, owner),
+                        description = COALESCE(?, description),
+                        status = COALESCE(?, status),
+                        updated_at = NOW()
+                    WHERE id = ?
+                    """;
+                args = new Object[]{code, name, owner, description, status, id};
+            } else {
+                // OW-002 fail-closed：无租户上下文只允许改共享行
+                sql = """
+                    UPDATE ecos_ontology.ecos_domain SET
+                        code = COALESCE(?, code),
+                        name = COALESCE(?, name),
+                        owner = COALESCE(?, owner),
+                        description = COALESCE(?, description),
+                        status = COALESCE(?, status),
+                        updated_at = NOW()
+                    WHERE id = ? AND tenant_id IS NULL
+                    """;
+                args = new Object[]{code, name, owner, description, status, id};
+            }
         } else {
             sql = """
                 UPDATE ecos_ontology.ecos_domain SET
@@ -155,7 +236,12 @@ public class OntologyDomainDao extends JdbcTemplateDaoSupport {
         String sql;
         Object[] args;
         if (tid == null || tid.isBlank()) {
-            sql = "DELETE FROM " + DOMAIN_TABLE + " WHERE id = ?";
+            if (globalAccessAllowed()) {
+                sql = "DELETE FROM " + DOMAIN_TABLE + " WHERE id = ?";
+            } else {
+                // OW-002 fail-closed：无租户上下文只允许删共享行
+                sql = "DELETE FROM " + DOMAIN_TABLE + " WHERE id = ? AND tenant_id IS NULL";
+            }
             args = new Object[]{id};
         } else {
             sql = "DELETE FROM " + DOMAIN_TABLE + " WHERE id = ? AND (tenant_id = ? OR tenant_id IS NULL)";
@@ -193,6 +279,10 @@ public class OntologyDomainDao extends JdbcTemplateDaoSupport {
             sql.append(hasCond ? " AND " : " WHERE ");
             sql.append("(d.tenant_id = ? OR d.tenant_id IS NULL)");
             params.add(tid);
+            hasCond = true;
+        } else if (!globalAccessAllowed()) {
+            // OW-002 fail-closed：无租户上下文仅搜索共享行
+            sql.append(" WHERE d.tenant_id IS NULL");
             hasCond = true;
         }
         if (keyword != null && !keyword.isBlank()) {

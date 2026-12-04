@@ -12,6 +12,7 @@ import { useTheme } from '../../../components/ThemeContext';
 import { useLanguage } from '../../../components/LanguageContext';
 import {
   resolveCognitiveAsset,
+  fetchDecisionBasisDetail,
   isCognitiveApiError,
   type CognitiveAssetResolution,
 } from '../../../services/cognitiveClient';
@@ -20,17 +21,21 @@ import {
   probKindLabelKey,
   isUncalibratedKind,
   isLegacyKind,
+  resolveRouteFor,
+  projectDecisionBasisDetail,
 } from '../services/cognitiveAsset';
 
 interface Props {
   assetId: string | null;
+  /** 选中行资产类（BELIEF/HYPOTHESIS/MODEL/DECISION_BASIS）；null → 按前缀推断（bel/hyp/mod） */
+  assetClass?: string | null;
   onClose: () => void;
 }
 
 type State =
   | { kind: 'idle' }
   | { kind: 'loading' }
-  | { kind: 'ok'; data: CognitiveAssetResolution }
+  | { kind: 'ok'; data: CognitiveAssetResolution; decision?: Record<string, unknown> }
   | { kind: 'error'; code: string; status: number; message: string; traceId?: string };
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
@@ -43,16 +48,26 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-export default function CognitiveAssetResolveDrawer({ assetId, onClose }: Props) {
+export default function CognitiveAssetResolveDrawer({ assetId, assetClass, onClose }: Props) {
   const { styles } = useTheme();
   const { t } = useLanguage();
   const [state, setState] = useState<State>({ kind: 'idle' });
 
+  /** TASK-009：按资产类分流——DECISION_BASIS 走独立只读端点；其余走 assets resolve 前缀路由。 */
   const run = useCallback(async (id: string) => {
     setState({ kind: 'loading' });
+    const route = resolveRouteFor(assetClass);
     try {
-      const data = await resolveCognitiveAsset(id);
-      setState({ kind: 'ok', data });
+      if (route === 'decision-basis') {
+        const raw = await fetchDecisionBasisDetail(id);
+        const data = projectDecisionBasisDetail(raw) as unknown as CognitiveAssetResolution;
+        setState({ kind: 'ok', data, decision: data as unknown as Record<string, unknown> });
+      } else {
+        // route null（未传 assetClass 的旧调用方）→ 交给后端前缀解析（bel/hyp/mod）；
+        // 未知资产类由后端按前缀判定，非法前缀 400 如实呈现
+        const data = await resolveCognitiveAsset(id);
+        setState({ kind: 'ok', data });
+      }
     } catch (e) {
       if (isCognitiveApiError(e)) {
         setState({ kind: 'error', code: e.code, status: e.status, message: e.message, traceId: e.traceId });
@@ -60,7 +75,7 @@ export default function CognitiveAssetResolveDrawer({ assetId, onClose }: Props)
         setState({ kind: 'error', code: 'NETWORK', status: 0, message: e instanceof Error ? e.message : String(e) });
       }
     }
-  }, []);
+  }, [assetClass]);
 
   useEffect(() => {
     if (assetId) void run(assetId);
@@ -174,14 +189,114 @@ export default function CognitiveAssetResolveDrawer({ assetId, onClose }: Props)
               </div>
             )}
 
+            {/* TASK-009/010：证据与适用条件（信念证据链/反证/范围；验收②） */}
+            {state.data.assetClass === 'BELIEF' && (
+              <div className={`rounded-md border p-3 flex flex-col gap-3 ${styles.cardBorder}`}>
+                <div className="text-[10px] uppercase tracking-wider opacity-50">
+                  {t('knowledge.cognitiveAsset.evidence_title')}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label={t('knowledge.cognitiveAsset.field_scope_ref')} value={state.data.scopeRef ?? '—'} />
+                  <Field label={t('knowledge.cognitiveAsset.field_as_of')} value={state.data.asOfTime ?? '—'} />
+                  <Field label={t('knowledge.cognitiveAsset.field_subject')}
+                    value={state.data.subjectType
+                      ? `${state.data.subjectType}${state.data.subjectId ? ' · ' + state.data.subjectId : ''}`
+                      : '—'} />
+                  <Field label={t('knowledge.cognitiveAsset.field_model_ref')} value={state.data.modelRef ?? '—'} />
+                </div>
+                <Field
+                  label={t('knowledge.cognitiveAsset.field_last_evidence')}
+                  value={state.data.lastEvidence
+                    ? String((state.data.lastEvidence as Record<string, unknown>).evidence_code
+                        ?? (state.data.lastEvidence as Record<string, unknown>).source_ref
+                        ?? state.data.lastEvidenceId ?? '—')
+                    : (state.data.lastEvidenceId ?? '—')}
+                />
+                <Field
+                  label={t('knowledge.cognitiveAsset.field_refuting')}
+                  value={`${state.data.refutingCount ?? (state.data.refutingEvidences?.length ?? 0)}`}
+                />
+                {(state.data.refutingEvidences ?? []).length > 0 && (
+                  <ul className="space-y-1">
+                    {(state.data.refutingEvidences ?? []).map((e, i) => (
+                      <li key={String((e as Record<string, unknown>).id ?? i)}
+                          className={`text-[11px] flex justify-between gap-2 ${styles.dangerText}`}>
+                        <span className="font-mono truncate">
+                          {String((e as Record<string, unknown>).evidence_code ?? (e as Record<string, unknown>).id ?? '')}
+                        </span>
+                        <span className="opacity-70">{String((e as Record<string, unknown>).status ?? '')}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {/* TASK-009：决策依据段（DECISION_BASIS 专属；只读投影自 /decision-basis/{id}） */}
+            {state.data.assetClass === 'DECISION_BASIS' && (
+              <div className={`rounded-md border p-3 flex flex-col gap-3 ${styles.cardBorder}`}>
+                <div className="text-[10px] uppercase tracking-wider opacity-50">
+                  {t('knowledge.cognitiveAsset.decision_section')}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label={t('knowledge.cognitiveAsset.field_decision_category')}
+                    value={String((state.data as unknown as Record<string, unknown>).category ?? '—')} />
+                  <Field label={t('knowledge.cognitiveAsset.field_decision_maker')}
+                    value={String((state.data as unknown as Record<string, unknown>).decisionMaker ?? '—')} />
+                </div>
+                <Field label={t('knowledge.cognitiveAsset.field_decision_scenario')}
+                  value={String((state.data as unknown as Record<string, unknown>).scenario ?? '—')} />
+                <Field label={t('knowledge.cognitiveAsset.field_decision_reasoning')}
+                  value={String((state.data as unknown as Record<string, unknown>).reasoning ?? '—')} />
+                <Field label={t('knowledge.cognitiveAsset.field_decision_outcome')}
+                  value={String((state.data as unknown as Record<string, unknown>).outcome ?? '—')} />
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label={t('knowledge.cognitiveAsset.field_approvals')}
+                    value={String(((state.data as unknown as Record<string, unknown>).approvals as unknown[] | undefined)?.length ?? 0)} />
+                  <Field label={t('knowledge.cognitiveAsset.field_precedents')}
+                    value={String(((state.data as unknown as Record<string, unknown>).precedents as unknown[] | undefined)?.length ?? 0)} />
+                </div>
+              </div>
+            )}
+
             <div className={`border-t pt-3 flex flex-col gap-3 ${styles.cardBorder}`}>
               <Field label={t('knowledge.cognitiveAsset.field_objectKey')} value={state.data.objectKey} />
-              {/* 来源标识（§1.4.3 流程 3 / 复盘 S6）：resolve DTO 服务端实核不含
-                  sourceScenarioId/blueprintId/originRef 类字段 → 如实呈现受限说明，不伪造跳转。 */}
-              <Field
-                label={t('knowledge.cognitiveAsset.source_title')}
-                value={<span className="opacity-60">{t('knowledge.cognitiveAsset.source_unavailable')}</span>}
-              />
+              {/* TASK-009：来源追踪（scenario/mind 服务端原值；缺省如实显示「—」，不伪造跳转） */}
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={t('knowledge.cognitiveAsset.field_source_scenario')}
+                  value={state.data.sourceScenarioId ?? '—'} />
+                <Field label={t('knowledge.cognitiveAsset.field_source_mind')}
+                  value={state.data.sourceMindId ?? '—'} />
+              </div>
+            </div>
+
+            {/* TASK-009：使用记录（资产被引用/候选变更轨迹；空表如实呈现） */}
+            <div className={`border-t pt-3 flex flex-col gap-2 ${styles.cardBorder}`}>
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] uppercase tracking-wider opacity-50">
+                  {t('knowledge.cognitiveAsset.usage_section')}
+                </span>
+                <span className="text-[10px] opacity-60">
+                  {t('knowledge.cognitiveAsset.usage_count')}: {state.data.usageRecordCount ?? 0}
+                </span>
+              </div>
+              {(state.data.usageRecords ?? []).length === 0 ? (
+                <span className="text-[11px] opacity-50">{t('knowledge.cognitiveAsset.usage_empty')}</span>
+              ) : (
+                <ul className="space-y-1">
+                  {(state.data.usageRecords ?? []).map((u, i) => (
+                    <li key={String((u as Record<string, unknown>).id ?? i)}
+                        className={`text-[11px] flex justify-between gap-2 ${styles.cardTextMuted}`}>
+                      <span className="font-mono truncate">
+                        {String((u as Record<string, unknown>).id ?? '')}
+                      </span>
+                      <span className="opacity-70">
+                        {String((u as Record<string, unknown>).target_type ?? '')} · {String((u as Record<string, unknown>).status ?? '')}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             <p className="text-[10px] opacity-50 leading-relaxed">{t('knowledge.cognitiveAsset.readonly_note')}</p>

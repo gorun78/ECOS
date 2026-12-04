@@ -20,6 +20,17 @@ public interface KnowledgeGraphService {
      */
     Map<String, Object> getGraph(String domain, List<String> categoryIds);
 
+    /**
+     * TASK-003（只增不改）：带节点数量上限的图谱查询。
+     *
+     * <p>{@code limit == null || <=0} 时与 {@link #getGraph(String, List)} 行为一致（全量）；
+     * 正数时服务端截断节点数并同步裁剪悬空边（只保留两端均在结果集中的边），
+     * 响应附 {@code truncated/totalNodes/limit} 三个元数据键。</p>
+     */
+    default Map<String, Object> getGraph(String domain, List<String> categoryIds, Integer limit) {
+        return getGraph(domain, categoryIds);
+    }
+
     Map<String, Object> getNodeDetail(String nodeId);
 
     List<KnowledgeNode> search(String query);

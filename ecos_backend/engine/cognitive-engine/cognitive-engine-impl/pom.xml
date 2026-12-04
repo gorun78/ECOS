@@ -121,6 +121,12 @@
             <artifactId>spring-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- TASK-009（2026-12-03）：决策依据列表真实 PG 验收需要驱动（仅 test 作用域；PG 不可达时整类跳过） -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
