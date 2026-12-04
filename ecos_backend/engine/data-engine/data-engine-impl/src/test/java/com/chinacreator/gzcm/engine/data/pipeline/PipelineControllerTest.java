@@ -1,6 +1,7 @@
 package com.chinacreator.gzcm.engine.data.pipeline;
 
 import com.chinacreator.gzcm.common.base.ApiResponse;
+import com.chinacreator.gzcm.common.exception.BusinessException;
 import com.chinacreator.gzcm.common.exception.DataBridgeException;
 import com.chinacreator.gzcm.runtime.core.task.model.TaskDescription;
 import com.chinacreator.gzcm.runtime.core.task.model.TaskStatus;
@@ -129,13 +130,25 @@ class PipelineControllerTest {
     @DisplayName("POST /definitions/{id}/execute — ABAC 放行（void no-op）+ mock runtime-task 全链路")
     void executeDefinitionSucceeds() throws Exception {
         // checkAbacBeforeExecute 为 void，Mock 默认 no-op（放行）
+        when(repository.countActiveExecutions("p-1")).thenReturn(0L);
         when(taskService.submitTask(any(TaskDescription.class))).thenReturn("task-1");
-        when(taskService.executeTask("task-1")).thenAnswer(inv -> null);
         when(taskService.getTaskStatus("task-1")).thenReturn(new TaskStatus());
 
         ApiResponse<PipelineTaskStatusVO> resp = controller.executeDefinition("p-1");
         assertTrue(resp.isSuccess());
         assertEquals("task-1", resp.getData().getTaskId());
+    }
+
+    @Test
+    @DisplayName("POST /definitions/{id}/execute — 已有活跃执行 → 拒绝重复提交（PMO-75 批2-T4 幂等互斥）")
+    void executeDefinitionRejectedWhenActiveExecutionExists() throws Exception {
+        when(repository.countActiveExecutions("p-1")).thenReturn(1L);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> controller.executeDefinition("p-1"));
+        assertTrue(ex.getMessage().contains("正在运行"),
+                "重复提交应给出明确原因，实际：" + ex.getMessage());
+        verify(taskService, org.mockito.Mockito.never()).submitTask(any(TaskDescription.class));
     }
 
     @Test

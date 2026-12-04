@@ -33,6 +33,13 @@ public class PipelineVO {
     /** 扩展属性（含 scheduleId 等，来自 definition JSONB） */
     private Map<String, Object> extensions;
 
+    /**
+     * PMO-75 批1-T5：定义当前调度 cron（无调度为 null）。
+     * 此前端点只回 {@code extensions}（含 scheduleId 但不含 cron），
+     * 使「更新 cron 是否真正持久化」在 API 面不可验证。只增字段，不改既有语义。
+     */
+    private String scheduleCron;
+
     /** 创建时间戳（毫秒） */
     private Long createdAt;
 

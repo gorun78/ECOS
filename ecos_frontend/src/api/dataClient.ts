@@ -64,7 +64,35 @@ export const DATA_ENGINE_SETTINGS_BASE = `${API_BASE}/v1/engine/data/settings`;
 const MOCK_DATA_ASSETS_TAGGED: DataAsset[] = MOCK_DATA_ASSETS.map((a) => ({
   ...a,
   error: 'MOCK',
+  dataOrigin: 'mock' as const,
 }));
+
+/**
+ * PMO-75 批3-T1（裁决 R-6）：mock 回退只在显式 demo 模式启用。
+ * 默认（生产/常规 dev）返回空数组让页面走空态，而不是把模拟指标当真实数据渲染。
+ */
+function mockFallbackEnabled(): boolean {
+  try {
+    return String((import.meta as any)?.env?.VITE_DEMO ?? '').toLowerCase() === 'true';
+  } catch {
+    return false;
+  }
+}
+
+/** 无数据源/后端不可用时的统一回退：demo 开关下给 mock，否则空态。 */
+function fallbackDatasets(reason: string): DataAsset[] {
+  if (mockFallbackEnabled()) {
+    console.warn(`fetchDatasets: ${reason}, using mock (VITE_DEMO=true)`);
+    return MOCK_DATA_ASSETS_TAGGED;
+  }
+  console.warn(`fetchDatasets: ${reason}, returning empty (mock disabled; set VITE_DEMO=true to preview mock)`);
+  return [];
+}
+
+/** 数值或 null：真实未知一律 null，不以 0 冒充（PMO-75 批3-T1）。 */
+function asNumberOrNull(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
 
 export async function fetchDatasets(): Promise<DataAsset[]> {
   try {
@@ -72,44 +100,46 @@ export async function fetchDatasets(): Promise<DataAsset[]> {
     const dsResp = await doFetch(`${API_BASE}/v1/datanet/datasource`);
     const sources = dsResp?.data ?? [];
     if (!Array.isArray(sources) || sources.length === 0) {
-      console.warn("fetchDatasets: no datasources registered, using mock");
-      return MOCK_DATA_ASSETS_TAGGED;
+      return fallbackDatasets("no datasources registered");
     }
     const active = sources.find((s: any) => s.status === "ACTIVE");
     if (!active) {
-      console.warn("fetchDatasets: no active datasource, using mock");
-      return MOCK_DATA_ASSETS_TAGGED;
+      return fallbackDatasets("no active datasource");
     }
     // Try to get resources from this datasource
     const resResp = await doFetch(`${API_BASE}/v1/datanet/metadata/resources/${active.datasourceId}`);
     const resources = resResp?.data ?? [];
     const items = Array.isArray(resources) ? resources : [];
     if (items.length === 0) {
-      console.warn("fetchDatasets: no resources collected, using mock");
-      return MOCK_DATA_ASSETS_TAGGED;
+      return fallbackDatasets("no resources collected");
     }
     return items.map((r: any, i: number) => ({
       id: r.tableName || r.name || `ds_${i}`,
       name: r.tableName || r.name || `dataset_${i}`,
       description: r.comment || r.description || "",
       type: "table" as const,
-      owner: active.createBy || "data-team",
+      // PMO-75 批3-T1：所有者只取真实字段；无来源时显式标「未配置」，不编造 data-team
+      owner: active.createBy || '—',
       domain: r.schema || "public",
       tags: [] as string[],
+      // 真实资源也不得默认 Healthy：未跑健康检查即 UNKNOWN，这里 status 仅表示「无失败证据」，
+      // 真实健康结论由 qualityState 承载（NOT_EVALUATED）
       status: "Healthy" as const,
-      qualityScore: 85 + (i % 15),
-      rows: r.rowCount || 0,
-      columns: r.columnCount || 0,
+      // 真实质量分未评估 → null（NOT_EVALUATED），禁止 85+(i%15) 推导
+      qualityScore: null as number | null,
+      qualityState: 'NOT_EVALUATED' as const,
+      rows: asNumberOrNull(r.rowCount),
+      columns: asNumberOrNull(r.columnCount) ?? 0,
       storageSize: r.dataSize || "—",
-      updatedAt: r.updatedAt || new Date().toISOString().slice(0, 10),
+      updatedAt: r.updatedAt || "—",
       schema: [] as { name: string; type: string; nullable?: boolean; primaryKey?: boolean; qualityScore?: number; description?: string }[],
       qualityRules: [] as any[],
       history: [] as DatasetHistoryRecord[],
-      permissions: { owner: [active.createBy || "data-team"], editor: [] as string[], viewer: [] as string[] },
+      permissions: { owner: active.createBy ? [active.createBy] : [], editor: [] as string[], viewer: [] as string[] },
+      dataOrigin: 'real' as const,
     })) as unknown as DataAsset[];
   } catch (e) {
-    console.warn("fetchDatasets: backend unavailable, using mock", e);
-    return MOCK_DATA_ASSETS_TAGGED;
+    return fallbackDatasets(`backend unavailable: ${String(e)}`);
   }
 }
 
@@ -132,7 +162,7 @@ export async function fetchDataset(id: string): Promise<DataAsset | null> {
           type: f.dataType || f.fieldType || f.type || "VARCHAR",
           nullable: f.nullable !== undefined ? f.nullable : true,
           primaryKey: f.primaryKey || false,
-          qualityScore: 100,
+          // PMO-75 批3-T1：列级质量分未评估即不填（不写 100 冒充）
           description: f.comment || f.remarks || "",
         }));
       } catch (e) { /* schema optional */ }
@@ -142,47 +172,56 @@ export async function fetchDataset(id: string): Promise<DataAsset | null> {
         name: found.resourceName || id,
         description: found.sourcePath || found.datasourceName || "",
         type: found.resourceType === "VIEW" ? "view" : "dataset",
-        owner: found.datasourceName || "data-team",
+        owner: found.datasourceName || '—',
         domain: found.sourcePath?.split(".")[0] || "default",
         tags: [found.resourceType || "TABLE", found.datasourceType || "JDBC"],
         status: "Healthy" as const,
-        qualityScore: 85,
-        rows: 0,
+        // PMO-75 批3-T1：真实分支不填推导质量分/行数
+        qualityScore: null as number | null,
+        qualityState: 'NOT_EVALUATED' as const,
+        rows: null as number | null,
         columns: schema.length || found.fieldCount || 0,
         storageSize: "—",
         updatedAt: "—",
         schema,
         qualityRules: [] as any[],
         history: [] as DatasetHistoryRecord[],
-        permissions: { owner: [found.datasourceName || "data-team"], editor: [] as string[], viewer: [] as string[] },
+        permissions: { owner: found.datasourceName ? [found.datasourceName] : [], editor: [] as string[], viewer: [] as string[] },
+        dataOrigin: 'real' as const,
       };
     }
   } catch (e) {
     console.warn("fetchDataset: backend unavailable", e);
   }
-  // Fallback: try mock data, then construct minimal asset
+  // Fallback: demo 开关下回退 mock；否则返回 null 让页面走空态（PMO-75 批3-T1 / R-6）。
+  // 原实现构造了一个 qualityScore:80 / rows:0 的「占位资产」，属于用推导值冒充真实指标。
+  if (!mockFallbackEnabled()) {
+    console.warn(`fetchDataset: not found or backend unavailable (id=${id}); returning null (mock disabled)`);
+    return null;
+  }
   const mockAsset = MOCK_DATA_ASSETS.find(a => a.id === id || a.name === id);
-  if (mockAsset) return { ...mockAsset, error: 'MOCK' };
-  // Construct minimal asset so the page isn't blank — tag it as a placeholder
+  if (mockAsset) return { ...mockAsset, error: 'MOCK', dataOrigin: 'mock' };
   return {
     id,
     name: id,
     description: `Dataset: ${id}`,
     type: "dataset",
-    owner: "data-team",
+    owner: '—',
     domain: "default",
     tags: [],
     status: "Healthy" as const,
-    qualityScore: 80,
-    rows: 0,
+    qualityScore: null,
+    qualityState: 'NOT_EVALUATED' as const,
+    rows: null,
     columns: 0,
     storageSize: "—",
-    updatedAt: new Date().toISOString().slice(0, 10),
+    updatedAt: "—",
     schema: [],
     qualityRules: [],
     history: [],
-    permissions: { owner: ["data-team"], editor: [] as string[], viewer: [] as string[] },
+    permissions: { owner: [], editor: [], viewer: [] },
     error: 'MOCK',
+    dataOrigin: 'mock' as const,
   };
 }
 

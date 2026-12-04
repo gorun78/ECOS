@@ -149,7 +149,7 @@ public class PipelineServiceImpl implements PipelineService {
         registerSchedule(created, dto);
 
         // 异步审计（不阻塞）
-        securityService.auditWrite("PIPELINE_CREATE", created.getId(), "system");
+        securityService.auditWriteAsCurrentUser("PIPELINE_CREATE", created.getId());
         evictList();
 
         return created;
@@ -178,7 +178,7 @@ public class PipelineServiceImpl implements PipelineService {
         }
 
         log.info("Updated pipeline definition: id={}", id);
-        securityService.auditWrite("PIPELINE_UPDATE", id, "system");
+        securityService.auditWriteAsCurrentUser("PIPELINE_UPDATE", id);
         evictDefinition(id);
         evictList();
         return updated;
@@ -195,7 +195,7 @@ public class PipelineServiceImpl implements PipelineService {
         repository.deleteNodesByDefinitionId(id);
         repository.deleteDefinition(id);
         log.info("Deleted pipeline definition (soft-delete → ARCHIVED): id={}", id);
-        securityService.auditWrite("PIPELINE_DELETE", id, "system");
+        securityService.auditWriteAsCurrentUser("PIPELINE_DELETE", id);
         evictDefinition(id);
         evictList();
     }
@@ -303,6 +303,8 @@ public class PipelineServiceImpl implements PipelineService {
         vo.setDescription(def.getDescription());
         vo.setStatus(def.getStatus());
         vo.setExtensions(def.getExtensions());
+        // PMO-75 批1-T5：调度 cron 在 API 面可见（此前只回 extensions，更新结果不可验证）
+        vo.setScheduleCron(def.getScheduleCron());
         vo.setCreatedAt(toEpochMilli(def.getCreatedAt()));
         vo.setUpdatedAt(toEpochMilli(def.getUpdatedAt()));
 
@@ -543,6 +545,12 @@ public class PipelineServiceImpl implements PipelineService {
      * 注册定时调度：从 dto.schedule.cron 读取 cron 表达式，若非空则通过
      * TaskSchedulerService.scheduleTask(desc, cron) 注册到 runtime-task，
      * 并将 scheduleId 持久化到 definition JSONB（repository.updateDefinitionSchedule）。
+     *
+     * <p>PMO-75 批1-T4（C-03/C-04）：外部调度注册与 DB 无共享事务，本方法负责两件事：
+     * ① <b>补偿</b>——注册成功后若 scheduleId 持久化失败，立即撤销刚注册的调度再抛出，
+     * 避免「runtime-task 有调度、定义里无 scheduleId」的单向残留；
+     * ② <b>不吞异常</b>——注册失败向上抛出，让 createDefinition 的 @Transactional 回滚定义写。
+     * taskSchedulerService 缺席（无 bean）仍按降级跳过（不属于失败）。
      */
     private void registerSchedule(PipelineDefinition def, PipelineSaveDTO dto) {
         if (taskSchedulerService == null) {
@@ -553,9 +561,9 @@ public class PipelineServiceImpl implements PipelineService {
         if (cron == null || cron.isEmpty()) {
             return;
         }
+        TaskDescription desc = buildScheduleTaskDesc(def, cron);
+        String scheduleId = taskSchedulerService.scheduleTask(desc, cron);
         try {
-            TaskDescription desc = buildScheduleTaskDesc(def, cron);
-            String scheduleId = taskSchedulerService.scheduleTask(desc, cron);
             Map<String, Object> extensions = def.getExtensions() != null
                     ? new LinkedHashMap<>(def.getExtensions()) : new LinkedHashMap<>();
             extensions.put("scheduleId", scheduleId);
@@ -564,18 +572,20 @@ public class PipelineServiceImpl implements PipelineService {
             repository.updateDefinitionSchedule(def.getId(), cron, scheduleId);
             log.info("Pipeline schedule registered: definitionId={}, cron={}, scheduleId={}",
                     def.getId(), cron, scheduleId);
-        } catch (Exception e) {
-            log.warn("Failed to register pipeline schedule: definitionId={}, error={}",
-                    def.getId(), e.getMessage());
+        } catch (RuntimeException e) {
+            compensateSchedule(scheduleId, def.getId(), "register");
+            throw e;
         }
     }
 
     /**
      * 更新定时调度：先取消旧的 scheduleId（若存在），再按 dto.schedule.cron 注册新的。
      * dto.schedule.cron 为空字符串时仅取消旧调度（取消调度不重新注册）。
+     *
+     * <p>PMO-75 批1-T4：取消失败向上抛出（否则幽灵调度残留）；新调度注册成功但
+     * 持久化失败时补偿撤销新调度。
      */
     private void updateSchedule(String definitionId, PipelineSaveDTO dto) {
-        // 取消旧调度
         cancelExistingSchedule(definitionId);
 
         if (taskSchedulerService == null) {
@@ -584,48 +594,65 @@ public class PipelineServiceImpl implements PipelineService {
         }
         String cron = extractScheduleCron(dto);
         if (cron == null || cron.isEmpty()) {
-            // 仅清空持久化的 schedule
+            // 仅清空持久化的 schedule（cron=null）；extensions 其他键经 jsonb_set 保留
             repository.updateDefinitionSchedule(definitionId, null, null);
             return;
         }
+        PipelineDefinition def = repository.findDefinitionById(definitionId);
+        if (def == null) {
+            return;
+        }
+        TaskDescription desc = buildScheduleTaskDesc(def, cron);
+        String scheduleId = taskSchedulerService.scheduleTask(desc, cron);
         try {
-            PipelineDefinition def = repository.findDefinitionById(definitionId);
-            if (def == null) {
-                return;
-            }
-            TaskDescription desc = buildScheduleTaskDesc(def, cron);
-            String scheduleId = taskSchedulerService.scheduleTask(desc, cron);
             repository.updateDefinitionSchedule(definitionId, cron, scheduleId);
             log.info("Pipeline schedule updated: definitionId={}, cron={}, scheduleId={}",
                     definitionId, cron, scheduleId);
-        } catch (Exception e) {
-            log.warn("Failed to update pipeline schedule: definitionId={}, error={}",
-                    definitionId, e.getMessage());
+        } catch (RuntimeException e) {
+            compensateSchedule(scheduleId, definitionId, "update");
+            throw e;
         }
     }
 
     /**
      * 取消已注册的调度：从 definition 的 extensions.scheduleId 读取旧 scheduleId，
      * 调用 TaskSchedulerService.cancelSchedule。
+     *
+     * <p>PMO-75 批1-T4：取消异常不再吞（原实现 warn 后放行 ⇒ 删除/替换调度时
+     * runtime-task 残留幽灵定时任务反复执行）；向上抛出让调用方事务回滚或显式上报。
      */
     private void cancelExistingSchedule(String definitionId) {
         if (taskSchedulerService == null) {
             return;
         }
-        try {
-            PipelineDefinition def = repository.findDefinitionById(definitionId);
-            if (def == null || def.getExtensions() == null) {
-                return;
-            }
-            Object sid = def.getExtensions().get("scheduleId");
-            if (sid != null && !sid.toString().isEmpty()) {
+        PipelineDefinition def = repository.findDefinitionById(definitionId);
+        if (def == null || def.getExtensions() == null) {
+            return;
+        }
+        Object sid = def.getExtensions().get("scheduleId");
+        if (sid != null && !sid.toString().isEmpty()) {
+            try {
                 taskSchedulerService.cancelSchedule(sid.toString());
                 log.info("Pipeline schedule cancelled: definitionId={}, scheduleId={}",
                         definitionId, sid);
+            } catch (RuntimeException e) {
+                log.error("Failed to cancel pipeline schedule: definitionId={}, scheduleId={}",
+                        definitionId, sid, e);
+                throw new IllegalStateException(
+                        "取消调度失败（definition=" + definitionId + ", scheduleId=" + sid + "）", e);
             }
-        } catch (Exception e) {
-            log.warn("Failed to cancel pipeline schedule: definitionId={}, error={}",
-                    definitionId, e.getMessage());
+        }
+    }
+
+    /** 补偿：持久化失败后撤销刚注册的调度（尽力而为；补偿失败单独 error 留痕）。 */
+    private void compensateSchedule(String scheduleId, String definitionId, String phase) {
+        try {
+            taskSchedulerService.cancelSchedule(scheduleId);
+            log.warn("Schedule compensated ({}): definitionId={}, scheduleId={}",
+                    phase, definitionId, scheduleId);
+        } catch (RuntimeException ce) {
+            log.error("Schedule compensation failed ({}): definitionId={}, scheduleId={}",
+                    phase, definitionId, scheduleId, ce);
         }
     }
 

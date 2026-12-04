@@ -38,8 +38,18 @@ export interface DataAsset {
   domain: string;
   tags: string[];
   status: "Healthy" | "Warning" | "Failed";
-  qualityScore: number;
-  rows: number;
+  /**
+   * PMO-75 批3-T1：三态质量分。
+   * 后端真实评估值 → number；未执行过质量评估 → `null`（NOT_EVALUATED）；
+   * 评估不可用 → `null` + qualityState='UNAVAILABLE'。禁止用 85/100 等推导值冒充真实指标。
+   */
+  qualityScore: number | null;
+  /** 质量分状态（与 qualityScore 互补；缺省视为 AVAILABLE 以兼容 mock 数据） */
+  qualityState?: 'AVAILABLE' | 'NOT_EVALUATED' | 'UNAVAILABLE';
+  /**
+   * PMO-75 批3-T1：未知行数一律 `null`，不再以 0 冒充「确实零行」。
+   */
+  rows: number | null;
   columns: number;
   storageSize: string;
   updatedAt: string;
@@ -56,7 +66,10 @@ export interface DataAsset {
    * mock fallback rather than the live backend. PMO-43 T1 — lets UI layers
    * and tests distinguish real data from enrichment/placeholder data
    * (instead of treating the empty-and-busy-state as "0 rows").
+   *
+   * PMO-75 批3-T1：新增 `dataOrigin` 显式来源字段；`error: 'MOCK'` 保留兼容旧消费方。
    */
+  dataOrigin?: 'real' | 'mock';
   error?: 'MOCK' | string;
 }
 

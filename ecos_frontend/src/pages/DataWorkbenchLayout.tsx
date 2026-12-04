@@ -91,22 +91,48 @@ export default function DataWorkbenchLayout({
 
   const dw = useDataWorkbench(showToast, t);
 
-  // ── URL query 支持:/data-workbench?lineageTable=X 自动切到血缘 tab + 透传表名 ──
+  // ── URL query 支持（PMO-75 批3-T3）──
+  // 主 Tab 统一走 `?tab=`：刷新/前进后退/深链接均可恢复；`?lineageTable=X` 仍是一次性参数。
   const [searchParams, setSearchParams] = useSearchParams();
   const initialLineageTable = searchParams.get('lineageTable') || undefined;
 
+  const TAB_IDS: TabName[] = ['connections', 'pipeline-builder', 'health', 'lineage', 'data-assets', 'engine-config', 'fact-write'];
+  const tabFromUrl = (): TabName | null => {
+    const raw = searchParams.get('tab');
+    return raw && (TAB_IDS as string[]).includes(raw) ? (raw as TabName) : null;
+  };
+
   // ── Tab navigation ──
-  const [localActiveTab, setLocalActiveTab] = useState<TabName>('connections');
+  const [localActiveTab, setLocalActiveTab] = useState<TabName>(() => tabFromUrl() ?? 'connections');
   const activeTab = propActiveTab !== undefined ? propActiveTab : localActiveTab;
-  const setActiveTab = (tab: string) => onActiveTabChange ? onActiveTabChange(tab as TabName) : setLocalActiveTab(tab as TabName);
+  const setActiveTab = (tab: string) => {
+    if (onActiveTabChange) { onActiveTabChange(tab as TabName); return; }
+    setLocalActiveTab(tab as TabName);
+    // PMO-75 批3-T3：Tab 切换用 push（每条一条历史项）——前进/后退可逐 Tab 恢复
+    // （此前 replace 会抹掉历史，后退直接离开页面）。lineageTable 一次性参数清理仍用 replace。
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', tab);
+    setSearchParams(next);
+  };
+
+  // 浏览器前进/后退：URL 的 ?tab= 变化时同步本地状态
+  useEffect(() => {
+    if (propActiveTab !== undefined) return;
+    const fromUrl = tabFromUrl();
+    if (fromUrl && fromUrl !== localActiveTab) {
+      setLocalActiveTab(fromUrl);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   // 当 ?lineageTable=X 存在时,自动切到血缘 tab(消费一次后清掉参数避免状态污染)
   useEffect(() => {
     if (initialLineageTable) {
       setActiveTab('lineage');
-      // 清空 query,避免下次进入或刷新时又触发
+      // 清空 query,避免下次进入或刷新时又触发（tab 参数保留，其余一次性参数清除）
       const next = new URLSearchParams(searchParams);
       next.delete('lineageTable');
+      next.set('tab', 'lineage');
       setSearchParams(next, { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

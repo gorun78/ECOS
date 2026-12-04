@@ -136,11 +136,31 @@ public class PipelineExecutionService {
         exec.setDefinitionId(definitionId);
         exec.setStatus("PENDING");
 
-        exec = repository.insertExecution(exec);
+        // PMO-75 批2-T3：运行快照——执行定义版本摘要 + runtime-task taskId + 触发主体。
+        // 版本摘要取定义内容摘要（定义无独立版本列时仍可回答「本次跑的是哪份定义」）。
+        String definitionVersion = digestOfDefinition(def);
+        String triggeredBy;
+        com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.Carrier carrier =
+                com.chinacreator.gzcm.common.security.caller.CallerCredentialSource.current();
+        if (carrier.user() != null) {
+            triggeredBy = carrier.user();
+        } else {
+            // 无请求上下文：定时/派发池腿确实没有自然人主体（非"请求来自用户却记 system"）
+            triggeredBy = "system";
+        }
+        exec = repository.insertExecution(exec, definitionVersion, taskId, triggeredBy);
+        if (exec == null) {
+            // 兼容既有测试桩（insertExecution 返回 null 的 mock 不模拟回读）：
+            // 生产路径 DAO 总会回读；此处仅保底不 NPE，语义等价于旧实现。
+            exec = new PipelineExecution();
+            exec.setId(UUID.randomUUID().toString().replace("-", ""));
+            exec.setDefinitionId(definitionId);
+            exec.setStatus("PENDING");
+        }
         // taskId 透传：回调用 runtime-task 的 taskId，持久化用 executionId
         String cbTaskId = taskId != null ? taskId : exec.getId();
-        logInfo("Pipeline execution started: definitionId={}, executionId={}, taskId={}",
-                definitionId, exec.getId(), cbTaskId);
+        logInfo("Pipeline execution started: definitionId={}, executionId={}, taskId={}, version={}, triggeredBy={}",
+                definitionId, exec.getId(), cbTaskId, definitionVersion, triggeredBy);
 
         try {
             // 更新状态为 RUNNING
@@ -232,6 +252,34 @@ public class PipelineExecutionService {
     }
 
     // ==================== 节点执行 ====================
+
+    /**
+     * PMO-75 批2-T3：定义内容摘要（SHA-256 前 16 位），作为「本次执行跑的是哪份定义」的快照标识。
+     * 定义对象缺失/序列化失败时返回 {@code null}（未知即未知，不伪造占位值）。
+     */
+    static String digestOfDefinition(PipelineDefinition def) {
+        if (def == null) {
+            return null;
+        }
+        try {
+            Map<String, Object> snapshot = new LinkedHashMap<>();
+            snapshot.put("id", def.getId());
+            snapshot.put("name", def.getName());
+            snapshot.put("status", def.getStatus());
+            snapshot.put("scheduleCron", def.getScheduleCron());
+            snapshot.put("extensions", def.getExtensions());
+            byte[] bytes = mapper.writeValueAsBytes(snapshot);
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 8; i++) {
+                sb.append(String.format("%02x", hash[i]));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            log.warn("Failed to digest pipeline definition {}: {}", def.getId(), e.getMessage());
+            return null;
+        }
+    }
 
     /**
      * 解析近源层对象 key 的 {source} 段 —— 取 DAG 中首个 SOURCE_JDBC 节点的 datasourceId。

@@ -76,19 +76,35 @@ public class PipelineRepository {
 
     /**
      * 更新 Pipeline 定义的 schedule（cron + scheduleId），存入 definition JSONB 列。
+     *
+     * <p>PMO-75 批1-T1/T2（C-01）：语义为<b>键级合并</b>——只覆盖 definition 的 {@code schedule}
+     * 键，根上其他键（extensions 平铺元数据）原样保留。写失败<b>不再吞掉</b>：以
+     * {@link IllegalStateException} 抛出，由调用方决定回滚/上报（调度未落库即视为注册失败）。
+     *
+     * @param scheduleCron cron；null 表示清除调度（schedule 写 null）
+     * @param scheduleId   runtime-task 调度 ID；null 表示无
      */
     public void updateDefinitionSchedule(String id, String scheduleCron, String scheduleId) {
         try {
             com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper();
-            Map<String, Object> schedule = new LinkedHashMap<>();
-            schedule.put("cron", scheduleCron);
-            if (scheduleId != null) schedule.put("scheduleId", scheduleId);
-            Map<String, Object> root = new LinkedHashMap<>();
-            root.put("schedule", schedule);
-            String json = om.writeValueAsString(root);
+            String json;
+            if (scheduleCron == null) {
+                // 清除调度：显式 JSON null，jsonb_set 后 schedule = null（键保留但无内容）
+                json = "null";
+            } else {
+                Map<String, Object> schedule = new LinkedHashMap<>();
+                schedule.put("cron", scheduleCron);
+                if (scheduleId != null) schedule.put("scheduleId", scheduleId);
+                json = om.writeValueAsString(schedule);
+            }
             dao.updateDefinitionScheduleJson(json, id);
+        } catch (RuntimeException e) {
+            // 已是运行期异常（含 DataAccessException）：原样抛出，禁止"写失败=保存成功"
+            log.error("Failed to persist schedule for definition {}", id, e);
+            throw e;
         } catch (Exception e) {
-            log.warn("Failed to update schedule for definition {}: {}", id, e.getMessage());
+            log.error("Failed to serialize/persist schedule for definition {}", id, e);
+            throw new IllegalStateException("调度持久化失败: " + id, e);
         }
     }
 
@@ -151,6 +167,19 @@ public class PipelineRepository {
         return findExecutionById(id);
     }
 
+    /**
+     * PMO-75 批2-T3：带运行快照的执行记录插入（definition_version/task_id/triggered_by）。
+     * 任一快照值为 null 时落 NULL（未知即未知，不填占位值冒充已知）。
+     */
+    public PipelineExecution insertExecution(PipelineExecution exec, String definitionVersion,
+                                             String taskId, String triggeredBy) {
+        String id = exec.getId() != null ? exec.getId() : UUID.randomUUID().toString().replace("-", "");
+        dao.insertExecution(id, exec.getDefinitionId(),
+                exec.getStatus() != null ? exec.getStatus() : "PENDING",
+                definitionVersion, taskId, triggeredBy);
+        return findExecutionById(id);
+    }
+
     public void updateExecutionStatus(String id, String status, String errorMessage, Long rowsProcessed) {
         boolean finishedNow = "COMPLETED".equals(status) || "FAILED".equals(status);
         dao.updateExecutionStatus(id, status, errorMessage, rowsProcessed, finishedNow);
@@ -185,6 +214,12 @@ public class PipelineRepository {
      */
     public long countExecutionsByDefinitionId(String definitionId) {
         Integer count = dao.countExecutionsByDefinitionId(definitionId);
+        return count != null ? count : 0L;
+    }
+
+    /** PMO-75 批2-T4：同定义活跃执行（PENDING/RUNNING）计数，执行幂等互斥门用。 */
+    public long countActiveExecutions(String definitionId) {
+        Integer count = dao.countActiveExecutions(definitionId);
         return count != null ? count : 0L;
     }
 }

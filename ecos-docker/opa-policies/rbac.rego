@@ -7,9 +7,39 @@ import future.keywords.in
 
 default allow = false
 
+# ═══ 管道执行裁决面（PMO-75 批1-T3 补，2026-12-03）═══
+# 裁决链：PipelineController#executeDefinition → checkAbacBeforeExecute
+# → PipelineSecurityService.evaluateExecute → policy-engine/evaluate(policy=rbac)。
+#
+# 收口前历史形态：规则只认 `input.role == "system"`，而调用方把角色硬编码成 "system"
+# ⇒ 真实用户（admin）执行管道也"恰好"通过，规则与真实身份零关系（D-04 根因）。
+# 应用侧已改送入口请求真实角色（role + subject + tenant，定时腿无角色送空串）。
+# 注意 role 形态：CallerCredentialSource 中继的是**逗号拼接的角色集**
+# （如 "ROLE_SUPER_ADMIN,ADMIN,SECURITY_AUDITOR"），精确等值比较会恒 false，
+# 故按「拆分后任一角色命中」判定。
+is_pipeline_admin {
+    input.role == "system"
+}
+is_pipeline_admin {
+    some r in split(input.role, ",")
+    r == "admin"
+}
+is_pipeline_admin {
+    some r in split(input.role, ",")
+    r == "ROLE_SUPER_ADMIN"
+}
+is_pipeline_admin {
+    some r in input.subject.roles
+    r == "admin"
+}
+is_pipeline_admin {
+    some r in input.subject.roles
+    r == "ROLE_SUPER_ADMIN"
+}
+
 allow {
     input.action == "pipeline.execute"
-    input.role == "system"
+    is_pipeline_admin
 }
 
 allow {

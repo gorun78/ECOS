@@ -40,60 +40,55 @@ export async function fetchSyncTasksFromPipeline(): Promise<DataSyncTask[]> {
   return data.map(mapSyncTask);
 }
 
-/** 创建同步任务 → PipelineTaskController POST /api/v1/engine/data/pipeline/tasks (taskType=SYNC) */
+/**
+ * 创建同步任务 → PipelineTaskController POST /api/v1/engine/data/pipeline/tasks (taskType=SYNC)
+ *
+ * <p>PMO-75 批3-T2：失败一律向上抛出（与 fetchDataPipelines 同语义），
+ * 不再 `catch → return null`——调用方不得靠猜 null 判断失败原因。
+ */
 export async function createSyncTask(payload: {
   name: string; sourceConnectionId: string; sourceTable?: string;
   targetTable?: string; syncMode?: string; schedule?: string; description?: string;
-}): Promise<DataSyncTask | null> {
-  try {
-    const body = {
-      name: payload.name,
-      task_type: 'SYNC',
-      status: 'DRAFT',
-      description: payload.description || '',
-      cron_expression: payload.schedule || '',
-      config_json: JSON.stringify({
-        sourceConnectionId: payload.sourceConnectionId,
-        sourceTable: payload.sourceTable || '',
-        targetTable: payload.targetTable || '',
-        syncMode: payload.syncMode || 'snapshot',
-      }),
-    };
-    const result = await post<Record<string, unknown>>(`${API_BASE}/v1/engine/data/pipeline/tasks`, body);
-    return mapSyncTask(result);
-  } catch (e) {
-    console.warn('[data-workbench] createSyncTask failed:', e);
-    return null;
-  }
+}): Promise<DataSyncTask> {
+  const body = {
+    name: payload.name,
+    task_type: 'SYNC',
+    status: 'DRAFT',
+    description: payload.description || '',
+    cron_expression: payload.schedule || '',
+    config_json: JSON.stringify({
+      sourceConnectionId: payload.sourceConnectionId,
+      sourceTable: payload.sourceTable || '',
+      targetTable: payload.targetTable || '',
+      syncMode: payload.syncMode || 'snapshot',
+    }),
+  };
+  const result = await post<Record<string, unknown>>(`${API_BASE}/v1/engine/data/pipeline/tasks`, body);
+  return mapSyncTask(result);
 }
 
-/** 触发同步任务执行 → PipelineTaskController POST /api/v1/engine/data/pipeline/tasks/{id}/run */
-export async function triggerSyncRun(taskId: string): Promise<{ status?: string; runId?: string } | null> {
-  try {
-    return await post<{ status?: string; runId?: string }>(`${API_BASE}/v1/engine/data/pipeline/tasks/${taskId}/run`, {});
-  } catch (e) {
-    console.warn('[data-workbench] triggerSyncRun failed:', e);
-    return null;
-  }
+/**
+ * 触发同步任务执行 → PipelineTaskController POST /api/v1/engine/data/pipeline/tasks/{id}/run
+ *
+ * <p>PMO-75 批3-T2：失败向上抛出（原实现返回 null，调用方无法区分「不可达」与「后端拒绝」）。
+ */
+export async function triggerSyncRun(taskId: string): Promise<{ status?: string; runId?: string }> {
+  return await post<{ status?: string; runId?: string }>(`${API_BASE}/v1/engine/data/pipeline/tasks/${taskId}/run`, {});
 }
 
 /**
  * 查询一次 pipeline run 的终态状态 — 用于 triggerSync 轮询。
  * GET /api/v1/engine/data/pipeline/runs/{runId}（与 PipelineExecutionMonitor 同源端点）。
- * 失败返回 null（调用方必须按失败处理，不得当成成功）。
+ *
+ * <p>PMO-75 批3-T2：查询失败向上抛出；轮询方（useDataWorkbench）自行决定「单次失败继续轮询」。
  */
 export async function fetchPipelineRunStatus(
   runId: string
-): Promise<{ status?: string; errorMsg?: string } | null> {
-  try {
-    const data = await get<{ status?: string; errorMsg?: string; data?: { status?: string; errorMsg?: string } }>(
-      `${ENGINE_DATA_PIPELINE_RUNS_BASE}/${encodeURIComponent(runId)}`
-    );
-    return data?.data && typeof data.data === 'object' ? data.data : data;
-  } catch (e) {
-    console.warn('[data-workbench] fetchPipelineRunStatus failed:', e);
-    return null;
-  }
+): Promise<{ status?: string; errorMsg?: string }> {
+  const data = await get<{ status?: string; errorMsg?: string; data?: { status?: string; errorMsg?: string } }>(
+    `${ENGINE_DATA_PIPELINE_RUNS_BASE}/${encodeURIComponent(runId)}`
+  );
+  return data?.data && typeof data.data === 'object' ? data.data : data;
 }
 
 /** Pipeline 定义列表（失败向上抛出，由调用方呈现错误态+重试，禁吞错回退空数组） */
@@ -129,40 +124,32 @@ export async function getPipelineDefinition(id: string): Promise<DataPipeline | 
   }
 }
 
-/** Pipeline CRUD — 创建 (supports full { name, nodes, edges } payload per PMO-3J T3) */
-export async function createPipeline(payload: PipelineSavePayload): Promise<DataPipeline | null> {
-  try {
-    const created = await post<Record<string, unknown>>(PIPELINE_DEFS, {
-      name: payload.name,
-      description: payload.description || '',
-      nodes: payload.nodes || [],
-      edges: payload.edges || [],
-    });
-    return mapPipelineDef(created ?? {});
-  } catch (e) {
-    console.warn('[data-workbench] createPipeline failed:', e);
-    return null;
-  }
+/** Pipeline CRUD — 创建 (supports full { name, nodes, edges } payload per PMO-3J T3)
+ *  PMO-75 批3-T2：失败向上抛出（统一错误语义）。*/
+export async function createPipeline(payload: PipelineSavePayload): Promise<DataPipeline> {
+  const created = await post<Record<string, unknown>>(PIPELINE_DEFS, {
+    name: payload.name,
+    description: payload.description || '',
+    nodes: payload.nodes || [],
+    edges: payload.edges || [],
+  });
+  return mapPipelineDef(created ?? {});
 }
 
-/** Pipeline CRUD — 更新 (supports full { name, nodes, edges } payload per PMO-3J T3) */
+/** Pipeline CRUD — 更新 (supports full { name, nodes, edges } payload per PMO-3J T3)
+ *  PMO-75 批3-T2：失败向上抛出。*/
 export async function updatePipeline(
   id: string,
   payload: Partial<PipelineSavePayload>
-): Promise<DataPipeline | null> {
-  try {
-    const body: Record<string, unknown> = {};
-    if (payload.name !== undefined) body.name = payload.name;
-    if (payload.description !== undefined) body.description = payload.description;
-    if (payload.status !== undefined) body.status = payload.status;
-    if (payload.nodes !== undefined) body.nodes = payload.nodes;
-    if (payload.edges !== undefined) body.edges = payload.edges;
-    const updated = await put<Record<string, unknown>>(`${PIPELINE_DEFS}/${id}`, body);
-    return mapPipelineDef(updated ?? {});
-  } catch (e) {
-    console.warn('[data-workbench] updatePipeline failed:', e);
-    return null;
-  }
+): Promise<DataPipeline> {
+  const body: Record<string, unknown> = {};
+  if (payload.name !== undefined) body.name = payload.name;
+  if (payload.description !== undefined) body.description = payload.description;
+  if (payload.status !== undefined) body.status = payload.status;
+  if (payload.nodes !== undefined) body.nodes = payload.nodes;
+  if (payload.edges !== undefined) body.edges = payload.edges;
+  const updated = await put<Record<string, unknown>>(`${PIPELINE_DEFS}/${id}`, body);
+  return mapPipelineDef(updated ?? {});
 }
 
 /**
@@ -174,7 +161,7 @@ export async function updatePipeline(
 export async function savePipelineDefinition(
   id: string,
   payload: PipelineSavePayload
-): Promise<DataPipeline | null> {
+): Promise<DataPipeline> {
   return updatePipeline(id, payload);
 }
 
@@ -189,12 +176,11 @@ export async function deletePipeline(id: string): Promise<boolean> {
   }
 }
 
-/** Pipeline CRUD — 执行 */
-export async function executePipeline(id: string): Promise<{ executionId?: string; status?: string } | null> {
-  try {
-    return await postEmpty<{ executionId?: string; status?: string }>(`${PIPELINE_DEFS}/${id}/execute`) ?? null;
-  } catch (e) {
-    console.warn('[data-workbench] executePipeline failed:', e);
-    return null;
+/** Pipeline CRUD — 执行。PMO-75 批3-T2：失败向上抛出（原返回 null 无法区分原因）。 */
+export async function executePipeline(id: string): Promise<{ executionId?: string; status?: string }> {
+  const r = await postEmpty<{ executionId?: string; status?: string }>(`${PIPELINE_DEFS}/${id}/execute`);
+  if (r === null || r === undefined) {
+    throw new Error(`executePipeline: 后端未返回执行载荷（definitionId=${id}）`);
   }
+  return r;
 }

@@ -105,10 +105,29 @@ public class PipelineController {
 
     // ── 6. 执行 Pipeline（走 runtime-task 全闭环） ──────
 
+    /**
+     * POST /api/v1/pipeline/definitions/{id}/execute
+     *
+     * <p><b>执行契约（PMO-75 批2-T1，裁决 R-1）：提交即返回，异步执行。</b>
+     * 响应语义 = 「已接受提交」（HTTP 返回 {@code taskId}，不等待执行完成）；
+     * 执行进度/终态由 {@code GET /tasks/{taskId}/status} 轮询获取
+     * （{@code QUEUED/RUNNING/SUCCEEDED/FAILED/CANCELLED} 由 runtime-task 承载）。
+     * 原实现 {@code async=false} + 立即 {@code executeTask} 会在 HTTP 线程跑完整执行时长，
+     * 与注释「返回 taskId 供前端轮询」自相矛盾；现统一为异步派发
+     * （runtime-task #15：{@code async=true} ⇒ 提交即交给派发池，不阻塞调用方）。
+     */
     @PostMapping("/definitions/{id}/execute")
     public ApiResponse<PipelineTaskStatusVO> executeDefinition(@PathVariable String id) {
         // T3: 执行前置 ABAC 裁决（security-engine 不可用默认 DENY）
         pipelineService.checkAbacBeforeExecute(id);
+
+        // PMO-75 批2-T4：执行幂等互斥——同一定义已有 PENDING/RUNNING 执行时不再重复提交。
+        // 以 DB 活跃执行计数为裁判（多实例语义一致）；重复点击返回 409 语义而非再起一份执行。
+        long active = repository.countActiveExecutions(id);
+        if (active > 0) {
+            throw new BusinessException("该 Pipeline 已有正在运行的执行（active=" + active
+                    + "），请等待其结束后再提交，或改用执行历史查询结果");
+        }
 
         TaskDescription desc = new TaskDescription();
         desc.setTaskType("PIPELINE");
@@ -116,19 +135,18 @@ public class PipelineController {
         Map<String, Object> params = new HashMap<>();
         params.put("definitionId", id);
         desc.setParameters(params);
-        desc.setAsync(false); // 同步执行返回结果，前端可改 true 异步轮询
+        desc.setAsync(true); // 提交即返回；执行在 runtime-task 派发池，前端轮询 /tasks/{taskId}/status
 
         try {
             String taskId = taskManagementService.submitTask(desc);
-            taskManagementService.executeTask(taskId);
 
             PipelineTaskStatusVO vo = new PipelineTaskStatusVO();
             vo.setTaskId(taskId);
             fillTaskStatus(vo, taskId);
 
-            // 异步审计（不阻塞）
-            securityService.auditWrite("PIPELINE_EXECUTE", id, "system");
-            return ApiResponse.success("Pipeline execution submitted via runtime-task", vo);
+            // 异步审计（不阻塞；主体取入口请求真实用户，PMO-75 批1-T3）
+            securityService.auditWriteAsCurrentUser("PIPELINE_EXECUTE", id);
+            return ApiResponse.success("Pipeline 执行已提交（异步），请轮询 /tasks/{taskId}/status", vo);
         } catch (ITaskManagementService.TaskManagementException e) {
             log.error("执行 Pipeline 提交失败: id={}, error={}", id, e.getMessage(), e);
             throw new BusinessException("执行 Pipeline 失败: " + e.getMessage());

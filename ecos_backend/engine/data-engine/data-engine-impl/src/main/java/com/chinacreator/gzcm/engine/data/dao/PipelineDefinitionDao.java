@@ -44,9 +44,23 @@ public class PipelineDefinitionDao extends JdbcTemplateDaoSupport {
         return jdbcTemplate.update(sql, params.toArray());
     }
 
-    public void updateDefinitionScheduleJson(String json, String id) {
-        String sql = "UPDATE ecos_pipeline_definition SET definition = ?::jsonb, updated_at = NOW() WHERE id = ?";
-        jdbcTemplate.update(sql, json, id);
+    /**
+     * PMO-75 批1-T1：调度写入必须是<b>键级合并</b>，不得整列替换。
+     *
+     * <p>原实现 {@code SET definition = ?::jsonb} 会把 definition 根上所有非 schedule 键
+     * （extensions 平铺键等）一并抹掉；随后 {@code cancelExistingSchedule} 从
+     * {@code extensions.scheduleId} 读不到旧调度 ⇒ 取消失败 ⇒ runtime-task 残留幽灵调度。
+     * 现改为 {@code jsonb_set(definition, '{schedule}', ?)}，只覆盖 schedule 键。
+     *
+     * <p>参数为<b>完整 schedule 对象</b>（cron + scheduleId）；写 null 传 JSON null 表示清除。
+     */
+    public void updateDefinitionScheduleJson(String scheduleJson, String id) {
+        String sql = "UPDATE ecos_pipeline_definition "
+                + "SET definition = jsonb_set(COALESCE(definition, '{}'::jsonb), '{schedule}', "
+                + "    CAST(? AS jsonb), true), "
+                + "    updated_at = NOW() "
+                + "WHERE id = ?";
+        jdbcTemplate.update(sql, scheduleJson, id);
     }
 
     public void archiveDefinition(String id) {
@@ -55,13 +69,14 @@ public class PipelineDefinitionDao extends JdbcTemplateDaoSupport {
     }
 
     public List<Map<String, Object>> findDefinitionRow(String id) {
-        String sql = "SELECT id, name, description, definition, status, created_at, updated_at " +
+        // PMO-75 批4-T1：补 definition_json 合规列（C-06 双列漂移读面）
+        String sql = "SELECT id, name, description, definition, definition_json, status, created_at, updated_at " +
                 "FROM ecos_pipeline_definition WHERE id = ?";
         return jdbcTemplate.queryForList(sql, id);
     }
 
     public List<Map<String, Object>> findDefinitionRowsActive() {
-        String sql = "SELECT id, name, description, definition, status, created_at, updated_at " +
+        String sql = "SELECT id, name, description, definition, definition_json, status, created_at, updated_at " +
                 "FROM ecos_pipeline_definition WHERE status != 'ARCHIVED' ORDER BY created_at DESC";
         return jdbcTemplate.queryForList(sql);
     }
@@ -100,9 +115,20 @@ public class PipelineDefinitionDao extends JdbcTemplateDaoSupport {
     // ==================== PipelineExecution ====================
 
     public void insertExecution(String id, String definitionId, String status) {
-        String sql = "INSERT INTO ecos_pipeline_execution (id, pipeline_id, status, started_at) VALUES (?, ?, ?, NOW())";
+        insertExecution(id, definitionId, status, null, null, null);
+    }
+
+    /**
+     * PMO-75 批2-T3：插入执行记录并落运行快照（V384 四列，均为可空，未知即 NULL）。
+     */
+    public void insertExecution(String id, String definitionId, String status,
+                                String definitionVersion, String taskId, String triggeredBy) {
+        String sql = "INSERT INTO ecos_pipeline_execution "
+                + "(id, pipeline_id, status, definition_version, task_id, triggered_by, started_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, NOW())";
         jdbcTemplate.update(sql, id, definitionId,
-                status != null ? status : "PENDING");
+                status != null ? status : "PENDING",
+                definitionVersion, taskId, triggeredBy);
     }
 
     public int updateExecutionStatus(String id, String status, String errorMessage,
@@ -140,6 +166,16 @@ public class PipelineDefinitionDao extends JdbcTemplateDaoSupport {
         return jdbcTemplate.queryForObject(sql, Integer.class, definitionId);
     }
 
+    /**
+     * PMO-75 批2-T4：同定义「活跃执行」计数（PENDING/RUNNING），供执行幂等互斥门使用。
+     * 以数据库为唯一裁判（不设应用层内存锁），多实例部署下语义一致。
+     */
+    public Integer countActiveExecutions(String definitionId) {
+        String sql = "SELECT COUNT(*) FROM ecos_pipeline_execution "
+                + "WHERE pipeline_id = ? AND status IN ('PENDING','RUNNING')";
+        return jdbcTemplate.queryForObject(sql, Integer.class, definitionId);
+    }
+
     // ==================== Mappers (moved from PipelineRepository so it can drop JdbcTemplate) ====================
 
     public static PipelineDefinition mapDefinition(Map<String, Object> row) {
@@ -148,9 +184,21 @@ public class PipelineDefinitionDao extends JdbcTemplateDaoSupport {
         def.setName((String) row.get("name"));
         def.setDescription((String) row.get("description"));
         def.setStatus((String) row.get("status"));
+        // PMO-75 批4-T1（C-06）：双列兼容读。
+        // 列史：definition(jsonb) 为 knownLegacy 形态，definition_json(TEXT) 为 MC02 合规列；
+        // PipelineGitDao 双写两列，而本映射原只读 definition ⇒ Git 导入后走普通读取路径读不到最新内容。
+        // 读取优先级：definition_json 非空优于 definition（合规列为写入单源），
+        // definition 为空时才回落 definition_json（反之亦然）——任一列有值即可解析。
         Object defVal = row.get("definition");
-        if (defVal != null) {
-            parseDefinitionJson(def, defVal.toString());
+        Object defJsonVal = row.get("definition_json");
+        Object effective = defJsonVal != null && !defJsonVal.toString().isBlank()
+                ? defJsonVal : defVal;
+        if (effective == null) {
+            // definition_json 列缺席于结果集（旧 SELECT 面）时兜底 definition
+            effective = defVal;
+        }
+        if (effective != null) {
+            parseDefinitionJson(def, effective.toString());
         }
         def.setCreatedAt(toLocalDateTime(row.get("created_at")));
         def.setUpdatedAt(toLocalDateTime(row.get("updated_at")));
@@ -201,6 +249,11 @@ public class PipelineDefinitionDao extends JdbcTemplateDaoSupport {
                 Object sid = sch.get("scheduleId");
                 if (sid != null) extensions.put("scheduleId", sid);
             }
+            // PMO-75 批1-T1：extensions 暴露的是「调度之外的扩展元数据」视图 + 提级的 scheduleId。
+            // 原实现把根上 schedule 子对象原样留作 extensions["schedule"]，使取消路径的通用
+            // 键读取与写入侧 buildDefinitionJson 的「schedule 不落 extensions」语义相反，
+            // 两侧各说各话。此处统一剔除 schedule 键，scheduleId 只以提级形式存在。
+            extensions.remove("schedule");
             def.setExtensions(extensions);
         } catch (Exception e) {
             log.warn("Failed to parse definition JSON: {}", json, e);
@@ -221,7 +274,9 @@ public class PipelineDefinitionDao extends JdbcTemplateDaoSupport {
             }
             if (def.getExtensions() != null) {
                 for (Map.Entry<String, Object> e : def.getExtensions().entrySet()) {
-                    if (!"schedule".equals(e.getKey())) root.put(e.getKey(), e.getValue());
+                    if (!"schedule".equals(e.getKey()) && !"scheduleId".equals(e.getKey())) {
+                        root.put(e.getKey(), e.getValue());
+                    }
                 }
             }
             return om.writeValueAsString(root);

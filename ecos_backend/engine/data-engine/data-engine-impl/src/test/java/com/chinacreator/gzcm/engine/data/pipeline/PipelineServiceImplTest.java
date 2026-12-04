@@ -74,7 +74,7 @@ class PipelineServiceImplTest {
 
         assertEquals("p-1", updated.getId());
         assertEquals("renamed", updated.getName());
-        verify(securityService).auditWrite("PIPELINE_UPDATE", "p-1", "system");
+        verify(securityService).auditWriteAsCurrentUser("PIPELINE_UPDATE", "p-1");
     }
 
     @Test
@@ -87,7 +87,7 @@ class PipelineServiceImplTest {
         // Repository.deleteDefinition = UPDATE status='ARCHIVED'（逻辑删除语义）
         verify(repository).deleteDefinition("p-1");
         verify(repository).deleteNodesByDefinitionId("p-1");
-        verify(securityService).auditWrite("PIPELINE_DELETE", "p-1", "system");
+        verify(securityService).auditWriteAsCurrentUser("PIPELINE_DELETE", "p-1");
     }
 
     @Test

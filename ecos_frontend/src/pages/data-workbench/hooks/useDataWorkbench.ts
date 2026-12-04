@@ -31,12 +31,23 @@ export function useDataWorkbench(showToast: ShowToast, t: TFn) {
   const [syncTasks, setSyncTasks] = useState<DataSyncTask[]>([]);
   const [pipelines, setPipelines] = useState<DataPipeline[]>([]);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
   useEffect(() => {
+    // PMO-75 批3-T4：卸载取消——组件已卸载时不再 setState / toast
+    let cancelled = false;
     import('../api').then(({ fetchDataConnections, fetchDataSyncTasks, fetchDataPipelines }) => {
-      fetchDataConnections().then(setConnections).catch((e) => { console.error(e); showToast('error', t('databench.layout.toast.loadConnectionsFailed')); });
-      fetchDataSyncTasks().then(setSyncTasks).catch((e) => { console.error(e); showToast('error', t('databench.layout.toast.loadSyncTasksFailed')); });
-      fetchDataPipelines().then(setPipelines).catch((e) => { console.error(e); showToast('error', t('databench.layout.toast.loadPipelinesFailed')); });
+      if (cancelled) return;
+      fetchDataConnections()
+        .then(v => { if (!cancelled) setConnections(v); })
+        .catch((e) => { if (cancelled) return; console.error(e); setLoadError(getErrorMessage(e) || 'connections'); showToast('error', t('databench.layout.toast.loadConnectionsFailed')); });
+      fetchDataSyncTasks()
+        .then(v => { if (!cancelled) setSyncTasks(v); })
+        .catch((e) => { if (cancelled) return; console.error(e); setLoadError(getErrorMessage(e) || 'syncTasks'); showToast('error', t('databench.layout.toast.loadSyncTasksFailed')); });
+      fetchDataPipelines()
+        .then(v => { if (!cancelled) setPipelines(v); })
+        .catch((e) => { if (cancelled) return; console.error(e); setLoadError(getErrorMessage(e) || 'pipelines'); showToast('error', t('databench.layout.toast.loadPipelinesFailed')); });
     }).catch(console.error);
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -202,8 +213,8 @@ export function useDataWorkbench(showToast: ShowToast, t: TFn) {
     };
     try {
       const { triggerSyncRun, fetchPipelineRunStatus } = await import('../api');
+      // PMO-75 批3-T2：失败向上抛（不再返回 null），由本 catch 统一按失败呈现
       const result = await triggerSyncRun(taskId);
-      // api 层失败吞掉返回 null —— 无后端可达性证据时绝不能报成功
       if (!result) { finish(false, t('databench.layout.toast.syncTriggerUnreachable')); return; }
       const st = (result.status || '').toLowerCase();
       const OK_TERMINAL = ['success', 'succeeded', 'completed', 'finished', 'done'];
@@ -216,8 +227,13 @@ export function useDataWorkbench(showToast: ShowToast, t: TFn) {
       const MAX_ROUNDS = 60;
       for (let round = 0; round < MAX_ROUNDS; round++) {
         await new Promise(r => setTimeout(r, POLL_MS));
-        const rs = await fetchPipelineRunStatus(runKey);
-        if (!rs) continue; // 单次查询失败不判死，继续轮询
+        let rs: { status?: string; errorMsg?: string } | null = null;
+        try {
+          rs = await fetchPipelineRunStatus(runKey);
+        } catch {
+          continue; // 单次查询失败不判死，继续轮询（PMO-75 批3-T2：语义保留在本层）
+        }
+        if (!rs) continue;
         const rst = (rs.status || '').toLowerCase();
         if (OK_TERMINAL.includes(rst)) { finish(true); return; }
         if (BAD_TERMINAL.includes(rst)) { finish(false, rs.errorMsg || rs.status); return; }
@@ -243,14 +259,10 @@ export function useDataWorkbench(showToast: ShowToast, t: TFn) {
         syncMode: nsMode,
         schedule: nsSched === 'cron' ? '' : nsSched,
       });
-      if (task) {
-        setSyncTasks(p => [...p, task]); setSelTaskId(task.id); setShowAddSync(false);
-        showToast('success', t('databench.layout.toast.syncCreated', { name: nsName }));
-      } else {
-        showToast('error', t('databench.layout.toast.syncFormIncomplete'));
-      }
+      setSyncTasks(p => [...p, task]); setSelTaskId(task.id); setShowAddSync(false);
+      showToast('success', t('databench.layout.toast.syncCreated', { name: nsName }));
     } catch (e) {
-      showToast('error', t('databench.layout.toast.syncFormIncomplete'));
+      showToast('error', getErrorMessage(e) || t('databench.layout.toast.syncFormIncomplete'));
     }
   }, [nsName, nsTable, nsConn, nsMode, nsSched, connections, showToast, t]);
 

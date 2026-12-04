@@ -170,11 +170,11 @@ function buildConnectionConfig(c: {
       cfg.password = String(extra.password);
     }
   } else {
-    // Fallback
-    cfg.host = c.host;
-    cfg.port = c.port;
-    if (c.database) cfg.database = c.database;
-    if (c.schema) cfg.schema = c.schema;
+    // PMO-75 批4-T3（D-13）：未知类型不再静默拼 host/port 兜底冒充可建连配置——
+    // 那样会让「前端有分支、后端不承流」的类型带着看似合法的 config 撞后端 400，
+    // 错误面被推迟且不可读。此处显式失败，与后端 registrable() 准入面双向对齐
+    // （类型选择面已由 supportedTypes 目录裁剪，见本文件 §数据源类型目录属主通道）。
+    throw new Error(`buildConnectionConfig: 不支持的数据源类型 "${c.type}"（不在前后端类型目录内）`);
   }
 
   return JSON.stringify(cfg);

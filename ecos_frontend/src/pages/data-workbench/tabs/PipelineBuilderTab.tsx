@@ -112,6 +112,29 @@ const PipelineBuilderTab: React.FC<PipelineBuilderTabProps> = ({
     });
   };
 
+  // PMO-75 批3-T5：脏状态覆盖全部离开路径
+  // ① 刷新/关闭页面：beforeunload 原生确认
+  useEffect(() => {
+    if (!editorDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [editorDirty]);
+
+  // ② 浏览器前进/后退离开编辑器：popstate 时若脏则弹确认（取消则回推一条历史）
+  useEffect(() => {
+    if (!editorDirty) return;
+    const onPopState = () => {
+      if (window.confirm(t('dw.pipeline.switchConfirmMessage'))) return;
+      window.history.pushState(null, '', window.location.href);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [editorDirty, t]);
+
   const doSelect = (item: ListItem) => {
     guardDirty(() => {
       if (item.type === 'pipeline') {
@@ -279,14 +302,12 @@ const PipelineBuilderTab: React.FC<PipelineBuilderTabProps> = ({
                     nodes: pipeline.nodes,
                     edges: pipeline.edges,
                   };
-                  // api 层失败返回 null（内部吞错）—— 必须据此判定真实结果，
-                  // 成功与否的 toast 由编辑器 await 本返回值后统一发出。
-                  const saved = pipeline.id
-                    ? await updatePipeline(pipeline.id, payload)
-                    : await createPipeline(payload);
-                  if (!saved) {
-                    showToast('error', t('dw.pipeline.saveFailed', { error: t('dw.pipeline.saveRejected') }));
-                    return false;
+                  // PMO-75 批3-T2：api 层失败改为向上抛出（不再返回 null），
+                  // 成功与否统一由本 catch/成功分支判定并 toast。
+                  if (pipeline.id) {
+                    await updatePipeline(pipeline.id, payload);
+                  } else {
+                    await createPipeline(payload);
                   }
                   // Refresh the list so the new/updated pipeline appears.
                   setPipelineBuilderOutput((prev) => ({
@@ -300,7 +321,7 @@ const PipelineBuilderTab: React.FC<PipelineBuilderTabProps> = ({
                 }
               }}
               onExecute={async (pipelineId: string) => {
-                // 返回真实触发结果；null ⇒ 后端不可达（编辑器按失败处理）。
+                // PMO-75 批3-T2：失败向上抛出（编辑器按异常呈现失败，不再猜 null）
                 const { executePipeline } = await import('../api');
                 return await executePipeline(pipelineId);
               }}

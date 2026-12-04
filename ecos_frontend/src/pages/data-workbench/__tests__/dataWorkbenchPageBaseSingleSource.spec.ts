@@ -205,9 +205,9 @@ describe('pages/data-workbench 页面域基址单源 — 私设基址清零 (#14
     expect(API_BASE).toBe('/api');
   });
 
-  it('整域 60 个生产文件代码行零私设基址（递归扫，注释里的端点说明不计；77→60 系 2026-11-17 死代码清理删 17 文件）', () => {
+  it('整域 61 个生产文件代码行零私设基址（递归扫，注释里的端点说明不计；77→60 系 2026-11-17 死代码清理删 17 文件；60→61 系 FactWriteTab.tsx 补业务域写通道界面入口）', () => {
     const prodFiles = walk(DOMAIN_ROOT, []);
-    expect(prodFiles.length, '生产文件面漂移：新增/删除样本文件须同步本门判据').toBe(60);
+    expect(prodFiles.length, '生产文件面漂移：新增/删除样本文件须同步本门判据').toBe(61);
     for (const rel of prodFiles) {
       const hits = codeLines(read(rel)).filter((l) => HARDCODED_RE.test(l));
       expect(hits, `${rel} 仍有 ${hits.length} 处代码行 "/api 字面量`).toEqual([]);

@@ -105,8 +105,9 @@ class MigrationVersionUniquenessTest {
      * （只升不降：防单源目录被搬空后门禁空转）。
      * 2026-11-11 CLI 生产化批 C：V328（{@code ecos_audit_log} 补 {@code changes}/{@code category}
      * 两列——V295 锚表遗漏，致 AuditAspect/AuthDao/ToolDao 三条写入路径在从零建库上恒失败，
-     * 审计恒 0 行）落地 ⇒ 单源实测 278。 */
-    private static final int SCRIPT_COUNT_FLOOR = 289;
+     * 审计恒 0 行）落地 ⇒ 单源实测 278。
+     * 2026-12-03 PMO-75：V384（pipeline 执行运行快照列）落地 ⇒ 单源实测 290（只升不降）。 */
+    private static final int SCRIPT_COUNT_FLOOR = 290;
 
     /**
      * 锁④：台账锚——基线最大版本与下一号（新增脚本必须用 {@code > } 本值的主版本号）。
@@ -220,9 +221,11 @@ class MigrationVersionUniquenessTest {
      * 下限 280→281 / 基线 373→374 / 下一号 374→375。
      * 2026-12-03 S6（决策首页任务闭环）：V383（td_runtime_task 补 BUSINESS_REF_TYPE/BUSINESS_REF
      * 结构化关联列）落地 ⇒ 基线 382→383 / 下一号 383→384。
+     * 2026-12-03 PMO-75（数据工作台整改）：V384（ecos_pipeline_execution 补运行快照四列
+     * definition_version/task_id/error_code/triggered_by）落地 ⇒ 基线 383→384 / 下一号 384→385。
      */
-    private static final int MAX_BASELINE_VERSION = 383;
-    private static final int NEXT_FREE_VERSION = 384;
+    private static final int MAX_BASELINE_VERSION = 384;
+    private static final int NEXT_FREE_VERSION = 385;
 
     /**
      * 登记式历史违例（裁决 D-#140E-2：存量重复<b>不返工改名</b>，只钉死不扩散）。

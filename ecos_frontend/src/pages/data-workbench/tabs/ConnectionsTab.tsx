@@ -91,10 +91,19 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ connections, showToast,
   useEffect(() => {
     if (!selectedConnId) { setActiveTasks([]); return; }
     let cancelled = false;
+    let polling = false; // PMO-75 批3-T4：并发互斥，上一轮未返回不发下一轮
     const poll = async () => {
-      if (cancelled) return;
-      const tasks = await fetchActiveCollectTasks(selectedConnId);
-      if (!cancelled) setActiveTasks(tasks);
+      if (cancelled || polling) return;
+      polling = true;
+      try {
+        const tasks = await fetchActiveCollectTasks(selectedConnId);
+        if (!cancelled) setActiveTasks(tasks);
+      } catch (e) {
+        // PMO-75 批3-T4：轮询失败不再产生未处理 rejection；保留上次成功数据
+        if (!cancelled) console.warn('[data-workbench] active collect poll failed:', e);
+      } finally {
+        polling = false;
+      }
     };
     poll();
     const timer = setInterval(poll, 5000);

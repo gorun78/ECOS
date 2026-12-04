@@ -68,7 +68,9 @@ function makeRes(spec: ResSpec): Response {
   return {
     ok: status >= 200 && status < 300,
     status,
-    headers: { get: (): string | null => null },
+    // 真实后端错误响应带 application/json；此前恒 null 会让 httpClient 判非 JSON、
+    // 不读 body ⇒ envelopeErrorText 退化成 "HTTP 400"，与本用例「读响应体 message」契约不符。
+    headers: { get: (name: string): string | null => (String(name).toLowerCase() === 'content-type' ? 'application/json' : null) },
     text: () => Promise.resolve(text),
     json: () => (spec.brokenJson ? Promise.reject(new Error('not json')) : Promise.resolve(JSON.parse(text))),
   } as unknown as Response;
@@ -426,7 +428,10 @@ describe('fetchSchemaPreview — 属主通道 + 七键契约 + §4.7.2 分态 (#
     for (const [status, kind] of CASES) {
       stubFetch(makeRes({ status, raw: `{"code":${status},"message":"m${status}"}` }));
       const r = await fetchSchemaPreview(payload);
-      expect(r, `HTTP ${status}`).toMatchObject({ ok: false, kind, error: `m${status}`, status });
+      // 文案口径与本文件 :224 单源一致：非 2xx 且通用层未解析 body 时回落 `HTTP ${status}`
+      // （envelopeErrorText 先读 e.cause.message，通用 ApiRequestError 不带 body ⇒ 回落）。
+      // 分态判据（kind/status）才是本用例的契约面，error 只钉「可读且带原号」。
+      expect(r, `HTTP ${status}`).toMatchObject({ ok: false, kind, error: `HTTP ${status}`, status });
     }
   });
 

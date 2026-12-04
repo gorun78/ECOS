@@ -80,21 +80,54 @@ public class PipelineSecurityService {
     // ==================== 1. 写操作异步审计 ====================
 
     /**
+     * 当前调用主体（PMO-75 批1-T3，裁决 R-2）：唯一来源 {@link CallerCredentialSource}。
+     *
+     * <p>请求线程上取入口请求的 {@code X-ECOS-USER}/{@code X-ECOS-ROLE}/{@code X-ECOS-TENANT}
+     * 信任头（或认证过滤器注入的请求属性回落）；<b>不信任前端请求体里自报的操作者</b>。
+     * 定时/异步腿（无请求上下文）如实返回 {@code null}——这不是"伪造一个 system"，
+     * 而是让审计落 {@code system} 并标明来源是调度腿。
+     */
+    private static CallerCredentialSource.Carrier currentCarrier() {
+        return CallerCredentialSource.current();
+    }
+
+    /**
+     * 请求线程的真实操作者 ID；无凭证上下文（定时/异步腿）返回 {@code null}。
+     * 供 {@link PipelineServiceImpl} 等调用点取主体后再调 {@link #auditWrite}。
+     */
+    public String currentSubjectOrNull() {
+        return currentCarrier().user();
+    }
+
+    /**
+     * 以当前请求主体写审计（PMO-75 批1-T3）：请求线程取真实 {@code X-ECOS-USER}；
+     * 无请求上下文（定时/异步腿）落 {@code system}——该腿确实没有自然人主体，
+     * 与"请求来自用户却记 system"是两回事。
+     */
+    public void auditWriteAsCurrentUser(String action, String resource) {
+        String subject = currentCarrier().user();
+        auditWrite(action, resource, subject != null ? subject : "system");
+    }
+
+    /**
      * 异步写审计日志（不阻塞主流程）。
      *
      * @param action   动作名（如 PIPELINE_CREATE / PIPELINE_UPDATE / PIPELINE_DELETE / PIPELINE_EXECUTE）
      * @param resource 资源 ID（definitionId）
-     * @param userId   操作者 ID（可空，默认 system）
+     * @param userId   操作者 ID（请求线程应传真实主体；定时/异步腿传 {@code system}）
      */
     @Async
     public void auditWrite(String action, String resource, String userId) {
+        String effectiveUser = userId != null && !userId.isBlank() ? userId : "system";
+        String tenant = currentCarrier().tenant();
         try {
             Map<String, Object> body = new LinkedHashMap<>();
-            body.put("userId", userId != null && !userId.isBlank() ? userId : "system");
+            body.put("userId", effectiveUser);
             body.put("action", action);
             body.put("resource", "pipeline:" + resource);
             body.put("result", "SUCCESS");
-            body.put("detail", "action=" + action + ", definitionId=" + resource);
+            body.put("detail", "action=" + action + ", definitionId=" + resource
+                    + (tenant != null ? ", tenant=" + tenant : ""));
             Object response = restTemplate.postForObject(
                     securityBaseUrl + "/api/security/audit/log", body, Object.class);
             log.debug("Pipeline audit accepted: action={}, resource={}, resp={}", action, resource, response);
@@ -211,10 +244,20 @@ public class PipelineSecurityService {
      */
     public AllowedResult evaluateExecute(String definitionId) {
         try {
+            CallerCredentialSource.Carrier carrier = currentCarrier();
             Map<String, Object> input = new LinkedHashMap<>();
             input.put("action", "pipeline.execute");
             input.put("resource", "pipeline:" + definitionId);
-            input.put("role", "system");
+            // PMO-75 批1-T3：裁决主体取入口请求真实角色，不再写死 "system"
+            //（原实现让执行前授权检查对真实用户无感知）。无请求上下文（定时腿）传空串，
+            // 由 security-engine 策略裁决；本地不做角色→权限映射（见 evaluate() 注释约定）。
+            input.put("role", carrier.role() == null ? "" : carrier.role());
+            if (carrier.user() != null) {
+                input.put("subject", carrier.user());
+            }
+            if (carrier.tenant() != null) {
+                input.put("tenant", carrier.tenant());
+            }
 
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("policy", "rbac");
