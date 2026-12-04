@@ -57,4 +57,7 @@ public final class AiCapabilityApiPaths {
 
     /** #146x / appendix A row 28 — contract #19 GET {@code /api/v1/ai/models/{modelKey}/health}. */
     public static final String MODEL_HEALTH = BASE_PREFIX + MODEL_HEALTH_REL;
+
+    /** P1-09（2026-12-04）：真实连通性探测 GET {@code /api/v1/ai/models/{modelKey}/connectivity}. */
+    public static final String MODEL_CONNECTIVITY_REL = MODELS_REL + "/{" + P_MODEL_KEY + "}/connectivity";
 }

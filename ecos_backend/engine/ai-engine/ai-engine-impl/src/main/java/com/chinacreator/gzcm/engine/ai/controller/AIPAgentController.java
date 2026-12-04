@@ -1,6 +1,7 @@
 package com.chinacreator.gzcm.engine.ai.controller;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,13 +56,20 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 public class AIPAgentController {
 
     private static final Logger log = LoggerFactory.getLogger(AIPAgentController.class);
-    private static final ObjectMapper mapper = new ObjectMapper();
+    /** P0-05：AgentRegistryEntity 含 LocalDateTime（createdAt），须注册 JavaTimeModule 才能做版本快照序列化。 */
+    private static final ObjectMapper mapper = new ObjectMapper()
+            .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+            .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
     @Autowired(required = false)
     private AgentRegistryRepository agentRepo;
 
     @Autowired(required = false)
     private AgentTemplateService templateService;
+
+    /** P1-11：模板 readiness 需读模型目录（与 AiModelCatalogController 同源 llm-gateway）。 */
+    @Autowired(required = false)
+    private com.chinacreator.gzcm.runtime.llm.gateway.LLMGateway llmGateway;
 
     @Autowired(required = false)
     private AgentStudioService studioService;
@@ -432,6 +440,64 @@ public class AIPAgentController {
     public ApiResponse<List<Map<String, Object>>> listTemplates() {
         if (templateService == null) return AiResponseSupport.dependencyUnavailable("AgentTemplateService");
         return ApiResponse.success(templateService.getTemplates());
+    }
+
+    /**
+     * P1-11（2026-12-04）：模板 readiness 报告 —— 每模板逐项检查必填字段与依赖模型是否在目录中。
+     *
+     * <p>不伪造 ready：model 缺失（llm-gateway 未装配 ⇒ 目录不可得，或目录中无该 model 键）
+     * 一律如实 {@code ready=false} 并给出原因，供前端在实例化前阻断并提示。</p>
+     */
+    @GetMapping("/agent-templates/readiness")
+    public ApiResponse<Map<String, Object>> templateReadiness() {
+        if (templateService == null) return AiResponseSupport.dependencyUnavailable("AgentTemplateService");
+        java.util.Set<String> catalogModels = java.util.Set.of();
+        boolean catalogAvailable = false;
+        if (llmGateway != null) {
+            try {
+                java.util.List<com.chinacreator.gzcm.runtime.llm.gateway.LLMGateway.ModelLimit> limits =
+                        llmGateway.modelCatalog();
+                if (limits != null && !limits.isEmpty()) {
+                    java.util.Set<String> keys = new java.util.HashSet<>();
+                    for (com.chinacreator.gzcm.runtime.llm.gateway.LLMGateway.ModelLimit l : limits) {
+                        keys.add(l.model());
+                    }
+                    catalogModels = keys;
+                    catalogAvailable = true;
+                }
+            } catch (RuntimeException e) {
+                log.warn("[AIPAgentController] readiness: 模型目录不可得: {}", e.getMessage());
+            }
+        }
+        List<Map<String, Object>> reports = new ArrayList<>();
+        int readyCount = 0;
+        for (Map<String, Object> tpl : templateService.getTemplates()) {
+            List<String> issues = new ArrayList<>();
+            for (String required : List.of("id", "name", "model", "systemPrompt")) {
+                Object v = tpl.get(required);
+                if (v == null || String.valueOf(v).isBlank()) issues.add("缺必填字段 " + required);
+            }
+            Object model = tpl.get("model");
+            if (model != null && !catalogAvailable) {
+                issues.add("模型目录不可得（llm-gateway 未装配或目录为空），无法确认依赖模型可用");
+            } else if (model != null && !catalogModels.contains(String.valueOf(model))) {
+                issues.add("依赖模型 " + model + " 不在目录中");
+            }
+            Map<String, Object> r = new java.util.LinkedHashMap<>();
+            r.put("templateId", tpl.get("id"));
+            r.put("name", tpl.get("name"));
+            r.put("ready", issues.isEmpty());
+            r.put("model", model);
+            r.put("issues", issues);
+            reports.add(r);
+            if (issues.isEmpty()) readyCount++;
+        }
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("catalogAvailable", catalogAvailable);
+        out.put("totalTemplates", reports.size());
+        out.put("readyCount", readyCount);
+        out.put("reports", reports);
+        return ApiResponse.success(out);
     }
 
     // ═══════════════ 模板实例化 ═══════════════════

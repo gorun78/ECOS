@@ -359,6 +359,59 @@ public class AiModelCatalogController {
     }
 
     /**
+     * P1-09（2026-12-04）{@code testModelConnectivity}：模型连通性**真实探测**。
+     *
+     * <p>与 {@link #checkModelHealth} 的 501 承流不同，本面<b>真发一次最小 chat 请求</b>打向
+     * llm-gateway，按实返结果分类：{@code CONNECTED}（成功）/ {@code FAILED}（网关可达但调用失败）
+     * / {@code GATEWAY_UNASSEMBLED}（独立引擎调试态，网关未装配）。{@code latencyMs} 是实测耗时，
+     * 失败也返回——不伪造 healthy/120ms 假值。</p>
+     */
+    @GetMapping(AiCapabilityApiPaths.MODEL_CONNECTIVITY_REL)
+    public ApiResponse<Map<String, Object>> testModelConnectivity(
+            @PathVariable(AiCapabilityApiPaths.P_MODEL_KEY) String modelKey) {
+        String traceId = AiTraceSupport.currentTraceId();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("modelKey", modelKey);
+        result.put("probeTime", java.time.Instant.now().toString());
+        if (llmGateway == null) {
+            result.put("state", "GATEWAY_UNASSEMBLED");
+            result.put("latencyMs", null);
+            result.put("error", REASON_GATEWAY_UNASSEMBLED);
+            result.put("probingAvailable", false);
+            return com.chinacreator.gzcm.common.base.ApiResponse.success(result);
+        }
+        result.put("probingAvailable", true);
+        long start = System.nanoTime();
+        try {
+            com.chinacreator.gzcm.runtime.llm.gateway.ChatRequest probe =
+                    new com.chinacreator.gzcm.runtime.llm.gateway.ChatRequest(modelKey,
+                            java.util.List.of(new com.chinacreator.gzcm.runtime.llm.gateway.ChatMessage(
+                                    "user", "ping")),
+                            0.0, 8, false);
+            probe.setCallerId("service:ai-engine-connectivity-probe");
+            com.chinacreator.gzcm.runtime.llm.gateway.ChatResponse resp = llmGateway.call(probe);
+            long latency = (System.nanoTime() - start) / 1_000_000;
+            result.put("latencyMs", latency);
+            if (resp != null && resp.isSuccess()) {
+                result.put("state", "CONNECTED");
+                result.put("error", null);
+            } else {
+                result.put("state", "FAILED");
+                result.put("error", resp == null ? "网关返回空响应"
+                        : (resp.getContent() == null ? "调用未成功" : resp.getContent()));
+            }
+        } catch (RuntimeException e) {
+            long latency = (System.nanoTime() - start) / 1_000_000;
+            result.put("latencyMs", latency);
+            result.put("state", "FAILED");
+            result.put("error", e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        }
+        log.info("[AiModelCatalogController] 连通性探测 modelKey={} state={} latencyMs={} (traceId={})",
+                modelKey, result.get("state"), result.get("latencyMs"), traceId);
+        return com.chinacreator.gzcm.common.base.ApiResponse.success(result);
+    }
+
+    /**
      * #19 {@code checkModelHealth}：模型健康与熔断态 —— <b>显式 501 承流</b>。
      *
      * <p>契约标注的 {@code ECOS-AI-502} 属"接线后 runtime-monitor 不可用"的依赖态；本面尚未接线，

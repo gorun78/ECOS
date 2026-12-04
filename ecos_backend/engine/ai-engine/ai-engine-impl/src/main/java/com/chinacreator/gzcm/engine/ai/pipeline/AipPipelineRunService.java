@@ -264,6 +264,13 @@ public class AipPipelineRunService {
         if (run.getErrorMessage() != null) m.put("errorMessage", run.getErrorMessage());
         if (run.getStartedAt() != null) m.put("startedAt", run.getStartedAt().toInstant(java.time.ZoneOffset.UTC).toString());
         if (run.getFinishedAt() != null) m.put("finishedAt", run.getFinishedAt().toInstant(java.time.ZoneOffset.UTC).toString());
+        // P1-13：总耗时如实派生（在途用 now-开始，终态用 finish-开始）；无开始时刻不臆造
+        if (run.getStartedAt() != null) {
+            java.time.LocalDateTime end = run.getFinishedAt() != null
+                    ? run.getFinishedAt() : java.time.LocalDateTime.now();
+            long elapsed = java.time.Duration.between(run.getStartedAt(), end).toMillis();
+            m.put("elapsedMs", Math.max(elapsed, 0));
+        }
         m.put("createdAt", run.getCreateTime() == null ? null
                 : run.getCreateTime().toInstant(java.time.ZoneOffset.UTC).toString());
         if (runDao != null) {
@@ -282,7 +289,16 @@ public class AipPipelineRunService {
         }
         if ("PENDING_APPROVAL".equals(run.getStatus())) {
             // 挂起快照以事件为准（追加式），这里给最小可消费信息
-            m.put("approval", Map.of("status", "PENDING_APPROVAL"));
+            Map<String, Object> approval = new LinkedHashMap<>();
+            approval.put("status", "PENDING_APPROVAL");
+            // P1-13：审批等待时长如实派生（自挂起时刻起算；以 run.updateTime 为挂起时刻下界）
+            if (run.getUpdateTime() != null) {
+                approval.put("pendingSince", run.getUpdateTime().toInstant(java.time.ZoneOffset.UTC).toString());
+                long waitMs = java.time.Duration.between(
+                        run.getUpdateTime(), java.time.LocalDateTime.now()).toMillis();
+                approval.put("waitedMs", Math.max(waitMs, 0));
+            }
+            m.put("approval", approval);
         }
         return m;
     }
