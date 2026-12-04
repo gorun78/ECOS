@@ -76,7 +76,9 @@ class RateLimitObligationConsumerGateTest {
                     + "com/chinacreator/gzcm/engine/ai/security/GuardrailAuditPublisher.java";
 
     /** dispatch 的代码位置标记（限流腿必须排在它之前）。 */
-    private static final String DISPATCH_MARKER = "toolRegistry.execute(toolName, arguments)";
+    // 2026-12-04 P0-06：dispatch 标记随咽喉形态切换（903d660e 起经 executeAdjudicated 执行；
+    // 旧的 ToolRegistry#execute 已 fail-closed 恒拒，继续钉旧名会让本门恒红）。
+    private static final String DISPATCH_MARKER = "toolRegistry.executeAdjudicated(";
 
     private static Path repoRoot() {
         Path start = Paths.get(System.getProperty("user.dir")).toAbsolutePath();

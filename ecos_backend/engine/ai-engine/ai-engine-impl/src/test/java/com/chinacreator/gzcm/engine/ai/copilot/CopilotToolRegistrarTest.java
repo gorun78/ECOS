@@ -55,7 +55,7 @@ class CopilotToolRegistrarTest {
     }
 
     @Test
-    @DisplayName("读写声明：T2/T3 一律 operation=write；T1 无声明（保留旧推断链）")
+    @DisplayName("读写声明：T2/T3 一律 operation=write；T1 显式 read（S2-3 起禁推断链空值）")
     void writeToolsDeclareOperation() {
         for (CopilotToolCatalog.Tool tool : CopilotToolCatalog.all()) {
             ToolSchema schema = registry.get(tool.name());
@@ -63,8 +63,10 @@ class CopilotToolRegistrarTest {
                 assertEquals("write", schema.getOperation(),
                         tool.name() + " 是写面工具，必须声明 operation=write（防按只读裁决）");
             } else {
-                assertTrue(schema.getOperation() == null || schema.getOperation().isBlank(),
-                        tool.name() + " 是只读工具，不应声明 write");
+                // S2-3（2026-12-03）：T1 也显式声明 read —— 缺省 null 会落 ToolExecutorService
+                // 的名单/HTTP 推断链，写工具漏进 T1 即被按只读裁决（提权面）。声明值 = 裁决载荷唯一来源。
+                assertEquals("read", schema.getOperation(),
+                        tool.name() + " 是只读工具，必须显式声明 operation=read");
             }
         }
     }

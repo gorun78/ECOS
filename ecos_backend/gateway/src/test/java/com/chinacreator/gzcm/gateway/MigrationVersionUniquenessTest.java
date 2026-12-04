@@ -107,8 +107,9 @@ class MigrationVersionUniquenessTest {
      * 两列——V295 锚表遗漏，致 AuditAspect/AuthDao/ToolDao 三条写入路径在从零建库上恒失败，
      * 审计恒 0 行）落地 ⇒ 单源实测 278。
      * 2026-12-03 PMO-75：V384（pipeline 执行运行快照列）落地 ⇒ 单源实测 290（只升不降）。
-     * 2026-12-04 AI 工作台整改：V389（AIP 编排运行事实源三表）落地 ⇒ 单源实测 295（只升不降）。 */
-    private static final int SCRIPT_COUNT_FLOOR = 295;
+     * 2026-12-04 AI 工作台整改：V389（AIP 编排运行事实源三表）落地 ⇒ 单源实测 295（只升不降）。
+     * 2026-12-04 AI 工作台整改：V390/V391 落地 ⇒ 单源实测 297（只升不降）。 */
+    private static final int SCRIPT_COUNT_FLOOR = 297;
 
     /**
      * 锁④：台账锚——基线最大版本与下一号（新增脚本必须用 {@code > } 本值的主版本号）。
@@ -226,9 +227,13 @@ class MigrationVersionUniquenessTest {
      * definition_version/task_id/error_code/triggered_by）落地 ⇒ 基线 383→384 / 下一号 384→385。
      * 2026-12-04 AI 工作台整改（P0-01）：V389（AIP 编排运行事实源三表
      * ecos_aip_pipeline_run/node_run/run_event）落地 ⇒ 基线 388→389 / 下一号 389→390 / 下限 294→295。
+     * 2026-12-04 AI 工作台整改（P0-07）：V390（决策台账列名追平 context_json/policy_evals_json/
+     * actions_json，修复 V378 IF NOT EXISTS 不补列的存量库漂移）落地 ⇒ 基线 389→390 / 下一号 390→391。
+     * 2026-12-04 AI 工作台整改（P0-05）：V391（Agent 版本化生命周期表 ecos_agent_version）落地
+     * ⇒ 基线 390→391 / 下一号 391→392 / 下限 295→296。
      */
-    private static final int MAX_BASELINE_VERSION = 389;
-    private static final int NEXT_FREE_VERSION = 390;
+    private static final int MAX_BASELINE_VERSION = 391;
+    private static final int NEXT_FREE_VERSION = 392;
 
     /**
      * 登记式历史违例（裁决 D-#140E-2：存量重复<b>不返工改名</b>，只钉死不扩散）。

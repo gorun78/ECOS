@@ -54,7 +54,25 @@ class DiagnosticAgentWireShapeTest {
             }
         };
         restTemplate = mock(RestTemplate.class);
-        controller = new DiagnosticAgentController(service, restTemplate);
+        // P0-06（2026-12-04）：执行通道改为经裁决咽喉；本测试面注入 null 断言 fail-closed 语义
+        controller = new DiagnosticAgentController(service, restTemplate, emptyProvider());
+    }
+
+    /** ObjectProvider 替身：返回 null（模拟咽喉未装配）。 */
+    private static <T> org.springframework.beans.factory.ObjectProvider<T> emptyProvider() {
+        return new org.springframework.beans.factory.ObjectProvider<>() {
+            @Override
+            public T getObject() { return null; }
+
+            @Override
+            public T getObject(Object... args) { return null; }
+
+            @Override
+            public T getIfAvailable() { return null; }
+
+            @Override
+            public T getIfUnique() { return null; }
+        };
     }
 
     private static ResultSet fakeResultSet(Map<String, Object> row) {
@@ -144,19 +162,47 @@ class DiagnosticAgentWireShapeTest {
         row.put("status", "AT_RISK");
         nextRow = row;
 
-        JsonNode dev = json(controller.executeTool(Map.of("tool", "query_worldmodel_deviation")).getData());
-        assertEquals(List.of("tool", "deviations", "executedAt"), keys(dev));
-        assertEquals(List.of("name", "targetValue", "currentValue", "deviationPct", "status"),
-                keys(dev.path("deviations").get(0)));
+        // P0-06：执行经裁决咽喉。注入 mock 咽喉，返回成功 ToolResult（内容透传），
+        // 断言控制器只做回执封装、键面与旧契约一致（tool/result/executedAt）。
+        com.chinacreator.gzcm.engine.ai.service.ToolExecutorService chokepoint =
+                mock(com.chinacreator.gzcm.engine.ai.service.ToolExecutorService.class);
+        com.chinacreator.gzcm.engine.ai.service.ToolExecutorService.ToolResult okResult =
+                com.chinacreator.gzcm.engine.ai.service.ToolExecutorService.ToolResult
+                        .ok("c1", "query_worldmodel_deviation", "[]", 1L);
+        when(chokepoint.execute(eq("query_worldmodel_deviation"),
+                org.mockito.ArgumentMatchers.<String, Object>anyMap())).thenReturn(okResult);
 
-        when(restTemplate.getForObject(anyString(), eq(Map.class)))
-                .thenReturn(Map.of("data", Map.of("nodes", List.of(), "edges", List.of(),
-                        "nodeCount", 0, "edgeCount", 0)));
-        JsonNode kg = json(controller.executeTool(Map.of("tool", "query_knowledge_graph",
-                "params", Map.of("entity", "订单"))).getData());
-        assertEquals(List.of("nodes", "edges", "nodeCount", "edgeCount", "queryEntity",
-                "dispatched", "executedAt"), keys(kg));
-        assertEquals("订单", kg.path("queryEntity").asText());
+        String realUser = "alice";
+        var authHolder = org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+        org.springframework.security.authentication.UsernamePasswordAuthenticationToken auth =
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        realUser, null, java.util.List.of());
+        authHolder.setAuthentication(auth);
+        org.springframework.security.core.context.SecurityContextHolder.setContext(authHolder);
+        DiagnosticAgentService authedService = new DiagnosticAgentService(null);
+        controller = new DiagnosticAgentController(authedService, restTemplate, providerOf(chokepoint));
+
+        JsonNode dev = json(controller.executeTool(Map.of("tool", "query_worldmodel_deviation")).getData());
+        // 回执：tool + result（内容）+ executedAt；deviations 分支已收口（控制器不再直调内部查询）
+        assertEquals(List.of("tool", "result", "executedAt"), keys(dev));
+        assertEquals("[]", dev.path("result").asText());
+    }
+
+    /** ObjectProvider 替身：返回给定值。 */
+    private static <T> org.springframework.beans.factory.ObjectProvider<T> providerOf(T value) {
+        return new org.springframework.beans.factory.ObjectProvider<>() {
+            @Override
+            public T getObject() { return value; }
+
+            @Override
+            public T getObject(Object... args) { return value; }
+
+            @Override
+            public T getIfAvailable() { return value; }
+
+            @Override
+            public T getIfUnique() { return value; }
+        };
     }
 
     @Test

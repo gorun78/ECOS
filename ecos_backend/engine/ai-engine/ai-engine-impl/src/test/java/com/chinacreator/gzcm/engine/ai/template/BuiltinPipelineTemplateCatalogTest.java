@@ -44,16 +44,23 @@ class BuiltinPipelineTemplateCatalogTest {
             List<AiPlan.Step> steps = catalog.stepsOf(intent);
             List<String> tools = ExplorationPlanner.toolSequenceFor(intent.value());
 
-            // 闸门 + 工具×n + 聚合
-            assertEquals(tools.size() + 2, steps.size(), "步骤数应与意图工具数一致: " + intent);
+            // 闸门 + 工具×n + LLM 汇总 + 聚合（P0-03：聚合前补 s8_llm_summary）
+            assertEquals(tools.size() + 3, steps.size(), "步骤数应与意图工具数一致: " + intent);
             assertEquals(ExplorationPlanner.HUMAN_GATE_STEP_KEY, steps.get(0).stepKey());
             assertEquals("human_gate", steps.get(0).stepType());
             assertTrue(steps.get(0).dependsOn().isEmpty(), "首步闸门无前驱");
 
+            AiPlan.Step summary = steps.get(steps.size() - 2);
+            assertEquals(BuiltinPipelineTemplateCatalog.SUMMARY_STEP_KEY, summary.stepKey(),
+                    "聚合前一步应为 LLM 汇总节点: " + intent);
+            assertEquals("llm", summary.stepType());
+            assertEquals(tools.size(), summary.dependsOn().size(), "汇总依赖全部工具步: " + intent);
+
             AiPlan.Step aggregate = steps.get(steps.size() - 1);
             assertEquals(ExplorationPlanner.AGGREGATE_STEP_KEY, aggregate.stepKey());
             assertEquals("aggregate", aggregate.stepType());
-            assertEquals(tools.size(), aggregate.dependsOn().size(), "聚合依赖全部工具步");
+            assertEquals(List.of(BuiltinPipelineTemplateCatalog.SUMMARY_STEP_KEY), aggregate.dependsOn(),
+                    "聚合依赖汇总节点（单前驱）: " + intent);
 
             List<String> toolNames = steps.stream()
                     .filter(AiPlan.Step::isToolStep)
@@ -71,8 +78,11 @@ class BuiltinPipelineTemplateCatalogTest {
         assertEquals(first, second, "同输入两次调用必须逐字段相等");
 
         String previous = ExplorationPlanner.HUMAN_GATE_STEP_KEY;
+        // P0-03：内层 = [tool×n, llm_summary]；工具步单前驱链，汇总节点多前驱（全部工具）
         for (AiPlan.Step step : first.subList(1, first.size() - 1)) {
-            assertEquals(List.of(previous), step.dependsOn(), "工具步应为单前驱链");
+            if (!BuiltinPipelineTemplateCatalog.SUMMARY_STEP_KEY.equals(step.stepKey())) {
+                assertEquals(List.of(previous), step.dependsOn(), "工具步应为单前驱链");
+            }
             previous = step.stepKey();
         }
     }

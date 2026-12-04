@@ -6,20 +6,19 @@ import { expectNoErrorBoundary, injectAuth, loginAsAdmin, watchPageHealth } from
  * 冻结标识：`pw empty-state.spec.ts › P01 空态显示引导而非报错`（§2.3 行"空状态"）。
  *
  * 【口径】空状态 = 列表端点 200 且 data.length=0 ⇒ 引导文案 + 示例目标，
- * 与"加载失败"视觉可区分。P01（Agent 工作台新 Tab）载体落位随 **R-49**
- * （§2.1：/agent_studio 域内新 Tab，本轮登记不排期）⇒ 未落位前一律 test.fixme，
- * 落位属主接通后去掉 fixme 即得可执行用例（断言体已按 §2.3 写足）。
+ * 与"加载失败"视觉可区分。
+ * 【P2-14 整改（2026-12-04）】原为 test.fixme 占位；`agent_studio` 已重定向到已落位的
+ * `/ai-workbench`，前提成立 ⇒ 改为真实执行（不再空占位）。
  *
  * 【凭据】只走 env（ECOS_USER/ECOS_PASS），禁明文。
  */
 
-test.describe('§2.3 空态矩阵（P01 面，页面落位随 R-49）', () => {
-  test.fixme('P01 空态显示引导而非报错', async ({ page, context, request }) => {
-    // 落位随 R-49：P01 Tab（/agent_studio 域内）未建 ⇒ 固定跳过；接通后本行为去 fixme。
+test.describe('§2.3 空态矩阵（P01 面，真实执行）', () => {
+  test('P01 空态显示引导而非报错', async ({ page, context, request }) => {
     const token = await loginAsAdmin(request);
     await injectAuth(context, token);
     watchPageHealth(page);
-    await page.goto('/#/agent_studio', { waitUntil: 'domcontentloaded' });
+    await page.goto('/#/ai-workbench', { waitUntil: 'domcontentloaded' });
 
     // 构造空态：拦截 Mission/待办列表端点返回 200 + 空数组（§2.3 触发条件）。
     await page.route('**/api/v1/**', async (route) => {

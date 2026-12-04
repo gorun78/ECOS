@@ -75,7 +75,7 @@ const SRC_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
 /** 本域生产文件数（实跑读出，防扫描根漂移成零命中）。 */
 const DOMAIN_DIR = 'pages/aiworkbench';
-const DOMAIN_PROD_FILES = 22; // 2026-11-23 去 wagent 化：删除 WagentStudioView.tsx 1 枚（菜单入口早已摘除，成为孤儿），23→22 实跑重设
+const DOMAIN_PROD_FILES = 25; // 2026-12-04 P1-08：新增 logic-canvas/nodeContract.ts（节点类型注册表 + 保存前静态校验，零网络端点），24→25 实跑重设
 
 const FILES: ReadonlyArray<{ rel: string; importPath: string }> = [
   { rel: 'pages/aiworkbench/api.ts', importPath: '../../services/httpClient' },

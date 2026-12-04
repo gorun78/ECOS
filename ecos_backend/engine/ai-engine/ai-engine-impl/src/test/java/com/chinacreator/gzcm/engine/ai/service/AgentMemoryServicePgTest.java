@@ -58,7 +58,7 @@ class AgentMemoryServicePgTest {
     private static AgentMemoryService newSession() {
         DriverManagerDataSource fresh = new DriverManagerDataSource(
                 "jdbc:postgresql://127.0.0.1:5432/sys_man", "postgres", "postgres");
-        return new AgentMemoryService(new JdbcTemplate(fresh));
+        return new AgentMemoryService(com.chinacreator.gzcm.engine.ai.dao.AgentMemoryDao.of(new JdbcTemplate(fresh)));
     }
 
     @Test
@@ -128,7 +128,7 @@ class AgentMemoryServicePgTest {
     @Test
     @DisplayName("T-4.3: 无存储时如实返回空/0（不伪装成功）")
     void noStorageHonest() {
-        var s = new AgentMemoryService(null);
+        var s = new AgentMemoryService((com.chinacreator.gzcm.engine.ai.dao.AgentMemoryDao) null);
         assertFalse(s.remember(TENANT, AGENT, USER, "k", "v", null));
         assertTrue(s.recall(TENANT, AGENT, USER).isEmpty());
         assertEquals(0, s.clear(TENANT, AGENT, USER, "k"));

@@ -140,7 +140,12 @@ public class PlaybookToGraphConverter {
                 config.put("toolVersion", step.toolVersion());
                 config.put("parameters", "{}");
             }
-            case "llm" -> config.put("systemPrompt", "");
+            case "llm" -> {
+                config.put("systemPrompt", "");
+                // P0-03（2026-12-04）：llm 节点显式声明入参消费（check-pipeline-graph V5 判定依据）；
+                // prompt=用户诉求，previousOutput=上游工具/人工闸门结论
+                config.put("inputKeys", List.of("prompt", "previousOutput"));
+            }
             case "approval" -> {
                 config.put("approver", step.requiredPermission() == null ? "admin" : step.requiredPermission());
                 config.put("timeout", 300);

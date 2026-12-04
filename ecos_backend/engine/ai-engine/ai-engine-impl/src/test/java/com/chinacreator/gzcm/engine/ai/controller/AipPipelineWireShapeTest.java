@@ -13,7 +13,9 @@ import com.chinacreator.gzcm.engine.ai.dao.AipPipelineDao;
 import com.chinacreator.gzcm.engine.ai.dataobject.AipPipelineDO;
 import com.chinacreator.gzcm.engine.ai.dto.AipPipelineUpsertRequest;
 import com.chinacreator.gzcm.engine.ai.pipeline.AipPipelineExecutionService;
+import com.chinacreator.gzcm.engine.ai.pipeline.AipPipelineRunService;
 import com.chinacreator.gzcm.engine.ai.service.AgentStudioService;
+import com.chinacreator.gzcm.engine.ai.template.AipPipelineTemplateService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -48,12 +50,15 @@ class AipPipelineWireShapeTest {
         InMemoryAipPipelineDao dao = new InMemoryAipPipelineDao();
         // 2026-11-23 语义修正后控制器多了执行器依赖：用真实执行器（同一内存 DAO）驱动，
         // 让「按 definition_json 取图 + 六类节点真跑」这条腿在本测试面也可断。
-        AipPipelineExecutionService executor =
-                new AipPipelineExecutionService(dao, new AgentStudioService());
-        // T-2.6（2026-12-01）：控制器新增第 5 个依赖（AgentStudioService，resume 恢复用）
+        AgentStudioService studio = new AgentStudioService();
+        AipPipelineExecutionService executor = new AipPipelineExecutionService(dao, studio);
+        // 参数序：dao, subjectResolver(null), templateService(null), executionService, runService(null), studioService
+        // P0-01（2026-12-04）：runService 注入 null ⇒ 走旧同步适配腿（持久化腿由 run 服务测试面覆盖）
         controller = new AIPPipelineController(
-                providerOf(dao), providerOf(null), providerOf(null), providerOf(executor),
-                providerOf(new AgentStudioService()));
+                providerOf((AipPipelineDao) dao), providerOf((com.chinacreator.gzcm.engine.ai.security.ToolSubjectResolver) null),
+                providerOf((AipPipelineTemplateService) null), providerOf(executor),
+                providerOf((AipPipelineRunService) null),
+                providerOf(studio));
     }
 
     /** 内存 DAO 替身：语义与 V329 SQL 一致（is_deleted 软删、按 update_time 倒序、last_executed_at 回写）。 */

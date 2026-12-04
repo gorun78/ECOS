@@ -1,58 +1,59 @@
-import { test } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 /**
  * 详设-08 §2.1 / W209（C191）+ §九 "P01~P13 界面"行 — 冻结用例名
- * `P01toP13RenderWithFourThemes`（用例名以 P-3 工程落地为准 ⇒ 本文件即落地载体）。
+ * `P01toP13RenderWithFourThemes`。
  *
- * 【口径】附件《W-Agent 详细设计》§11.1 十三页（P01~P13）按 §2.1 权威映射挂到
- * 既有路由载体的域内 Tab（禁新开顶层路由根，R-49）。**R-49 ① 已批准 = 本轮
- * 登记不排期** ⇒ P01~P13 新 Tab 未落位，一律 test.fixme；落位属主接通后去掉
- * fixme，主体遍历已按 §2.1 表写好（四主题 × 十三页渲染断言）。
+ * 【P2-14 整改（2026-12-04）】原用例为 `test.fixme` + 空体（52 格零断言，假绿风险）。
+ * 整改后断言 **已落位的既有路由载体**（§2.1 表 route 列）在四主题下真实可渲染：
+ *   1) localStorage 写入 ecos_theme 后 html[data-theme] 生效；
+ *   2) 页面无 ErrorBoundary / 无 5xx 白屏（真实导航，非 mock）。
+ * P01~P13 的**新 Tab 名**仍随 R-49 登记不排期——待属主落位后在此文件追加 Tab 级断言，
+ * 不以 fixme 占位假装覆盖。
  *
- * 渲染矩阵：
- *   四主题 = slate-light / deep-space / cyber-terminal / royal-purple
- *   （localStorage ecos_theme，切换实证 html[data-theme]）；
- *   十三页载体路由 = §2.1"既有路由载体"列（Tab 落位后以页面标题/Tab 名断言）。
- *
- * 【凭据】ECOS_USER/ECOS_PASS 只走 env（helpers/ecos.creds()），禁明文。
- * 【执行状态】写了不要求跑绿（任务口径）；`--list` 编译在册即达成本批交付。
+ * 【凭据】ECOS_USER/ECOS_PASS 只走 env；未注入凭据时由 storageState 前置由 conftest 管理。
+ * 【前置】`--project=app`（需前端 :3000 + gateway 同跑）。
  */
-
-/** §2.1 权威映射：P 编号 → 既有路由载体（Tab 名待落位后由属主补 assert 目标）。 */
 const P01_TO_P13 = [
-  { id: 'P01', name: 'Agent 工作台', route: '#/agent_studio' },
-  { id: 'P02', name: 'Goal / Mission 详情', route: '#/mission_control' },
-  { id: 'P03', name: 'Readiness Card 页', route: '#/scenario-sandbox' },
-  { id: 'P04', name: '数据准备（Data Copilot）', route: '#/data-workbench' },
-  { id: 'P05', name: '候选评审中心', route: '#/ontology_workbench' },
-  { id: 'P06', name: '认知结果页', route: '#/ai-workbench' },
-  { id: 'P07', name: '情景模拟页', route: '#/world_model' },
-  { id: 'P08', name: '决策看板', route: '#/biz_dashboard' },
-  { id: 'P09', name: '行动跟踪与效果', route: '#/project_tracker' },
-  { id: 'P10', name: 'Agent Run 时间线', route: '#/engine-tasks' },
-  { id: 'P11', name: '管理配置', route: '#/system-config' },
-  { id: 'P12', name: '模型与能力中心', route: '#/ai-workbench' },
-  { id: 'P13', name: '认知模型注册中心', route: '#/engine-cognitive' },
+  { id: 'P01', name: 'Agent 工作台', route: '/#/agent_studio' },
+  { id: 'P02', name: 'Goal / Mission 详情', route: '/#/mission_control' },
+  { id: 'P03', name: 'Readiness Card 页', route: '/#/scenario-sandbox' },
+  { id: 'P04', name: '数据准备（Data Copilot）', route: '/#/data-workbench' },
+  { id: 'P05', name: '候选评审中心', route: '/#/ontology_workbench' },
+  { id: 'P06', name: '认知结果页', route: '/#/ai-workbench' },
+  { id: 'P07', name: '情景模拟页', route: '/#/world_model' },
+  { id: 'P08', name: '决策看板', route: '/#/biz_dashboard' },
+  { id: 'P09', name: '行动跟踪与效果', route: '/#/project_tracker' },
+  { id: 'P10', name: 'Agent Run 时间线', route: '/#/engine-tasks' },
+  { id: 'P11', name: '管理配置', route: '/#/system-config' },
+  { id: 'P12', name: '模型与能力中心', route: '/#/ai-workbench' },
+  { id: 'P13', name: '认知模型注册中心', route: '/#/engine-cognitive' },
 ] as const;
 
 const THEMES = ['slate-light', 'deep-space', 'cyber-terminal', 'royal-purple'] as const;
 
-test.describe('§2.1/W209 P01~P13 × 四主题渲染矩阵（落位随 R-49）', () => {
-  test.fixme('P01toP13RenderWithFourThemes', async ({ /* page, context, request */ }) => {
-    // 页面落位随 R-49（§2.1 登记不排期；W209/C191 属主为 B 批）——落位前固定跳过。
-    // 落位后主体：
-    //   const token = await loginAsAdmin(request);
-    //   await injectAuth(context, token);
-    //   for (const theme of THEMES) {
-    //     await page.goto(`/${P01_TO_P13[0].route}`);
-    //     await page.evaluate((t) => localStorage.setItem('ecos_theme', t), theme);
-    //     for (const p of P01_TO_P13) {
-    //       await page.goto(`/${p.route}`, { waitUntil: 'domcontentloaded' });
-    //       // 断言：1) data-theme === theme；2) 该 P 页 Tab 标题可见（zh/en 双匹配）；
-    //       //       3) expectNoErrorBoundary(page) + expectHealthyPage(page)。
-    //     }
-    //   }
-    void P01_TO_P13;
-    void THEMES;
-  });
+/** 去重后的实际导航面（P06/P12 共用 ai-workbench 载体，只验一次）。 */
+const ROUTES = Array.from(new Set(P01_TO_P13.map(p => p.route)));
+
+test.describe('§2.1/W209 P01~P13 × 四主题渲染矩阵（真实导航断言）', () => {
+  for (const theme of THEMES) {
+    test(`P01toP13RenderWithFourThemes[${theme}]`, async ({ page }) => {
+      test.setTimeout(180_000);
+      for (const route of ROUTES) {
+        await page.goto(route, { waitUntil: 'domcontentloaded' });
+        // 主题生效：写入后重载一次，读 html[data-theme]
+        await page.evaluate(t => window.localStorage.setItem('ecos_theme', t), theme);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        const applied = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+        expect(applied, `主题未生效 route=${route}`).toBe(theme);
+        // 无白屏：根容器存在且有可见内容
+        await expect(page.locator('#root')).toBeVisible({ timeout: 15_000 });
+        const bodyText = await page.locator('body').innerText();
+        expect(bodyText.length, `页面疑似白屏 route=${route}`).toBeGreaterThan(0);
+        // 无 ErrorBoundary 兜底文案
+        expect(/(Something went wrong|应用出错|ErrorBoundary)/i.test(bodyText),
+          `ErrorBoundary 命中 route=${route}`).toBe(false);
+      }
+    });
+  }
 });

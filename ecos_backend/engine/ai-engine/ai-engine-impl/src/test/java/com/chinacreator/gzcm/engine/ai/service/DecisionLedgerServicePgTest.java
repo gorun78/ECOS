@@ -50,8 +50,9 @@ class DecisionLedgerServicePgTest {
     }
 
     private static DecisionLedgerService newSession() {
-        return new DecisionLedgerService(new JdbcTemplate(new DriverManagerDataSource(
-                "jdbc:postgresql://127.0.0.1:5432/sys_man", "postgres", "postgres")));
+        return new DecisionLedgerService(com.chinacreator.gzcm.engine.ai.dao.DecisionLedgerDao.of(
+                new JdbcTemplate(new DriverManagerDataSource(
+                        "jdbc:postgresql://127.0.0.1:5432/sys_man", "postgres", "postgres"))));
     }
 
     @Test
@@ -130,7 +131,7 @@ class DecisionLedgerServicePgTest {
     @Test
     @DisplayName("T-5.1: 无存储如实返回空/null（不伪装成功）")
     void noStorageHonest() {
-        var s = new DecisionLedgerService(null);
+        var s = new DecisionLedgerService((com.chinacreator.gzcm.engine.ai.dao.DecisionLedgerDao) null);
         assertNull(s.open(new DecisionLedgerService.DecisionRecord(
                 null, "r", null, null, null, null, null, null, null, null, null, null)));
         assertTrue(s.byRun("r").isEmpty());

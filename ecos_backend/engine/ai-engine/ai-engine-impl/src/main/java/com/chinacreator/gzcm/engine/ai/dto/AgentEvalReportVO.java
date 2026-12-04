@@ -32,6 +32,15 @@ public record AgentEvalReportVO(
                 : report.getItems().stream().map(AgentEvalItemVO::of).collect(Collectors.toList());
         String hint = "running".equals(report.getStatus())
                 ? "评估仍在运行中，请稍后重新查询" : null;
+        // P1-12：兜底标注经既有 hint 尾键透出（不改键序）；启发式评分不得被当作模型评估
+        String judgeSummary = report.getJudgeSummary();
+        if (judgeSummary != null && !"LLM_JUDGE".equals(judgeSummary)) {
+            String fallbackHint = "HEURISTIC_ONLY".equals(judgeSummary)
+                    ? "本次评分为启发式兜底（LLM judge 未生效），非模型评估"
+                    : "部分题目为启发式兜底（" + report.getFallbackCount() + "/"
+                            + report.getTotalQuestions() + "），模型评估不完整";
+            hint = hint == null ? fallbackHint : hint + "；" + fallbackHint;
+        }
         return new AgentEvalReportVO(
                 report.getEvalId(),
                 report.getQuestionSet(),

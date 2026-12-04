@@ -452,7 +452,8 @@ describe('urlFamilyDualFormRatchet — URL 族第二生产方双形态棘轮门 
     // create/update/delete 三条迟迟未收口的直连腿改为转调主入口 `pages/aiworkbench/api`（族体归零），
     // 同批主入口新增 `/v1/aip/pipelines` 声明 1 枚（`AIP_PIPELINES_BASE`）与 templates 派生腿 1 枚；
     // 净增减 = 删 3 + 增 1（templates 腿由族根派生，不与 pipelines 族根重复计）= −2，按实跑重设。
-    expect(snapshot.rawSites + snapshot.derSites).toBe(281); // 2026-11-23 去 wagent 化删 wagentClient（内含 1 枚派生态站点），279→278 实跑重设
+    // 2026-12-04 AI 工作台 P2-14：pipelineRunApi 私设 AIP 基址并入 api.ts 单源 ⇒ 站点 −6（281→275）
+    expect(snapshot.rawSites + snapshot.derSites).toBe(275); // 2026-11-23 去 wagent 化删 wagentClient（内含 1 枚派生态站点），279→278 实跑重设
     // 2026-11-24 场景上下文版本解析批 +2：新增 services/scenarioSourceVersion.ts，含 ONTOLOGY
     // （`/v1/ecos/ontologies/entities`）与 KNOWLEDGE（`/v1/knowledge/articles`）两枚族根声明位；
     // DATA_ASSET 腿改引 api/dataClient 既有属主，不新增站点 ⇒ 278→280 实跑重设
@@ -714,7 +715,7 @@ describe('urlFamilyDualFormRatchet — URL 族第二生产方双形态棘轮门 
     // V329（2026-11-12）：257 → **256** = 族从索引整体消失 1 族；被收口的是
     // `/v1/pipeline/definitions`（data-engine 管道定义族）在 AI 台的**最后一个消费腿**——
     // 逻辑编排改指 `/v1/aip/pipelines` 后，AI 台不再引用该族，族面按「有生产方才算族」口径 −1。
-    expect(snapshot.idx.size, '族索引面与本批实跑读出脱钩 ⇒ 有族的可见性被关掉而台账没记').toBe(253); // 2026-11-23 去 wagent 化删 wagentClient/wagentRunStream（族面 −1），实跑重设
+    expect(snapshot.idx.size, '族索引面与本批实跑读出脱钩 ⇒ 有族的可见性被关掉而台账没记').toBe(247); // 2026-12-04 P2-14 单源收口后实跑重设（253→247，族面随重复生产方消除同步下降）
     // 2026-11-24 场景上下文版本解析批 +2 族：ONTOLOGY 实体族（/v1/ecos/ontologies/entities）与
     // KNOWLEDGE 文章族（/v1/knowledge/articles）各为单属主新族 ⇒ 250→252 实跑重设
     // 2026-11-24 知识库来源批 +1 族：/v1/knowledge-bases（scenarioSourceVersion 单属主）⇒ 252→253

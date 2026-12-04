@@ -35,8 +35,12 @@ public class BuiltinPipelineTemplateCatalog {
     /** ref 前缀单源（与 Playbook git 引用空间隔离；instantiate 按此判别来源）。 */
     public static final String REF_PREFIX = "builtin/intent/";
 
-    /** 内置模板统一版本号（骨架结构变更时递增，前端展示 v{version}）。 */
-    private static final String VERSION = "1";
+    /** 内置模板统一版本号（骨架结构变更时递增，前端展示 v{version}）。
+     *  v2（2026-12-04，P0-03）：骨架补 {@code s8_llm_summary} 汇总节点（V5 入参消费）。 */
+    private static final String VERSION = "2";
+
+    /** P0-03：LLM 汇总节点键（聚合前出自然语言结论；V5 入参消费锚点）。 */
+    public static final String SUMMARY_STEP_KEY = "s8_llm_summary";
 
     /** 意图 → 展示名（键集由 GoalIntent 单源驱动；漏配即 list() 期 NPE 暴露，禁静默跳过）。 */
     private static final Map<GoalIntent, String> INTENT_LABELS = Map.of(
@@ -80,10 +84,14 @@ public class BuiltinPipelineTemplateCatalog {
     }
 
     /**
-     * 生成骨架步骤集：{@code [human_gate, tool×n 链式, aggregate]}。
+     * 生成骨架步骤集：{@code [human_gate, tool×n 链式, llm 汇总, aggregate]}。
      * 步骤键与 {@link ExplorationPlanner} 同构（{@code s1_human_gate} /
      * {@code s{n}_{tool}} / {@code s9_aggregate}）。tool 版本取工具契约在用版本 {@code 1.0.0}
      * （V236 登记口径），非 {@code ExplorationPlanner} 的探索态缺省值。
+     *
+     * <p>P0-03（2026-12-04）：在聚合前补 {@code s8_llm_summary} 汇总节点——纯工具骨架不消费
+     * 用户诉求（check-pipeline-graph V5 红），且机器结论无自然语言出口；该节点消费
+     * params.prompt 与上游工具结论（inputKeys），输出结论文本给 aggregate。</p>
      */
     public List<AiPlan.Step> stepsOf(GoalIntent intent) {
         List<String> tools = ExplorationPlanner.toolSequenceFor(intent.value());
@@ -101,8 +109,12 @@ public class BuiltinPipelineTemplateCatalog {
             previous = key;
             idx++;
         }
+        // LLM 汇总：消费工具链全部结论（dependsOn=所有 tool 键），出自然语言结论
+        steps.add(new AiPlan.Step(SUMMARY_STEP_KEY, StepType.LLM.value(), null, null,
+                0, List.copyOf(toolKeys), Map.of(), false, false, null));
         steps.add(new AiPlan.Step(ExplorationPlanner.AGGREGATE_STEP_KEY,
-                StepType.AGGREGATE.value(), null, null, 0, List.copyOf(toolKeys), Map.of(), false, false, null));
+                StepType.AGGREGATE.value(), null, null, 0, List.of(SUMMARY_STEP_KEY), Map.of(),
+                false, false, null));
         return steps;
     }
 

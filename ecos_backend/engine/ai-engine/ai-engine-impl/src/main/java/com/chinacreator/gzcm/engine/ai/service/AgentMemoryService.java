@@ -39,10 +39,11 @@ public class AgentMemoryService {
     /** 单条结论上限（V377 content 列宽 500）。 */
     static final int MAX_CONTENT_CHARS = 500;
 
-    private final JdbcTemplate jdbc;
+    private final com.chinacreator.gzcm.engine.ai.dao.AgentMemoryDao dao;
 
-    public AgentMemoryService(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    /** 生产构造（F06-17/IR06：SQL 只经 DAO 门面；测试用 {@code AgentMemoryDao.of(jdbc)} 桥接）。 */
+    public AgentMemoryService(com.chinacreator.gzcm.engine.ai.dao.AgentMemoryDao dao) {
+        this.dao = dao;
     }
 
     /**
@@ -52,7 +53,7 @@ public class AgentMemoryService {
      */
     public boolean remember(String tenantId, String agentId, String userId,
                             String memoryKey, String content, String sourceRunId) {
-        if (jdbc == null) {
+        if (dao == null) {
             log.warn("[memory] JdbcTemplate 未装配，remember 被跳过（不伪装成功） key={}", memoryKey);
             return false;
         }
@@ -65,28 +66,16 @@ public class AgentMemoryService {
         String a = orDefault(agentId, "default");
         String u = orDefault(userId, "anonymous");
 
-        int updated = jdbc.update(
-                "UPDATE ecos_ai.ecos_agent_memory SET content = ?, hit_count = hit_count + 1, " +
-                "source_run_id = ?, update_time = NOW() " +
-                "WHERE tenant_id = ? AND agent_id = ? AND user_id = ? AND memory_key = ? AND is_deleted = 0",
-                safe, sourceRunId, t, a, u, memoryKey);
+        int updated = dao.touch(t, a, u, memoryKey, safe, sourceRunId);
         if (updated > 0) {
             return true;
         }
         try {
-            jdbc.update(
-                    "INSERT INTO ecos_ai.ecos_agent_memory " +
-                    "(id, tenant_id, agent_id, user_id, memory_key, content, budget_chars, source_run_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    UUID.randomUUID().toString(), t, a, u, memoryKey, safe, DEFAULT_BUDGET_CHARS, sourceRunId);
+            dao.insert(UUID.randomUUID().toString(), t, a, u, memoryKey, safe, DEFAULT_BUDGET_CHARS, sourceRunId);
             return true;
         } catch (RuntimeException e) {
             // 并发首写撞唯一键：按更新重试一次（幂等语义不变）
-            int retried = jdbc.update(
-                    "UPDATE ecos_ai.ecos_agent_memory SET content = ?, hit_count = hit_count + 1, " +
-                    "source_run_id = ?, update_time = NOW() " +
-                    "WHERE tenant_id = ? AND agent_id = ? AND user_id = ? AND memory_key = ? AND is_deleted = 0",
-                    safe, sourceRunId, t, a, u, memoryKey);
+            int retried = dao.touch(t, a, u, memoryKey, safe, sourceRunId);
             log.debug("[memory] 首写冲突按更新重试 key={} retried={} err={}", memoryKey, retried, e.getMessage());
             return retried > 0;
         }
@@ -97,14 +86,11 @@ public class AgentMemoryService {
      */
     public Map<String, String> recall(String tenantId, String agentId, String userId) {
         Map<String, String> out = new LinkedHashMap<>();
-        if (jdbc == null) {
+        if (dao == null) {
             log.warn("[memory] JdbcTemplate 未装配，recall 返回空（不伪装成功）");
             return out;
         }
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT memory_key, content FROM ecos_ai.ecos_agent_memory " +
-                "WHERE tenant_id = ? AND agent_id = ? AND user_id = ? AND is_deleted = 0 " +
-                "ORDER BY hit_count DESC, update_time DESC",
+        List<Map<String, Object>> rows = dao.listByHitDesc(
                 orDefault(tenantId, "default"), orDefault(agentId, "default"), orDefault(userId, "anonymous"));
         for (Map<String, Object> r : rows) {
             out.put(String.valueOf(r.get("memory_key")), String.valueOf(r.get("content")));
@@ -118,7 +104,7 @@ public class AgentMemoryService {
      */
     public List<String> enforceBudget(String tenantId, String agentId, String userId, int budgetChars) {
         List<String> evicted = new ArrayList<>();
-        if (jdbc == null) {
+        if (dao == null) {
             log.warn("[memory] JdbcTemplate 未装配，enforceBudget 跳过");
             return evicted;
         }
@@ -127,11 +113,7 @@ public class AgentMemoryService {
         String a = orDefault(agentId, "default");
         String u = orDefault(userId, "anonymous");
 
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT memory_key, content FROM ecos_ai.ecos_agent_memory " +
-                "WHERE tenant_id = ? AND agent_id = ? AND user_id = ? AND is_deleted = 0 " +
-                "ORDER BY hit_count ASC, update_time ASC",
-                t, a, u);
+        List<Map<String, Object>> rows = dao.listByHitAsc(t, a, u);
         int total = 0;
         for (Map<String, Object> r : rows) {
             total += String.valueOf(r.get("content")).length();
@@ -142,10 +124,7 @@ public class AgentMemoryService {
             }
             String key = String.valueOf(r.get("memory_key"));
             int len = String.valueOf(r.get("content")).length();
-            int del = jdbc.update(
-                    "DELETE FROM ecos_ai.ecos_agent_memory " +
-                    "WHERE tenant_id = ? AND agent_id = ? AND user_id = ? AND memory_key = ?",
-                    t, a, u, key);
+            int del = dao.deleteOne(t, a, u, key);
             if (del > 0) {
                 total -= len;
                 evicted.add(key);
@@ -164,14 +143,11 @@ public class AgentMemoryService {
      * @return 删除行数（0=key 不存在或存储不可用）
      */
     public int clear(String tenantId, String agentId, String userId, String memoryKey) {
-        if (jdbc == null) {
+        if (dao == null) {
             log.warn("[memory] JdbcTemplate 未装配，clear 跳过 key={}", memoryKey);
             return 0;
         }
-        return jdbc.update(
-                "DELETE FROM ecos_ai.ecos_agent_memory " +
-                "WHERE tenant_id = ? AND agent_id = ? AND user_id = ? AND memory_key = ?",
-                orDefault(tenantId, "default"), orDefault(agentId, "default"),
+        return dao.deleteOne(orDefault(tenantId, "default"), orDefault(agentId, "default"),
                 orDefault(userId, "anonymous"), memoryKey);
     }
 

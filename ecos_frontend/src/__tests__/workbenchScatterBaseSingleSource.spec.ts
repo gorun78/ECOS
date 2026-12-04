@@ -68,9 +68,19 @@ const SITES_PER_FILE: Readonly<Record<string, number>> = {
 const DERIVED_AFTER_B6_10: Readonly<Record<string, number>> = {
   'pages/business-workbench/BusinessWorkbenchLayout.tsx': 3,
   'components/ontology-workbench/OntologyDomainPanel.tsx': 0,
-  'pages/aiworkbench/logic-canvas/useLogicPipelineRun.ts': 2,
+  // P0-01/P0-04（2026-12-04）：执行端点迁至 pages/aiworkbench/pipelineRunApi.ts 单源，
+  // hook 不再派生 `${API_BASE}`（原 2 条面值迁移由 pipelineRunApi 承接，见 PIPELINE_RUN_API_FILE 钉死）。
+  'pages/aiworkbench/logic-canvas/useLogicPipelineRun.ts': 0,
   'pages/TelemetryViewer.tsx': 3,
 };
+
+/** P0-01：运行端点承载文件（原 hook 内 2 条面值迁入此处，逐字钉死防回退）。 */
+const PIPELINE_RUN_API_FILE = 'pages/aiworkbench/pipelineRunApi.ts';
+/** 实测派生点 1 条：基址常量 `${API_BASE}/v1/aip/pipelines`；四条端点腿经该常量拼接（非直连 API_BASE）。 */
+const PIPELINE_RUN_API_DERIVED_COUNT = 1;
+const PIPELINE_RUN_API_DERIVED: readonly string[] = [
+  '/api/v1/aip/pipelines',
+];
 
 /**
  * #145/B6-10 属主常量在本门文件面的消费点数（实测读出，含模板串与裸引用两种写法）。
@@ -185,7 +195,8 @@ describe('工作台散点批基址单源 — 私设基址清零 (#143/B5-24)', (
     const API_BASE_IMPORTS: Readonly<Record<string, number>> = {
       'pages/business-workbench/BusinessWorkbenchLayout.tsx': 1,
       'components/ontology-workbench/OntologyDomainPanel.tsx': 0,
-      'pages/aiworkbench/logic-canvas/useLogicPipelineRun.ts': 1,
+      // P0-01/P0-04：端点迁 pipelineRunApi 单源后 hook 不再直接消费 API_BASE
+      'pages/aiworkbench/logic-canvas/useLogicPipelineRun.ts': 0,
       'pages/TelemetryViewer.tsx': 1,
     };
     for (const { rel, importPath } of FILES) {
@@ -216,7 +227,7 @@ describe('工作台散点批基址单源 — 私设基址清零 (#143/B5-24)', (
     }
   });
 
-  it('面值逐字不变：派生态 8 条 = 改前 11 条 − 上收的 3 条同族面值，且逐文件条数吻合（3/0/2/3）', () => {
+  it('面值逐字不变：派生态 6 条 = 改前 11 条 − 上收的 3 条同族面值 − 迁移的 2 条编排执行面值（3/0/0/3），迁移面值由 pipelineRunApi 承接', () => {
     const all: string[] = [];
     for (const { rel } of FILES) {
       const vals = derivedValues(read(rel));
@@ -226,11 +237,29 @@ describe('工作台散点批基址单源 — 私设基址清零 (#143/B5-24)', (
     // 上收的三条只能是 ontologies 族根那一枚面值，出现次数逐字钉死为 3（1 枚页面腿 + 2 枚同文件常量）
     const uplifted = PRE_BATCH_URL_LITERALS.filter((v) => v === UPLIFTED_FAMILY_FACE);
     expect(uplifted.length).toBe(3);
-    expect([...all].sort()).toEqual(PRE_BATCH_URL_LITERALS.filter((v) => v !== UPLIFTED_FAMILY_FACE).sort());
+    // P0-01：原 hook 的 2 条编排执行面值随端点迁移离开本门四文件，由 pipelineRunApi 承接（钉死 2 条新面值）
+    const pipelineRunDerived = derivedValues(read(PIPELINE_RUN_API_FILE));
+    expect(pipelineRunDerived.length, 'pipelineRunApi 派生态条数不符（运行端点单源回退）')
+      .toBe(PIPELINE_RUN_API_DERIVED_COUNT);
+    for (const v of PIPELINE_RUN_API_DERIVED) {
+      expect(pipelineRunDerived, `pipelineRunApi 缺少面值 ${v}`).toContain(v);
+    }
+    const migrated = PRE_BATCH_URL_LITERALS.filter((v) => v.includes('/aip/studio/pipelines/'));
+    expect(migrated.length).toBe(2);
+    expect([...all].sort()).toEqual(
+      PRE_BATCH_URL_LITERALS
+        .filter((v) => v !== UPLIFTED_FAMILY_FACE && !v.includes('/aip/studio/pipelines/'))
+        .sort(),
+    );
     // 上收后本门四文件不得再出现该族根面值的任何私设写法（引号/反引号/派生形态一律算违例）
     for (const { rel } of FILES) {
       const leaks = codeLines(read(rel)).filter((l) => l.includes(UPLIFTED_FAMILY_FACE));
       expect(leaks, `${rel} 回退成私设基址：\n${leaks.join('\n')}`).toEqual([]);
+    }
+    // P0-01：旧 studio 执行端点不得回归（前端统一走持久化 run 端点）
+    for (const { rel } of FILES) {
+      const legacy = codeLines(read(rel)).filter((l) => l.includes('/aip/studio/pipelines/'));
+      expect(legacy, `${rel} 回退到旧 studio 执行端点`).toEqual([]);
     }
     for (const [rel, n] of Object.entries(OWNER_USE_PER_FILE)) {
       const uses = codeLines(read(rel)).filter(
@@ -244,9 +273,10 @@ describe('工作台散点批基址单源 — 私设基址清零 (#143/B5-24)', (
     expect(ECOS_ONTOLOGIES_BASE).toBe(UPLIFTED_FAMILY_FACE);
     // 反向自检：等价判据对同族其他腿不许成立（防把整族面值都当成族根）
     expect(ECOS_ONTOLOGIES_BASE).not.toBe('/api/v1/ecos/ontologies/ont001/entities');
-    // 净减数守恒：本门派生态总数只减掉上收那 3 条，别的一条也不许悄悄消失
+    // 净减数守恒：本门派生态总数 = 上收 3 条 + P0-01 端点迁移 2 条（迁移面值在 pipelineRunApi 另有钉死断言）
     const sum = (t: Readonly<Record<string, number>>) => Object.values(t).reduce((a, b) => a + b, 0);
-    expect(sum(SITES_PER_FILE) - sum(DERIVED_AFTER_B6_10)).toBe(3);
+    expect(sum(SITES_PER_FILE) - sum(DERIVED_AFTER_B6_10)).toBe(5);
+    expect(PIPELINE_RUN_API_DERIVED.length).toBe(PIPELINE_RUN_API_DERIVED_COUNT);
   });
 
   it('快照自身可校验：11 条 = 6 单引号 + 3 反引号 + 2 双引号且全部以 /api/ 开头（防快照清空成恒真）', () => {

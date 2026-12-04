@@ -11,6 +11,8 @@ import { Icon } from './LogicIcon';
 export default function CanvasToolbarPanel({
   onRun,
   isExecuting,
+  onCancelRun,
+  pendingApproval,
   nodesCount,
   canUndo,
   canRedo,
@@ -26,6 +28,8 @@ export default function CanvasToolbarPanel({
 }: {
   onRun: () => void;
   isExecuting: boolean;
+  onCancelRun?: () => void;
+  pendingApproval?: boolean;
   nodesCount: number;
   canUndo: boolean;
   canRedo: boolean;
@@ -59,6 +63,17 @@ export default function CanvasToolbarPanel({
         )}
         <span>{isExecuting ? t('aiworkbench.logic.run.running') : t('aiworkbench.logic.run.label')}</span>
       </button>
+
+      {(isExecuting || pendingApproval) && onCancelRun && (
+        <button type="button"
+          onClick={onCancelRun}
+          className={`px-2.5 py-1.5 ${styles.cardBg} ${styles.appBorder} border rounded-lg shadow-sm hover:opacity-80 cursor-pointer transition-opacity flex items-center gap-1 text-[11px] ${styles.warningText ?? ''}`}
+          title={t('aiworkbench.logic.run.cancel')}
+        >
+          <Icon name="Square" size={11} />
+          <span>{t('aiworkbench.logic.run.cancel')}</span>
+        </button>
+      )}
 
       <button type="button"
         onClick={onUndo}

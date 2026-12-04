@@ -55,6 +55,7 @@ import ConditionNode from '../../components/aiworkbench/logic/ConditionNode';
 import TriggerNode from '../../components/aiworkbench/logic/TriggerNode';
 import { Icon } from './logic-canvas/LogicIcon';
 import { pipelineToCanvas, graphToSnapshot, makeNode, typeLabel } from './logic-canvas/graph';
+import { validateGraph } from './logic-canvas/nodeContract';
 import type { HistoryEntry } from './logic-canvas/types';
 import useLogicPipelineRun from './logic-canvas/useLogicPipelineRun';
 import PipelineListPanel from './logic-canvas/PipelineListPanel';
@@ -71,6 +72,7 @@ import {
   fetchPipelineDefinitions,
 } from './api';
 
+// P1-08：类型清单与 nodeContract 注册表保持一致（新增类型须两处同批登记，门禁单测校验）
 const nodeTypes: NodeTypes = {
   llm: LLMNode,
   tool: ToolNode,
@@ -119,15 +121,37 @@ export default function LogicView({
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<LogicNodeData>>(initialGraph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<LogicEdgeData>>(initialGraph.edges);
 
+  // P1-10：未保存离开保护 —— 基线快照（保存/切 pipeline 时刷新），beforeunload 时比对
+  const savedSnapshotRef = useRef<string>('');
+  const canvasFingerprint = useCallback(
+    (ns: Node<LogicNodeData>[], es: Edge<LogicEdgeData>[]) => JSON.stringify({
+      n: ns.map(n => [n.id, n.type, n.data?.status, n.position?.x, n.position?.y]),
+      e: es.map(e => [e.source, e.target]),
+    }),
+    []);
+
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (savedSnapshotRef.current && savedSnapshotRef.current !== canvasFingerprint(nodes, edges)) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [nodes, edges, canvasFingerprint]);
+
   // Rebuild graph when pipeline changes
   useEffect(() => {
     const graph = pipelineToCanvas(selectedPipeline);
     setNodes(graph.nodes);
     setEdges(graph.edges);
+    // P1-10：切换 pipeline 后以新图为基线（旧图的未保存变更不跨 pipeline 冒泡）
+    savedSnapshotRef.current = canvasFingerprint(graph.nodes, graph.edges);
     setHistory([]);
     setHistoryIndex(-1);
     setSelectedNode(null);
-  }, [selectedPipelineId, selectedPipeline]);
+  }, [selectedPipelineId, selectedPipeline, canvasFingerprint]);
 
   // Undo/redo
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -257,7 +281,9 @@ export default function LogicView({
     setShowLogs,
     totalDuration,
     traceMap,
+    pendingApproval,
     startPipelineRun,
+    cancelPipelineRun,
   } = useLogicPipelineRun({
     nodes,
     edges,
@@ -375,12 +401,20 @@ export default function LogicView({
   const [savingCanvas, setSavingCanvas] = useState(false);
   const handleSaveCanvas = useCallback(async () => {
     if (!selectedPipeline) return;
+    // P1-08：保存前静态校验（未知类型/孤立/缺入边/悬空边/环）；不合法即早失败，不发请求
+    const issues = validateGraph(nodes, edges);
+    if (issues.length > 0) {
+      showToast?.('error', `画布校验未通过：${issues.slice(0, 3).map(i => i.message).join('；')}`);
+      return;
+    }
     setSavingCanvas(true);
     try {
       const saved = await updateLogicPipeline(selectedPipeline.id, {
         steps: buildSteps(selectedPipeline, graphToSnapshot(nodes, edges)),
       });
       onUpdatePipelines(pipelines.map(p => (p.id === saved.id ? { ...saved, inputs: p.inputs } : p)));
+      // P1-10：保存成功即刷新基线快照（此后无未保存变更）
+      savedSnapshotRef.current = canvasFingerprint(nodes, edges);
       showToast?.('success', t('aiworkbench.logic.canvasSaved'));
     } catch (err) {
       showToast?.('error', err instanceof Error ? err.message : String(err));
@@ -465,6 +499,8 @@ export default function LogicView({
                 <CanvasToolbarPanel
                   onRun={startPipelineRun}
                   isExecuting={isExecuting}
+                  onCancelRun={cancelPipelineRun}
+                  pendingApproval={pendingApproval}
                   nodesCount={nodes.length}
                   canUndo={historyIndex < 0}
                   canRedo={historyIndex + 1 >= history.length}

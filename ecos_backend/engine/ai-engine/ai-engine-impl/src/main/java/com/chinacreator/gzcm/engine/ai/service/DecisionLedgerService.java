@@ -33,10 +33,11 @@ public class DecisionLedgerService {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    private final JdbcTemplate jdbc;
+    private final com.chinacreator.gzcm.engine.ai.dao.DecisionLedgerDao dao;
 
-    public DecisionLedgerService(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    /** 生产构造（F06-17/IR06：SQL 只经 DAO 门面；测试用 {@code DecisionLedgerDao.of(jdbc)} 桥接）。 */
+    public DecisionLedgerService(com.chinacreator.gzcm.engine.ai.dao.DecisionLedgerDao dao) {
+        this.dao = dao;
     }
 
     /** 决策记录（入参形态；context/policyEvals/actions 为可序列化 Map/List）。 */
@@ -52,7 +53,7 @@ public class DecisionLedgerService {
      * 写入一条决策（OPEN 态）。返回 decisionId；存储不可用返回 null（已 WARN）。
      */
     public String open(DecisionRecord r) {
-        if (jdbc == null) {
+        if (dao == null) {
             log.warn("[decision-ledger] JdbcTemplate 未装配，open 跳过（不伪装成功） runId={}",
                     r == null ? null : r.runId());
             return null;
@@ -62,12 +63,7 @@ public class DecisionLedgerService {
         }
         String id = r.decisionId() != null && !r.decisionId().isBlank()
                 ? r.decisionId() : UUID.randomUUID().toString();
-        jdbc.update(
-                "INSERT INTO ecos_control.ecos_decision_ledger " +
-                "(decision_id, run_id, scenario_id, scenario_version, pipeline_version, " +
-                " prompt_version, context_json, policy_evals_json, actions_json, outcome, status, tenant_id, actor_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?, 'OPEN', ?, ?)",
-                id, r.runId(), r.scenarioId(), r.scenarioVersion(), r.pipelineVersion(),
+        dao.insertOpen(id, r.runId(), r.scenarioId(), r.scenarioVersion(), r.pipelineVersion(),
                 r.promptVersion(), toJson(r.context()), toJson(r.policyEvals()),
                 toJson(r.actions()), r.outcome(),
                 orDefault(r.tenantId(), "default"), r.actorId());
@@ -79,63 +75,39 @@ public class DecisionLedgerService {
      */
     public boolean close(String decisionId, String outcome,
                          List<Map<String, Object>> finalActions) {
-        if (jdbc == null) {
+        if (dao == null) {
             log.warn("[decision-ledger] JdbcTemplate 未装配，close 跳过 decisionId={}", decisionId);
             return false;
         }
-        int n = jdbc.update(
-                "UPDATE ecos_control.ecos_decision_ledger " +
-                "SET outcome = ?, actions_json = ?::jsonb, status = 'CLOSED', close_time = NOW() " +
-                "WHERE decision_id = ? AND status = 'OPEN' AND is_deleted = 0",
-                outcome, toJson(finalActions), decisionId);
-        return n > 0;
+        return dao.closeOpen(decisionId, outcome, toJson(finalActions)) > 0;
     }
 
     /**
      * 追加一条策略求值（A2）：只追加不进改写（actions/policyEvals 用 JSONB 拼接）。
      */
     public boolean appendPolicyEval(String decisionId, Map<String, Object> eval) {
-        if (jdbc == null || decisionId == null || eval == null) {
+        if (dao == null || decisionId == null || eval == null) {
             return false;
         }
-        int n = jdbc.update(
-                "UPDATE ecos_control.ecos_decision_ledger " +
-                "SET policy_evals_json = COALESCE(policy_evals_json, '[]'::jsonb) || ?::jsonb " +
-                "WHERE decision_id = ? AND is_deleted = 0",
-                "[" + toJson(eval) + "]", decisionId);
-        return n > 0;
+        return dao.appendPolicyEval(decisionId, "[" + toJson(eval) + "]") > 0;
     }
 
     /**
      * 按 runId 查决策链（A1 还原入口）：按写入顺序返回全部行。
      */
     public List<Map<String, Object>> byRun(String runId) {
-        if (jdbc == null || runId == null) {
+        if (dao == null || runId == null) {
             return List.of();
         }
-        return jdbc.queryForList(
-                "SELECT decision_id, run_id, scenario_id, scenario_version, pipeline_version, " +
-                "prompt_version, context_json::text AS context, policy_evals_json::text AS policy_evals, " +
-                "actions_json::text AS actions, outcome, status, tenant_id, actor_id, " +
-                "create_time, close_time " +
-                "FROM ecos_control.ecos_decision_ledger " +
-                "WHERE run_id = ? AND is_deleted = 0 ORDER BY create_time ASC, decision_id ASC",
-                runId);
+        return dao.byRun(runId);
     }
 
     /** 单条查询（A1 四元组核对）。 */
     public Map<String, Object> byId(String decisionId) {
-        if (jdbc == null || decisionId == null) {
+        if (dao == null || decisionId == null) {
             return null;
         }
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT decision_id, run_id, scenario_id, scenario_version, pipeline_version, " +
-                "prompt_version, context_json::text AS context, policy_evals_json::text AS policy_evals, " +
-                "actions_json::text AS actions, outcome, status " +
-                "FROM ecos_control.ecos_decision_ledger " +
-                "WHERE decision_id = ? AND is_deleted = 0",
-                decisionId);
-        return rows.isEmpty() ? null : rows.get(0);
+        return dao.byId(decisionId);
     }
 
     /** 四元组完整性检查（A1）：四个复现字段任一缺失即 false。 */

@@ -361,6 +361,8 @@ export async function fetchAgentModels(): Promise<AIPModel[]> {
 
 // ── Agent Market (T9-1) ──────────────────────────────────────
 
+// P0-05：Agent 版本化端点已拆分至 agentVersionApi.ts（本文件行数门禁 ≤800）
+
 export async function fetchAgentTemplates(): Promise<AIPAgentTemplate[]> {
   // PMO-43 T3: no silent catch — caller (AgentMarket) merges with BUILTIN
   // defaults and surfaces an inline error state when the backend is down.

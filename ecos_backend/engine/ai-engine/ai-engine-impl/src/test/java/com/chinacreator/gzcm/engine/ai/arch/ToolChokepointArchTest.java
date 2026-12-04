@@ -71,9 +71,13 @@ class ToolChokepointArchTest {
                             + "出现第二个执行入口 = 未裁决执行，违反铁律 §2.4-4/§2.4-6 与 §1.5-1 对账口径");
 
     /**
-     * 正对照：咽喉类自身必须调用 {@code ToolRegistry#execute}（阶段 3 dispatch）。
-     * 失败 = 咽喉形态漂移（改名/拆类/换直调），此时上方 noBypass 规则可能已空转，
-     * 必须与规则同批修订并重新评审，禁止静默放宽。
+     * 正对照：咽喉类自身必须调用裁决后执行入口（{@code ToolRegistry#executeAdjudicated}
+     * 或 executeBuiltin 腿）。失败 = 咽喉形态漂移（改名/拆类/换直调），此时上方 noBypass
+     * 规则可能已空转，必须与规则同批修订并重新评审，禁止静默放宽。
+     *
+     * <p>2026-12-04 P0-06：断言从 {@code ToolRegistry#execute} 订正为 {@code executeAdjudicated} ——
+     * 咽喉在 903d660e（全工具裁决咽喉批次）已切到令牌校验后执行；旧的直调在 ToolRegistry 内
+     * 已 fail-closed 恒拒，正对照若继续钉旧方法只会变成恒红假门。</p>
      */
     @Test
     void toolExecutorServiceIsTheOnlyCallerOfToolRegistryExecute() {
@@ -81,10 +85,14 @@ class ToolChokepointArchTest {
                 .withImportOption(new ImportOption.DoNotIncludeTests())
                 .importPackages("com.chinacreator.gzcm.engine.ai");
         JavaClass chokepoint = classes.get(CHOKEPOINT_FQN);
-        boolean callsRegistryExecute = chokepoint.getMethodCallsFromSelf().stream()
-                .anyMatch(CALLS_TOOL_REGISTRY_EXECUTE::test);
-        assertTrue(callsRegistryExecute,
-                "正对照失败：" + CHOKEPOINT_FQN + " 不再调用 ToolRegistry#execute —— "
+        boolean callsAdjudicated = chokepoint.getMethodCallsFromSelf().stream()
+                .anyMatch(c -> c.getTarget().getOwner().getName().equals(ToolRegistry.class.getName())
+                        && c.getTarget().getName().equals("executeAdjudicated"));
+        boolean callsExecuteBuiltin = chokepoint.getMethodCallsFromSelf().stream()
+                .anyMatch(CALLS_TOOL_EXECUTOR_EXECUTE_BUILTIN::test);
+        assertTrue(callsAdjudicated || callsExecuteBuiltin,
+                "正对照失败：" + CHOKEPOINT_FQN + " 不再调用 ToolRegistry#executeAdjudicated "
+                        + "也不再调用 *ToolExecutor#executeBuiltin —— "
                         + "裁决咽喉形态已变化（F06-01），noBypassOfToolExecutorService 规则可能空转，"
                         + "请连同本测试一起修订");
     }

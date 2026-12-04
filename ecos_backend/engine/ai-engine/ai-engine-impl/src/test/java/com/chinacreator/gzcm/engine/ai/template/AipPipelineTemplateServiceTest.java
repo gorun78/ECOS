@@ -158,11 +158,14 @@ class AipPipelineTemplateServiceTest {
         assertTrue(dao.inserted.getDefinitionJson().contains("\"steps\""),
                 "definition_json 必须有外层 steps 键，否则端点回读不到画布");
         assertTrue(DefinitionJsonCodec.read(dao.inserted.getDefinitionJson()).containsKey("steps"));
-        // FORECAST = freeze_data_snapshot + run_profit_forecast ⇒ 闸门+2工具+聚合 = 4 节点
-        assertEquals(4, result.mapped());
+        // FORECAST = freeze_data_snapshot + run_profit_forecast ⇒ 闸门+2工具+LLM汇总+聚合 = 5 节点
+        // （P0-03：补 LLM 汇总节点使内置编排消费 params.prompt，check-pipeline-graph V5 通过）
+        assertEquals(5, result.mapped());
         assertEquals(List.of(), result.unmapped(), "内置骨架全部可映射");
         assertTrue(dao.inserted.getDefinitionJson().contains("freeze_data_snapshot"));
         assertTrue(dao.inserted.getDefinitionJson().contains("run_profit_forecast"));
+        assertTrue(dao.inserted.getDefinitionJson().contains(BuiltinPipelineTemplateCatalog.SUMMARY_STEP_KEY),
+                "内置骨架必须含 LLM 汇总节点（V5 入参消费锚点）");
     }
 
     @Test

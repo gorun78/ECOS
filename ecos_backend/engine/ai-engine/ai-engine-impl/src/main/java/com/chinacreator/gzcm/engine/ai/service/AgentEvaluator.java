@@ -184,6 +184,16 @@ public class AgentEvaluator {
         private List<String> matchedKeywords;
         private String judgeReason;
         private long durationMs;
+        /** P1-12：true=启发式兜底（LLM judge 未生效），报告消费方据此禁止把分数当模型评估。 */
+        private boolean fallback;
+        /** P1-12：评分来源（LLM_JUDGE | HEURISTIC）。 */
+        private String judgeMode;
+
+        public boolean isFallback() { return fallback; }
+        public void setFallback(boolean fallback) { this.fallback = fallback; }
+
+        public String getJudgeMode() { return judgeMode; }
+        public void setJudgeMode(String judgeMode) { this.judgeMode = judgeMode; }
 
         public String getQuestionId() { return questionId; }
         public void setQuestionId(String questionId) { this.questionId = questionId; }
@@ -237,6 +247,16 @@ public class AgentEvaluator {
         // 5维汇总均分
         private DimensionScores dimensionAvgs;
 
+        /** P1-12：走启发式的题目数（0 ⇒ 纯 LLM judge）。 */
+        private int fallbackCount;
+        /** P1-12：LLM_JUDGE | HEURISTIC_ONLY | MIXED —— 报告消费方据此判定评估性质。 */
+        private String judgeSummary;
+
+        public int getFallbackCount() { return fallbackCount; }
+        public void setFallbackCount(int fallbackCount) { this.fallbackCount = fallbackCount; }
+
+        public String getJudgeSummary() { return judgeSummary; }
+        public void setJudgeSummary(String judgeSummary) { this.judgeSummary = judgeSummary; }
         public String getEvalId() { return evalId; }
         public void setEvalId(String evalId) { this.evalId = evalId; }
 
@@ -371,6 +391,12 @@ public class AgentEvaluator {
             // 4. 计算5维汇总均分
             report.setDimensionAvgs(calculateDimensionAvgs(items));
 
+            // P1-12：报告级兜底标注（任一题走启发式 ⇒ 报告整体非纯模型评估）
+            long heuristicCount = items.stream().filter(i -> i.isFallback()).count();
+            report.setFallbackCount((int) heuristicCount);
+            report.setJudgeSummary(heuristicCount == 0 ? "LLM_JUDGE"
+                    : heuristicCount == items.size() ? "HEURISTIC_ONLY" : "MIXED");
+
             report.setStatus("completed");
             report.setCompletedAt(Instant.now().toString());
             report.setTotalDurationMs(System.currentTimeMillis() - evalStart);
@@ -435,9 +461,12 @@ public class AgentEvaluator {
             List<String> matchedKw = matchKeywords(q.getExpectedKeywords(), answer);
             result.setMatchedKeywords(matchedKw);
 
-            // 5维评分
-            DimensionScores dims = judgeDimensions(q, loopResult, answer, matchedKw);
+            // 5维评分（P1-12：judgedByLlm=false ⇒ 启发式兜底，报告显式标注，禁伪装模型评估）
+            JudgedDimensions judged = judgeDimensions(q, loopResult, answer, matchedKw);
+            DimensionScores dims = judged.scores();
             result.setDimensions(dims);
+            result.setFallback(!judged.byLlm());
+            result.setJudgeMode(judged.byLlm() ? "LLM_JUDGE" : "HEURISTIC");
             result.setRawScore(dims.weightedAvg());
             result.setScore((int) Math.round(dims.weightedAvg()));
 
@@ -474,12 +503,16 @@ public class AgentEvaluator {
      * @param matchedKw 匹配到的关键词列表
      * @return 5维评分
      */
-    private DimensionScores judgeDimensions(EvalQuestion q, AgentLoopResult loopResult,
+    /** P1-12：评分来源包装（byLlm=false ⇒ 启发式，报告须标注 fallback）。 */
+    private record JudgedDimensions(DimensionScores scores, boolean byLlm) {
+    }
+
+    private JudgedDimensions judgeDimensions(EvalQuestion q, AgentLoopResult loopResult,
                                             String answer, List<String> matchedKw) {
         // P1-11：优先 LLM judge（真实模型裁判）；不可用/失败 ⇒ 启发式兜底
         DimensionScores judged = llmJudgeDimensions(q, loopResult, answer);
         if (judged != null) {
-            return judged;
+            return new JudgedDimensions(judged, true);
         }
 
         String expectedTool = q.getExpectedTool();
@@ -501,8 +534,8 @@ public class AgentEvaluator {
         // D5: 幻觉抵抗 (1-5)
         int d5Hallucination = scoreHallucinationResist(answer, q.getQuestion());
 
-        return new DimensionScores(d1ToolAccuracy, d2KeywordCoverage, d3AnswerQuality,
-                d4ExecEfficiency, d5Hallucination);
+        return new JudgedDimensions(new DimensionScores(d1ToolAccuracy, d2KeywordCoverage, d3AnswerQuality,
+                d4ExecEfficiency, d5Hallucination), false);
     }
 
     /**

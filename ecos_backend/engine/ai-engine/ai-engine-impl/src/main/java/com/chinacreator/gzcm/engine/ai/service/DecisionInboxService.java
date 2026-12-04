@@ -34,42 +34,35 @@ public class DecisionInboxService {
     /** 动作三态。 */
     public enum Action { ACCEPT, MODIFY, REJECT }
 
-    private final JdbcTemplate jdbc;
+    private final com.chinacreator.gzcm.engine.ai.dao.DecisionInboxDao dao;
     private final DecisionLedgerService ledger;
 
-    public DecisionInboxService(JdbcTemplate jdbc, DecisionLedgerService ledger) {
-        this.jdbc = jdbc;
+    /** 生产构造（F06-17/IR06：SQL 只经 DAO 门面；测试用 {@code DecisionInboxDao.of(jdbc)} 桥接）。 */
+    public DecisionInboxService(com.chinacreator.gzcm.engine.ai.dao.DecisionInboxDao dao,
+                                DecisionLedgerService ledger) {
+        this.dao = dao;
         this.ledger = ledger;
     }
 
     /** 投递建议进收件箱（A1）。返回 inboxId；存储不可用返回 null（不伪装）。 */
     public String submit(String title, String summary, String suggestion, int priority,
                          double impact, String runId, String scenarioId, String tenantId) {
-        if (jdbc == null) {
+        if (dao == null) {
             log.warn("[inbox] JdbcTemplate 未装配，submit 跳过");
             return null;
         }
         String id = UUID.randomUUID().toString();
-        jdbc.update(
-                "INSERT INTO ecos_control.ecos_decision_inbox " +
-                "(inbox_id, title, summary, suggestion, priority, impact, status, run_id, scenario_id, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)",
-                id, title, summary, suggestion, priority, impact, runId, scenarioId,
+        dao.insertPending(id, title, summary, suggestion, priority, impact, runId, scenarioId,
                 tenantId == null || tenantId.isBlank() ? "default" : tenantId);
         return id;
     }
 
     /** 待处理列表（A1 排序口径）。 */
     public List<Map<String, Object>> pending() {
-        if (jdbc == null) {
+        if (dao == null) {
             return List.of();
         }
-        return jdbc.queryForList(
-                "SELECT inbox_id AS \"inboxId\", title, summary, suggestion, priority, impact, " +
-                "run_id AS \"runId\", scenario_id AS \"scenarioId\", create_time AS \"createTime\" " +
-                "FROM ecos_control.ecos_decision_inbox " +
-                "WHERE status = 'PENDING' AND is_deleted = 0 " +
-                "ORDER BY priority DESC, impact DESC, create_time DESC");
+        return dao.pending();
     }
 
     /**
@@ -81,7 +74,7 @@ public class DecisionInboxService {
      */
     public String act(String inboxId, Action action, String actedBy,
                       String modifiedContent, String rejectionReason) {
-        if (jdbc == null || inboxId == null || action == null) {
+        if (dao == null || inboxId == null || action == null) {
             return null;
         }
         String target;
@@ -105,12 +98,7 @@ public class DecisionInboxService {
                 return null;
             }
         }
-        int n = jdbc.update(
-                "UPDATE ecos_control.ecos_decision_inbox " +
-                "SET status = ?, modified_content = COALESCE(?, modified_content), " +
-                "    rejection_reason = COALESCE(?, rejection_reason), acted_by = ?, acted_at = NOW() " +
-                "WHERE inbox_id = ? AND status = 'PENDING' AND is_deleted = 0",
-                target, modifiedContent, rejectionReason, actedBy, inboxId);
+        int n = dao.act(inboxId, target, modifiedContent, rejectionReason, actedBy);
         if (n == 0) {
             log.warn("[inbox] 动作未生效（不存在或已非 PENDING，终态禁回退）: {} action={}", inboxId, action);
             return null;
@@ -148,8 +136,7 @@ public class DecisionInboxService {
                     null, "inbox-" + inboxId, null, null, null, null,
                     ctx, evals, actions, target, null, actedBy));
             if (decisionId != null) {
-                jdbc.update("UPDATE ecos_control.ecos_decision_inbox SET decision_id = ? WHERE inbox_id = ?",
-                        decisionId, inboxId);
+                dao.attachDecision(inboxId, decisionId);
             }
         } catch (Exception e) {
             log.warn("[inbox] 动作留痕落台账失败（不影响状态机）: inbox={} err={}", inboxId, e.getMessage());
@@ -158,14 +145,9 @@ public class DecisionInboxService {
 
     /** 单条（含终态）。 */
     public Map<String, Object> byId(String inboxId) {
-        if (jdbc == null || inboxId == null) {
+        if (dao == null || inboxId == null) {
             return null;
         }
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT inbox_id AS \"inboxId\", title, status, decision_id AS \"decisionId\", " +
-                "modified_content AS \"modifiedContent\", rejection_reason AS \"rejectionReason\", " +
-                "acted_by AS \"actedBy\", acted_at AS \"actedAt\" " +
-                "FROM ecos_control.ecos_decision_inbox WHERE inbox_id = ? AND is_deleted = 0", inboxId);
-        return rows.isEmpty() ? null : rows.get(0);
+        return dao.byId(inboxId);
     }
 }

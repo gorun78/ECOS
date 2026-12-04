@@ -28,23 +28,19 @@ public class TrajectoryExporter {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final com.chinacreator.gzcm.engine.ai.dao.TrajectoryCorpusDao dao;
 
-    public TrajectoryExporter(org.springframework.jdbc.core.JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    /** 生产构造（F06-17/IR06：SQL 只经 DAO 门面；测试用 {@code TrajectoryCorpusDao.of(jdbc)} 桥接）。 */
+    public TrajectoryExporter(com.chinacreator.gzcm.engine.ai.dao.TrajectoryCorpusDao dao) {
+        this.dao = dao;
     }
 
     /** A1：导出一批轨迹为 JSONL 字符串（每行一个标准条目）。 */
     public String exportJsonl(String tenantId, int limit) {
-        if (jdbc == null) {
+        if (dao == null) {
             return "";
         }
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT decision_id, run_id AS purpose, context::text AS ctx, outcome, "
-                        + "create_time AS createTime "
-                        + "FROM ecos_control.ecos_decision_ledger "
-                        + "WHERE tenant_id = ? ORDER BY create_time DESC LIMIT ?",
-                tenantId, Math.max(1, limit));
+        List<Map<String, Object>> rows = dao.listExportRows(tenantId, limit);
         StringBuilder sb = new StringBuilder();
         for (Map<String, Object> r : rows) {
             Map<String, Object> item = toStandardItem(r);
@@ -105,11 +101,8 @@ public class TrajectoryExporter {
                     errors.add("line " + lineNo + ": " + err);
                     continue;
                 }
-                if (jdbc != null) {
-                    jdbc.update("INSERT INTO ecos_control.ecos_trajectory_corpus "
-                                    + "(corpus_id, trajectory_id, payload_json) VALUES (?, ?, ?::jsonb) "
-                                    + "ON CONFLICT (trajectory_id) DO UPDATE SET payload_json = EXCLUDED.payload_json",
-                            UUID.randomUUID().toString(), String.valueOf(item.get("id")), line);
+                if (dao != null) {
+                    dao.upsertCorpus(UUID.randomUUID().toString(), String.valueOf(item.get("id")), line);
                 }
                 accepted++;
             } catch (Exception e) {

@@ -74,6 +74,10 @@ public class AIPAgentController {
     @Autowired(required = false)
     private com.chinacreator.gzcm.runtime.eventbus.audit.GovernanceAuditPublisher governanceAuditPublisher;
 
+    /** P0-05：Agent 版本化 DAO（V391）。未装配时版本端点显式 503，不伪造成功。 */
+    @Autowired(required = false)
+    private com.chinacreator.gzcm.engine.ai.dao.AgentVersionDao agentVersionDao;
+
     /** 注册表 repositoryId（V300 种子）。 */
     private static final String GIT_REPO_AGENT = "agent-collab";
 
@@ -279,6 +283,107 @@ public class AIPAgentController {
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 不可用", e);
         }
+    }
+
+    // ═══════════════ P0-05：版本化生命周期（发布/列表/回滚） ═══════════════
+
+    /** 版本条目回执（7 键）。 */
+    public record AgentVersionVO(@JsonProperty("versionNo") int versionNo,
+                                 @JsonProperty("status") String status,
+                                 @JsonProperty("configHash") String configHash,
+                                 @JsonProperty("releaseNote") String releaseNote,
+                                 @JsonProperty("publishedBy") String publishedBy,
+                                 @JsonProperty("publishedAt") String publishedAt,
+                                 @JsonProperty("rollbackFrom") Integer rollbackFrom) {
+    }
+
+    /**
+     * 发布新版本 — POST /api/v1/aip/agents/{id}/versions。
+     *
+     * <p>对当前 agent 配置生成不可变快照（config_json + sha256），旧 ACTIVE 置 SUPERSEDED。
+     * body 可带 {@code releaseNote}。反序列化失败/未装配 DAO ⇒ 显式失败，不伪造版本号。</p>
+     */
+    @PostMapping("/agents/{id}/versions")
+    public ResponseEntity<ApiResponse<AgentVersionVO>> publishVersion(@PathVariable String id,
+                                                                      @RequestBody(required = false) Map<String, Object> body) {
+        if (agentVersionDao == null) return failure(AiResponseSupport.dependencyUnavailable("AgentVersionDao(V391)"));
+        if (agentRepo == null) return failure(AiResponseSupport.dependencyUnavailable("AgentRegistryRepository"));
+        AgentRegistryEntity agent = agentRepo.findById(id);
+        if (agent == null) return failure(ApiResponse.notFound("Agent " + id + " 不存在"));
+
+        String configJson;
+        try {
+            configJson = mapper.writeValueAsString(agent);
+        } catch (JsonProcessingException e) {
+            log.error("Agent 版本快照序列化失败 id={}", id, e);
+            return failure(ApiResponse.error(500, "AIP-500: 版本快照序列化失败（详见服务端日志）"));
+        }
+        String releaseNote = body == null || body.get("releaseNote") == null
+                ? null : String.valueOf(body.get("releaseNote"));
+        String tenant = currentTenant();
+        String actor = currentOperator();
+        com.chinacreator.gzcm.engine.ai.dao.AgentVersionDao.AgentVersionRow row =
+                agentVersionDao.publish(tenant, id, configJson, releaseNote, actor);
+        agentVersionDao.supersedeOthers(tenant, id, row.getVersionNo(), actor);
+        // registry 侧状态同步（保持既有 publish 语义）
+        agent.setStatus("published");
+        agentRepo.update(agent);
+        log.info("Agent version published: agent={} version={} hash={}", id, row.getVersionNo(), row.getConfigHash());
+        return ok(ApiResponse.success(toVersionVO(row)));
+    }
+
+    /** 版本列表 — GET /api/v1/aip/agents/{id}/versions（新→旧）。 */
+    @GetMapping("/agents/{id}/versions")
+    public ResponseEntity<ApiResponse<List<AgentVersionVO>>> listVersions(@PathVariable String id) {
+        if (agentVersionDao == null) return failure(AiResponseSupport.dependencyUnavailable("AgentVersionDao(V391)"));
+        return ok(ApiResponse.success(agentVersionDao.listVersions(currentTenant(), id)
+                .stream().map(AIPAgentController::toVersionVO).toList()));
+    }
+
+    /**
+     * 回滚到指定版本 — POST /api/v1/aip/agents/{id}/versions/{versionNo}/rollback。
+     *
+     * <p>目标版本置 ACTIVE，当前 ACTIVE 置 SUPERSEDED（rollback_from 记录来源版本）；
+     * registry 的 agent 配置回写为目标版本快照（运行在下次启动时读新 ACTIVE 版本）。</p>
+     */
+    @PostMapping("/agents/{id}/versions/{versionNo}/rollback")
+    public ResponseEntity<ApiResponse<AgentVersionVO>> rollbackVersion(@PathVariable String id,
+                                                                       @PathVariable int versionNo) {
+        if (agentVersionDao == null) return failure(AiResponseSupport.dependencyUnavailable("AgentVersionDao(V391)"));
+        String tenant = currentTenant();
+        String actor = currentOperator();
+        var target = agentVersionDao.findVersion(tenant, id, versionNo);
+        if (target.isEmpty()) return failure(ApiResponse.notFound("版本 v" + versionNo + " 不存在"));
+        int fromVersion = agentVersionDao.findActive(tenant, id)
+                .map(v -> v.getVersionNo() == null ? 0 : v.getVersionNo()).orElse(0);
+        agentVersionDao.rollbackTo(tenant, id, versionNo, fromVersion, actor);
+        agentVersionDao.supersedeOthers(tenant, id, versionNo, actor);
+        log.info("Agent version rolled back: agent={} from=v{} to=v{}", id, fromVersion, versionNo);
+        var after = agentVersionDao.findVersion(tenant, id, versionNo).orElse(target.get());
+        return ok(ApiResponse.success(toVersionVO(after)));
+    }
+
+    private static AgentVersionVO toVersionVO(com.chinacreator.gzcm.engine.ai.dao.AgentVersionDao.AgentVersionRow r) {
+        return new AgentVersionVO(r.getVersionNo() == null ? 0 : r.getVersionNo(), r.getStatus(),
+                r.getConfigHash(), r.getReleaseNote(), r.getPublishedBy(),
+                r.getPublishedAt() == null ? null : r.getPublishedAt().toString(), r.getRollbackFrom());
+    }
+
+    /** 当前租户（与 AIPPipelineController 同口径：请求头 X-Tenant-Id，缺省 default）。 */
+    private String currentTenant() {
+        var attrs = org.springframework.web.context.request.RequestContextHolder.currentRequestAttributes();
+        if (attrs instanceof org.springframework.web.context.request.ServletRequestAttributes ra) {
+            String t = ra.getRequest().getHeader("X-Tenant-Id");
+            return t == null || t.isBlank() ? "default" : t;
+        }
+        return "default";
+    }
+
+    /** 当前操作者（SecurityContext 用户名；匿名记 anonymous）。 */
+    private String currentOperator() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder
+                .getContext().getAuthentication();
+        return auth == null || auth.getName() == null ? "anonymous" : auth.getName();
     }
 
     // ═══════════════ 删除 ═══════════════════

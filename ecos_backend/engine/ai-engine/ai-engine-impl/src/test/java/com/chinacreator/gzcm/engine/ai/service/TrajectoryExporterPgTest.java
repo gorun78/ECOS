@@ -51,7 +51,7 @@ class TrajectoryExporterPgTest {
     }
 
     private void seed() {
-        var ledger = new DecisionLedgerService(jdbc);
+        var ledger = new DecisionLedgerService(com.chinacreator.gzcm.engine.ai.dao.DecisionLedgerDao.of(jdbc));
         ledger.open(new DecisionLedgerService.DecisionRecord(
                 null, "traj-t1", null, null, null, null,
                 Map.of("question", "为什么营收下降"), List.of(), List.of(), "ACCEPTED", null, "u"));
@@ -68,7 +68,7 @@ class TrajectoryExporterPgTest {
     @DisplayName("T-7.3-A1/A2: 导出标准 JSONL → 回灌幂等 → 往返一致")
     void exportImportRoundTrip() {
         seed();
-        var ex = new TrajectoryExporter(jdbc);
+        var ex = new TrajectoryExporter(com.chinacreator.gzcm.engine.ai.dao.TrajectoryCorpusDao.of(jdbc));
         String jsonl = ex.exportJsonl(TENANT, 10);
         assertFalse(jsonl.isBlank(), "导出不得为空");
         List<String> lines = jsonl.strip().lines().toList();
@@ -104,7 +104,7 @@ class TrajectoryExporterPgTest {
     @Test
     @DisplayName("T-7.3-A2': 非法行逐条报错（缺 id / 空 messages / 非法 role），不静默丢弃")
     void invalidLinesReported() {
-        var ex = new TrajectoryExporter(jdbc);
+        var ex = new TrajectoryExporter(com.chinacreator.gzcm.engine.ai.dao.TrajectoryCorpusDao.of(jdbc));
         String bad = String.join("\n",
                 "{\"messages\":[{\"role\":\"user\",\"content\":\"x\"}]}",
                 "{\"id\":\"t\",\"messages\":[]}",
@@ -125,7 +125,7 @@ class TrajectoryExporterPgTest {
     @Test
     @DisplayName("T-7.3: 无存储如实返回空/错误清单")
     void noStorage() {
-        var ex = new TrajectoryExporter(null);
+        var ex = new TrajectoryExporter((com.chinacreator.gzcm.engine.ai.dao.TrajectoryCorpusDao) null);
         assertEquals("", ex.exportJsonl(TENANT, 5));
         var r = ex.importCorpus("   ");
         assertEquals(1, r.get("rejected"));

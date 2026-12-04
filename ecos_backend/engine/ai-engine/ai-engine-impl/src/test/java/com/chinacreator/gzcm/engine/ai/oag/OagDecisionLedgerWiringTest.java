@@ -48,7 +48,7 @@ class OagDecisionLedgerWiringTest {
         OagPipelineEngine engine = new OagPipelineEngine();
         var field = OagPipelineEngine.class.getDeclaredField("decisionLedger");
         field.setAccessible(true);
-        field.set(engine, new DecisionLedgerService(jdbc));
+        field.set(engine, new DecisionLedgerService(com.chinacreator.gzcm.engine.ai.dao.DecisionLedgerDao.of(jdbc)));
 
         OagPipelineContext ctx = new OagPipelineContext("u-t51", "tenant-t51");
         // 用反射设置 traceId 以稳定 runId

@@ -50,7 +50,7 @@ class DecisionInboxServicePgTest {
     }
 
     private static DecisionInboxService svc() {
-        return new DecisionInboxService(jdbc, new DecisionLedgerService(jdbc));
+        return new DecisionInboxService(com.chinacreator.gzcm.engine.ai.dao.DecisionInboxDao.of(jdbc), new DecisionLedgerService(com.chinacreator.gzcm.engine.ai.dao.DecisionLedgerDao.of(jdbc)));
     }
 
     @Test
@@ -118,7 +118,7 @@ class DecisionInboxServicePgTest {
     @Test
     @DisplayName("T-6.1: 无存储如实返回 null/空（不伪装）")
     void noStorageHonest() {
-        var s = new DecisionInboxService(null, null);
+        var s = new DecisionInboxService((com.chinacreator.gzcm.engine.ai.dao.DecisionInboxDao) null, null);
         assertNull(s.submit("t", null, null, 1, 0, null, null, null));
         assertTrue(s.pending().isEmpty());
         assertNull(s.act("x", DecisionInboxService.Action.ACCEPT, null, null, null));
