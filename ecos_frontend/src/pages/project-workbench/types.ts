@@ -34,10 +34,14 @@ export interface BusinessScenario {
     interfaces: string[];
   };
   metrics: {
+    /** 结构覆盖度：知识→Agent 连边覆盖率（0~100） */
     integrityScore: number;
+    /** 结构覆盖度：数据集→实体 连边覆盖率（0~100） */
     mappingCompleteness: number;
-    threatBlockRate: number;
-    slaScore: number;
+    /** 运行实测：威胁拦截率（0~100）；后端无测量值 = undefined（展示「未测量」，F-05） */
+    threatBlockRate?: number;
+    /** 运行实测：SLA 评分（0~100）；后端无测量值 = undefined（展示「未测量」，F-05） */
+    slaScore?: number;
   };
   /** 可选：后端 /graph 返回的真实连边覆盖率（PMO-66 新增，未绑定联动时为 0 / 空） */
   coverage?: Coverage;

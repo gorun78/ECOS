@@ -61,23 +61,12 @@ interface ScenarioApiVO {
 const BINDING_GROUPS = ['datasets', 'objectTypes', 'knowledgeBases', 'aiAgents', 'securityPolicies', 'interfaces'] as const;
 type BindingGroup = (typeof BINDING_GROUPS)[number];
 
-/** 0~1（或百分比字符串）→ 展示百分比 */
-function fmtIndex(v: number | string | null | undefined): string {
-  if (v === null || v === undefined || v === '') return '—';
-  const n = typeof v === 'string' ? parseFloat(v) : v;
-  if (Number.isNaN(n)) return String(v);
-  return `${n.toFixed(2)}%`;
-}
+/** 0~1（或 0~100 百分数）→ 展示百分比（F-04：共享函数，禁止局部重复实现） */
+import { formatPercent, parsePercentInput } from './project-workbench/percent';
 
-/** 百分比字符串（向导输入 99.90%）→ 0~1 数值，非法回 null */
-function parseIndex(v: string): number | null {
-  const raw = v.replace('%', '').trim();
-  const n = parseFloat(raw);
-  if (Number.isNaN(n)) return null;
-  return raw.includes('%') ? n / 100 : n;
-}
+const fmtIndex = formatPercent;
 
-/** 后端 VO → 前端展示模型（metrics 缺项由绑定要素补算） */
+/** 后端 VO → 前端展示模型（F-05：结构覆盖度与实测指标分离，禁绑定推算冒充实测） */
 function toVM(vo: ScenarioApiVO): BusinessScenario {
   const bindings = {
     datasets: vo.bindings?.datasets ?? [],
@@ -87,11 +76,17 @@ function toVM(vo: ScenarioApiVO): BusinessScenario {
     securityPolicies: vo.bindings?.securityPolicies ?? [],
     interfaces: vo.bindings?.interfaces ?? [],
   };
-  const computed = calcMetrics(
+  const m = (vo.metrics ?? {}) as Record<string, unknown>;
+  // F-05：mappingCompleteness/integrityScore 属「结构覆盖度」，允许由绑定连边推导；
+  // threatBlockRate/slaScore 属「运行实测」，后端无测量值时不得补算，保留 undefined → 展示「未测量」。
+  const structural = calcMetrics(
     bindings.datasets, bindings.objectTypes, bindings.knowledgeBases,
     bindings.aiAgents, bindings.interfaces, bindings.securityPolicies,
   );
-  const m = (vo.metrics ?? {}) as Record<string, number>;
+  const num = (key: string): number | undefined => {
+    const v = m[key];
+    return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+  };
   return {
     id: vo.id,
     name: vo.name,
@@ -106,10 +101,12 @@ function toVM(vo: ScenarioApiVO): BusinessScenario {
     createdAt: (vo.createdAt ?? '').split(' ')[0],
     bindings,
     metrics: {
-      integrityScore: m.integrityScore ?? computed.integrityScore,
-      mappingCompleteness: m.mappingCompleteness ?? computed.mappingCompleteness,
-      threatBlockRate: m.threatBlockRate ?? computed.threatBlockRate,
-      slaScore: m.slaScore ?? computed.slaScore,
+      // 结构覆盖度：后端有则用后端，缺失时用连边推导值（明确标注 structural 来源）
+      integrityScore: num('integrityScore') ?? structural.integrityScore,
+      mappingCompleteness: num('mappingCompleteness') ?? structural.mappingCompleteness,
+      // 运行实测：后端无实测值即 undefined（展示层渲染「未测量」，不伪造）
+      threatBlockRate: num('threatBlockRate'),
+      slaScore: num('slaScore'),
     },
   };
 }
@@ -332,14 +329,16 @@ export default function ScenarioManagementView({
     BINDING_GROUPS.forEach((g) =>
       wizardArr[g].forEach((ref) => bindings.push({ bindingType: groupToType[g], targetRef: ref })),
     );
-    const target = parseIndex(wSafetyIndex);
+    const target = parsePercentInput(wSafetyIndex);
     const body = {
       name: wName,
       description: wDesc || wGoal,
       businessGoal: wGoal,
       department: wDept,
       priority: wPriority,
-      status: wStatus,
+      // F-09/FE-02（2026-12-04）：普通保存不携带 status —— 状态是治理动作，
+      // 只经 PATCH /{id}/status（状态机 + 门禁 + 审计）变更；后端 PUT 对 status 一律 409。
+      // 创建时服务端固定 DRAFT，与向导的「新建场景」语义一致。
       budget: wBudget,
       safetyIndexTarget: target,
       // 无假真理 P0（报告 §4.6 F 组）：原「ACTIVE → 0.995 否则 0」硬编码写回删除。
