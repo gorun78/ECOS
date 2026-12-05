@@ -194,7 +194,10 @@ test('V-WS-070 场景动作：DecisionGateway 未装配时应显式 503 而非�
     expect(String(json?.errorCode ?? json?.message ?? ''), '503 应含错误码/reason').toMatch(/COGNITIVE|UNAVAILABLE|503/i);
   } else {
     expect(status, '非 503 时应为 200 真实数据').toBe(200);
-    expect(Array.isArray(json?.data), '200 时 data 应为数组').toBe(true);
+    // 契约（F07-17 ScenarioActionController GET /{id}/actions）：200 体为 { data: { items: [...] } }
+    // 2026-12-04 整改注：原断言 `Array.isArray(json.data)` 与实现契约（items 包裹）脱节，按真实契约订正。
+    const items = json?.data?.items;
+    expect(Array.isArray(items), '200 时 data.items 应为数组（真实列表）').toBe(true);
   }
 });
 
@@ -251,10 +254,12 @@ test('V-WS-105b 新写入双写：创建场景时 budget_amount 按文本自动�
   expect(amount, '新写入必须双写 budget_amount（「750万」→7500000.00）；<NULL> 表示双写缺失').toBe('7500000.00');
 
   // 反向探针：不可解析的文本不得编造金额（宁可为 NULL，也不能猜）
+  // 2026-12-04 整改注：原样本「约五百万」在 V344（2026-11-17）后已被 parseChineseMillion
+  // 明确支持（中文百万级），故不再是「不可解析」样本 —— 换用真正无法解析的自由文本。
   const badName = `${name}-bad`;
   await call(request, 'POST', '/api/v1/workspace/scenarios', {
     token,
-    data: { name: badName, description: 'D3 反向探针', budget: '约五百万' },
+    data: { name: badName, description: 'D3 反向探针', budget: '预算待定' },
   });
   const badAmount = sh(`SELECT COALESCE(budget_amount::text,'<NULL>') FROM ecos_control.ecos_business_scenario WHERE name='${badName}'`);
   expect(badAmount, '不可解析的预算文本必须留 NULL，不得编造数值').toBe('<NULL>');

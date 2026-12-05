@@ -109,7 +109,7 @@ class MigrationVersionUniquenessTest {
      * 2026-12-03 PMO-75：V384（pipeline 执行运行快照列）落地 ⇒ 单源实测 290（只升不降）。
      * 2026-12-04 AI 工作台整改：V389（AIP 编排运行事实源三表）落地 ⇒ 单源实测 295（只升不降）。
      * 2026-12-04 AI 工作台整改：V390/V391 落地 ⇒ 单源实测 297（只升不降）。 */
-    private static final int SCRIPT_COUNT_FLOOR = 297;
+    private static final int SCRIPT_COUNT_FLOOR = 298;
 
     /**
      * 锁④：台账锚——基线最大版本与下一号（新增脚本必须用 {@code > } 本值的主版本号）。
@@ -232,8 +232,8 @@ class MigrationVersionUniquenessTest {
      * 2026-12-04 AI 工作台整改（P0-05）：V391（Agent 版本化生命周期表 ecos_agent_version）落地
      * ⇒ 基线 390→391 / 下一号 391→392 / 下限 295→296。
      */
-    private static final int MAX_BASELINE_VERSION = 391;
-    private static final int NEXT_FREE_VERSION = 392;
+    private static final int MAX_BASELINE_VERSION = 392;
+    private static final int NEXT_FREE_VERSION = 393;
 
     /**
      * 登记式历史违例（裁决 D-#140E-2：存量重复<b>不返工改名</b>，只钉死不扩散）。

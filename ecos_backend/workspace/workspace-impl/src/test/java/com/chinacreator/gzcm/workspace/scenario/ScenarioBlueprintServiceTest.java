@@ -176,8 +176,8 @@ class ScenarioBlueprintServiceTest {
         } else {
             assertEquals("BLUEPRINT_VALIDATION_FAILED", ex.getCode());
         }
-        verify(dao, never()).updateRelease(anyString(), anyString(), anyString(), anyString(),
-                anyString(), anyString());
+        verify(dao, never()).updateReleaseScoped(anyString(), anyString(), any(), anyString(), anyString(),
+                anyString(), anyString(), anyString());
     }
 
     @Test
@@ -190,8 +190,8 @@ class ScenarioBlueprintServiceTest {
                 () -> service.release(BP_ID, "actor-1"));
         assertEquals(409, ex.getHttpStatus());
         assertEquals("ILLEGAL_TRANSITION", ex.getCode());
-        verify(dao, never()).updateRelease(anyString(), anyString(), anyString(), anyString(),
-                anyString(), anyString());
+        verify(dao, never()).updateReleaseScoped(anyString(), anyString(), any(), anyString(), anyString(),
+                anyString(), anyString(), anyString());
 
         // 通用迁移端点禁经 transition 直接进 RELEASED（发布须走专用门槛端点, §6.6）
         row.setStatus("APPROVED");
@@ -199,7 +199,7 @@ class ScenarioBlueprintServiceTest {
                 IllegalBlueprintTransitionException.class,
                 () -> service.transition(BP_ID, "RELEASED", "bypass", "actor-1"));
         assertEquals("RELEASE_VIA_RELEASE_ENDPOINT_ONLY", bypass.getCode());
-        verify(dao, never()).updateTransition(anyString(), anyString(), anyString(),
+        verify(dao, never()).updateTransitionScoped(anyString(), anyString(), any(), anyString(), anyString(),
                 anyString(), anyString(), anyString());
     }
 
@@ -207,14 +207,14 @@ class ScenarioBlueprintServiceTest {
     @DisplayName("SUP-BP-02: 全门通过 -> 发布成功, artifact_digest 落库 (= SHA-256(空串), content_json 为保留列), context_digest 原样落库")
     void releaseSucceedsWhenAllGatesPass() {
         makeCapabilitiesAvailable();
-        when(dao.updateRelease(eq(BP_ID), eq("RELEASED"), eq(SHA256_EMPTY),
+        when(dao.updateReleaseScoped(eq(BP_ID), eq("sc-001"), eq("default-tenant"), eq("RELEASED"), eq(SHA256_EMPTY),
                 eq("ctx-digest-abc"), eq("actor-1"), eq("APPROVED"))).thenReturn(1);
         when(eventBusProvider.getIfAvailable()).thenReturn(null); // 事件总线 provider 空 = 降级仅记日志
 
         service.release(BP_ID, "actor-1");
 
         ArgumentCaptor<String> digestCaptor = ArgumentCaptor.forClass(String.class);
-        verify(dao, times(1)).updateRelease(eq(BP_ID), eq("RELEASED"), digestCaptor.capture(),
+        verify(dao, times(1)).updateReleaseScoped(eq(BP_ID), eq("sc-001"), eq("default-tenant"), eq("RELEASED"), digestCaptor.capture(),
                 eq("ctx-digest-abc"), eq("actor-1"), eq("APPROVED"));
         assertEquals(SHA256_EMPTY, digestCaptor.getValue(),
                 "artifact_digest 取 content_json 的 SHA-256; 生产态该列为保留(null) -> 摘要为空的 SHA-256");
@@ -272,14 +272,14 @@ class ScenarioBlueprintServiceTest {
     @DisplayName("SUP-BP-03 (mock 级): 发布落库同时携带 context_digest 与 artifact_digest 两回链列")
     void releasePersistsBothBacklinkDigestColumns() {
         makeCapabilitiesAvailable();
-        when(dao.updateRelease(eq(BP_ID), eq("RELEASED"), eq(SHA256_EMPTY),
+        when(dao.updateReleaseScoped(eq(BP_ID), eq("sc-001"), eq("default-tenant"), eq("RELEASED"), eq(SHA256_EMPTY),
                 eq("ctx-digest-abc"), eq("actor-1"), eq("APPROVED"))).thenReturn(1);
         when(eventBusProvider.getIfAvailable()).thenReturn(null);
 
         service.release(BP_ID, "actor-1");
 
         // context_digest = 请求行带入的 Context Pack 摘要 (§5.2 回链); artifact_digest = content SHA-256
-        verify(dao).updateRelease(eq(BP_ID), eq("RELEASED"),
+        verify(dao).updateReleaseScoped(eq(BP_ID), eq("sc-001"), eq("default-tenant"), eq("RELEASED"),
                 eq(SHA256_EMPTY), eq("ctx-digest-abc"),
                 eq("actor-1"), eq("APPROVED"));
         verify(eventBusProvider).getIfAvailable(); // 事件发布降级路径被执行（未装配 -> 仅日志, 不阻塞）

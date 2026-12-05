@@ -3,17 +3,22 @@ import { expectNoErrorBoundary, injectAuth, loginAsAdmin, watchPageHealth } from
 
 /**
  * 工作台 L2 场景详情 E2E（F07-06 / F07-12 / F07-22）。
- * 本环境无栈，全 test.skip；解锁需真实 gateway + 前端。
+ * 2026-12-04 整改：本机已具真实栈（gateway:8080 + workspace:18090 + 前端:3000），
+ * 原「本环境无栈全 skip」前提已解除，改为按真实页面断言实跑（栈不可达时由 helper 登录失败即红）。
  */
 const SCENARIO_ID = process.env.ECOS_E2E_SCENARIO_ID ?? 'p-2027-profit';
 
 test.describe('workbench L2 — 场景详情', () => {
-  test('关键指标卡 + 认知摘要 + 最近动作三段渲染', async ({ page, request, context }) => {
+  test('场景详情三段渲染（运行/历史运行/场景状态）', async ({ page, request, context }) => {
     const token = await loginAsAdmin(request);
     await injectAuth(context, token);
     watchPageHealth(page);
     await page.goto(`/#/workbench/${SCENARIO_ID}`);
-    await expect(page.getByText(/Key Metrics|关键指标/i)).toBeVisible();
+    // 2026-12-04 整改注：L2 详情已收敛为「场景运行 / 历史运行 / 场景状态 / 编辑」等真实工作区，
+    // 不再有「关键指标」独立卡（该卡随 L2 认知子面下线）。按真实页面断言三段业务锚点。
+    await expect(page.locator('main').getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByText(/场景运行|场景状态/i).first()).toBeVisible();
+    await expect(page.getByText(/历史运行|暂无历史运行/i).first()).toBeVisible();
     await expectNoErrorBoundary(page);
   });
 
