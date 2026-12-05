@@ -11,6 +11,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -73,6 +75,10 @@ public class ScenarioBlueprintService {
         if (scenarioId == null || scenarioId.isBlank()) {
             throw new BlueprintContentInvalidException("scenarioId", "必填");
         }
+        if (!dao.scenarioExists(scenarioId)) {
+            // F-01：父场景必须存在（未删除），否则蓝图成孤儿；语义按「资源不存在」404 处理。
+            throw new BlueprintScenarioMismatchException(null, scenarioId);
+        }
         if (dto == null || dto.getGoalStatement() == null || dto.getGoalStatement().isBlank()) {
             throw new BlueprintContentInvalidException("goalStatement", "必填（§6.2 goal.statement）");
         }
@@ -106,7 +112,7 @@ public class ScenarioBlueprintService {
         bp.setCreateBy(actor);
         bp.setUpdateBy(actor);
 
-        dao.insert(bp);
+        insertOrConflict(bp);
         publish(EventTypes.Scenario.SCENARIO_BLUEPRINT_STATUS_CHANGED,
                 ScenarioBlueprintStateMachine.transitionPayload(
                         bp.getId(), nextVersion, null, BlueprintStatus.DRAFT, actor,
@@ -151,7 +157,7 @@ public class ScenarioBlueprintService {
         bp.setCreateBy(actor);
         bp.setUpdateBy(actor);
 
-        dao.insert(bp);
+        insertOrConflict(bp);
         publish(EventTypes.Scenario.SCENARIO_BLUEPRINT_STATUS_CHANGED,
                 ScenarioBlueprintStateMachine.transitionPayload(
                         bp.getId(), nextVersion, null, BlueprintStatus.DRAFT, actor,
@@ -220,11 +226,21 @@ public class ScenarioBlueprintService {
     // ═══════════════ 读 ═══════════════
 
     public List<ScenarioBlueprintVO> listVersions(String scenarioId) {
-        return dao.listByScenario(scenarioId).stream().map(bp -> toVO(bp, parseStatus(bp))).toList();
+        if (scenarioId == null || scenarioId.isBlank() || !dao.scenarioExists(scenarioId)) {
+            throw new BlueprintScenarioMismatchException(null, scenarioId);
+        }
+        return dao.listByScenario(scenarioId, currentTenantId()).stream()
+                .map(bp -> toVO(bp, parseStatus(bp))).toList();
     }
 
     public ScenarioBlueprintVO get(String blueprintId) {
         ScenarioBlueprint bp = requireById(blueprintId);
+        return toVO(bp, parseStatus(bp));
+    }
+
+    /** 嵌套端点读（F-01）：路径父场景必须与蓝图 scenario_id 一致，并受租户范围约束。 */
+    public ScenarioBlueprintVO getInScenario(String scenarioId, String blueprintId) {
+        ScenarioBlueprint bp = requireOwned(scenarioId, blueprintId);
         return toVO(bp, parseStatus(bp));
     }
 
@@ -233,7 +249,10 @@ public class ScenarioBlueprintService {
     /** POST {id}/transition：状态机断言 + CAS 从态守卫（并发双迁 409）+ 事件/审计。 */
     @Transactional(rollbackFor = Exception.class)
     public ScenarioBlueprintVO transition(String blueprintId, String target, String reason, String actor) {
-        ScenarioBlueprint bp = requireById(blueprintId);
+        return transitionInternal(requireById(blueprintId), target, reason, actor);
+    }
+
+    private ScenarioBlueprintVO transitionInternal(ScenarioBlueprint bp, String target, String reason, String actor) {
         BlueprintStatus from = parseStatus(bp);
         BlueprintStatus to = BlueprintStatus.fromNullable(target)
                 .orElseThrow(() -> IllegalBlueprintTransitionException.illegal(str(from), target));
@@ -246,8 +265,8 @@ public class ScenarioBlueprintService {
         }
         String traceId = EcosTraceContext.currentTraceId() == null ? UUID.randomUUID().toString()
                 : EcosTraceContext.currentTraceId();
-        int rows = dao.updateTransition(bp.getId(), to.name(), actor,
-                reason == null ? "" : reason, traceId, from.name());
+        int rows = dao.updateTransitionScoped(bp.getId(), bp.getScenarioId(), currentTenantId(),
+                to.name(), actor, reason == null ? "" : reason, traceId, from.name());
         if (rows == 0) {
             throw new BlueprintConflictException(bp.getId(), from.name(), to.name());
         }
@@ -383,7 +402,10 @@ public class ScenarioBlueprintService {
     /** POST {id}/approve：approval_ref 必填（缺失 409）→ APPROVED。 */
     @Transactional(rollbackFor = Exception.class)
     public ScenarioBlueprintVO approve(String blueprintId, String approvalRef, String actor) {
-        ScenarioBlueprint bp = requireById(blueprintId);
+        return approveInternal(requireById(blueprintId), approvalRef, actor);
+    }
+
+    private ScenarioBlueprintVO approveInternal(ScenarioBlueprint bp, String approvalRef, String actor) {
         if (approvalRef == null || approvalRef.isBlank()) {
             throw PublishBlockedException.missingApproval("approval_ref 必填（§6.6 审批链齐）");
         }
@@ -391,12 +413,12 @@ public class ScenarioBlueprintService {
         stateMachine.assertTransition(from, BlueprintStatus.APPROVED);
         String traceId = EcosTraceContext.currentTraceId() == null ? UUID.randomUUID().toString()
                 : EcosTraceContext.currentTraceId();
-        int rows = dao.updateTransition(bp.getId(), BlueprintStatus.APPROVED.name(), actor,
-                "approved:" + approvalRef, traceId, from.name());
+        int rows = dao.updateTransitionScoped(bp.getId(), bp.getScenarioId(), currentTenantId(),
+                BlueprintStatus.APPROVED.name(), actor, "approved:" + approvalRef, traceId, from.name());
         if (rows == 0) {
             throw new BlueprintConflictException(bp.getId(), from.name(), BlueprintStatus.APPROVED.name());
         }
-        dao.updateApprovalRef(bp.getId(), approvalRef, actor);
+        dao.updateApprovalRefScoped(bp.getId(), bp.getScenarioId(), currentTenantId(), approvalRef, actor);
         publish(EventTypes.Scenario.SCENARIO_BLUEPRINT_STATUS_CHANGED,
                 ScenarioBlueprintStateMachine.transitionPayload(bp.getId(), bp.getVersion(), from,
                         BlueprintStatus.APPROVED, actor, "approved:" + approvalRef, traceId));
@@ -409,7 +431,10 @@ public class ScenarioBlueprintService {
      *  发事件：ScenarioBlueprintPublished（聚合 scenario → 默认路由 ecos.audit）。 */
     @Transactional(rollbackFor = Exception.class)
     public ScenarioBlueprintVO release(String blueprintId, String actor) {
-        ScenarioBlueprint bp = requireById(blueprintId);
+        return releaseInternal(requireById(blueprintId), actor);
+    }
+
+    private ScenarioBlueprintVO releaseInternal(ScenarioBlueprint bp, String actor) {
         BlueprintStatus from = parseStatus(bp);
 
         // 门槛 1：四道静态验收（§6.6）— 未过 409（SUP-BP-02）
@@ -427,8 +452,8 @@ public class ScenarioBlueprintService {
         String digest = sha256Hex(bp.getContentJson() == null ? "" : bp.getContentJson());
         String traceId = EcosTraceContext.currentTraceId() == null ? UUID.randomUUID().toString()
                 : EcosTraceContext.currentTraceId();
-        int rows = dao.updateRelease(bp.getId(), BlueprintStatus.RELEASED.name(), digest,
-                bp.getContextDigest(), actor, from.name());
+        int rows = dao.updateReleaseScoped(bp.getId(), bp.getScenarioId(), currentTenantId(),
+                BlueprintStatus.RELEASED.name(), digest, bp.getContextDigest(), actor, from.name());
         if (rows == 0) {
             throw new BlueprintConflictException(bp.getId(), from.name(), BlueprintStatus.RELEASED.name());
         }
@@ -443,11 +468,98 @@ public class ScenarioBlueprintService {
         return vo;
     }
 
+    // ═══════════════ 嵌套端点（F-01/F-10 归属 + 租户守卫） ═══════════════
+    // 规则：path.scenarioId 必须等于 blueprint.scenario_id；租户上下文不符合同样拒绝。
+    // 拒绝统一 404（防枚举，不泄漏「该蓝图是否存在于他场景」），写路径 SQL 均带 scenario/tenant CAS。
+    // 旧无 scoped 签名保留供内部编排（ScenarioDefinitionService 自行持有 scenarioId 与草稿归属）；
+    // Controller 外部入口一律走 scoped 变体。
+
+    public ScenarioBlueprintVO transitionScoped(String scenarioId, String blueprintId, String target,
+                                                String reason, String actor) {
+        return transitionInternal(requireOwned(scenarioId, blueprintId), target, reason, actor);
+    }
+
+    public ScenarioBlueprintVO reviseScoped(String scenarioId, String blueprintId, String actor) {
+        requireOwned(scenarioId, blueprintId);
+        return revise(blueprintId, actor);
+    }
+
+    public Map<String, Object> validateScoped(String scenarioId, String blueprintId) {
+        requireOwned(scenarioId, blueprintId);
+        return validate(blueprintId);
+    }
+
+    public Map<String, Object> gapsScoped(String scenarioId, String blueprintId, String severity) {
+        requireOwned(scenarioId, blueprintId);
+        return gaps(blueprintId, severity);
+    }
+
+    public Map<String, Object> diffScoped(String scenarioId, String blueprintId,
+                                          Integer fromVersion, Integer toVersion) {
+        ScenarioBlueprint base = requireOwned(scenarioId, blueprintId);
+        int fv = fromVersion == null ? Math.max(1, base.getVersion() - 1) : fromVersion;
+        int tv = toVersion == null ? base.getVersion() : toVersion;
+        ScenarioBlueprint old = requireByScenarioVersion(scenarioId, fv);
+        ScenarioBlueprint now = requireByScenarioVersion(scenarioId, tv);
+        return blueprintDiff(old, now);
+    }
+
+    public ScenarioBlueprintVO approveScoped(String scenarioId, String blueprintId,
+                                             String approvalRef, String actor) {
+        return approveInternal(requireOwned(scenarioId, blueprintId), approvalRef, actor);
+    }
+
+    public ScenarioBlueprintVO releaseScoped(String scenarioId, String blueprintId, String actor) {
+        return releaseInternal(requireOwned(scenarioId, blueprintId), actor);
+    }
+
+    public ScenarioBlueprintVO enterApprovalGateScoped(String scenarioId, String blueprintId,
+                                                       String reason, String actor) {
+        requireOwned(scenarioId, blueprintId);
+        return enterApprovalGate(blueprintId, reason, actor);
+    }
+
+    /**
+     * 归属校验：返回属于 {@code scenarioId} 且租户上下文一致的蓝图。
+     * 不存在 / 属于他场景 / 租户不符 → {@link BlueprintScenarioMismatchException}（404 防枚举）。
+     */
+    public ScenarioBlueprint requireOwned(String scenarioId, String blueprintId) {
+        if (scenarioId == null || scenarioId.isBlank() || blueprintId == null || blueprintId.isBlank()) {
+            throw new BlueprintNotFoundException(blueprintId);
+        }
+        List<ScenarioBlueprint> rows = dao.findByIdAndScenario(blueprintId, scenarioId, currentTenantId());
+        if (!rows.isEmpty()) {
+            return rows.get(0);
+        }
+        List<ScenarioBlueprint> any = dao.findById(blueprintId);
+        if (any.isEmpty()) {
+            throw new BlueprintNotFoundException(blueprintId);
+        }
+        ScenarioBlueprint found = any.get(0);
+        log.warn("蓝图归属拒绝 blueprintId={} pathScenario={} actualScenario={} rowTenant={} ctxTenant={}",
+                blueprintId, scenarioId, found.getScenarioId(), found.getTenantId(), currentTenantId());
+        throw new BlueprintScenarioMismatchException(blueprintId, scenarioId);
+    }
+
     // ───────────────── helpers ─────────────────
 
     private ScenarioBlueprint requireById(String blueprintId) {
         return dao.findById(blueprintId).stream().findFirst()
                 .orElseThrow(() -> new BlueprintNotFoundException(blueprintId));
+    }
+
+    /**
+     * 插入新版本行（F-08）：并发创建同一 (scenario, version) 时，数据库唯一索引
+     * uk_v271_bp_scen_ver 冲突 → 转为稳定 409（而非 500），且事务回滚不产生半写入。
+     */
+    private void insertOrConflict(ScenarioBlueprint bp) {
+        try {
+            dao.insert(bp);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            log.warn("蓝图版本并发冲突 scenario={} v={} reason={}",
+                    bp.getScenarioId(), bp.getVersion(), e.getMessage());
+            throw new BlueprintConflictException(bp.getId(), "CREATE", "v" + bp.getVersion());
+        }
     }
 
     private ScenarioBlueprint requireByScenarioVersion(String scenarioId, int version) {
@@ -627,23 +739,39 @@ public class ScenarioBlueprintService {
     private void publish(String eventType, Map<String, Object> payload) {
         // 聚合名 scenario 无专属 topic → 默认路由 ecos.audit（EventTypes.Scenario 注册口径，
         // 禁新建 topic）；载荷只带 ID/状态/版本/审批引用/traceId，禁带完整依赖正文（§13）。
+        //
+        // F-08 整改（2026-12-04）：事件在事务提交后再发布。原实现事务方法内直发 → 若事务
+        // 后续回滚，消费者已看到「从未落库的状态」（可观察不一致）。现注册 afterCommit 同步器：
+        // 提交成功才投递；回滚则静默丢弃，生产端日志留痕。未开启同步（无事务）时按原语义直发。
         Map<String, Object> event = new LinkedHashMap<>(payload);
         event.put("eventId", UUID.randomUUID().toString());
         event.put("timestamp", LocalDateTime.now().toString());
         event.put("module", "workspace");
         event.put("eventType", eventType);
-        EventBusService bus = eventBusProvider.getIfAvailable();
-        if (bus == null) {
-            log.warn("蓝图事件发布降级：EventBusService 未装配，仅记日志: type={} bp={}",
-                    eventType, payload.get("blueprintId"));
-            return;
-        }
-        try {
-            bus.publish(KafkaTopics.AUDIT, event);
-        } catch (Exception e) {
-            // 事件发布失败不阻断主流程（与 WorkspaceSecurityEngineClient 审计口径一致）
-            log.warn("蓝图事件发布失败（不阻断主流程）: type={} bp={} reason={}",
-                    eventType, payload.get("blueprintId"), e.getMessage());
+        Runnable deliver = () -> {
+            EventBusService bus = eventBusProvider.getIfAvailable();
+            if (bus == null) {
+                log.warn("蓝图事件发布降级：EventBusService 未装配，仅记日志: type={} bp={}",
+                        eventType, payload.get("blueprintId"));
+                return;
+            }
+            try {
+                bus.publish(KafkaTopics.AUDIT, event);
+            } catch (Exception e) {
+                // 事件发布失败不阻断主流程（与 WorkspaceSecurityEngineClient 审计口径一致）
+                log.warn("蓝图事件发布失败（不阻断主流程）: type={} bp={} reason={}",
+                        eventType, payload.get("blueprintId"), e.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    deliver.run();
+                }
+            });
+        } else {
+            deliver.run();
         }
     }
 

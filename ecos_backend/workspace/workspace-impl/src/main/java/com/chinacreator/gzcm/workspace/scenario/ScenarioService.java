@@ -92,36 +92,99 @@ public class ScenarioService {
      */
     @Transactional
     public ScenarioVO create(ScenarioSaveDTO dto) {
+        return create(dto, null);
+    }
+
+    /**
+     * 创建场景（F-02 幂等契约）。
+     *
+     * <p>幂等优先级：① 显式 {@code Idempotency-Key} 命中 → 返回首建 id（不重复副作用）；
+     * ② 同域同名已存在 → 返回既有 id；③ 否则插入。并发下若撞场景名唯一索引
+     * （uk_biz_scenario_name_alive，V392）→ 回读既有 id 返回，不把 500 抛给调用方。</p>
+     */
+    @Transactional
+    public ScenarioVO create(ScenarioSaveDTO dto, String idempotencyKey) {
         validate(dto);
+        final String SCOPE = "scenario:create";
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            List<String> hit = dao.findIdempotentResult(SCOPE, idempotencyKey);
+            if (!hit.isEmpty()) {
+                log.info("创建幂等键命中 key={} 复用 id={}", idempotencyKey, hit.get(0));
+                return get(hit.get(0));
+            }
+        }
         // 创建幂等：同名未删除场景已存在时直接返回既有记录，不再追加新行。
         //（2026-11-13 活体缺陷 D2：同名重复创建会追加不同 id 多行，致列表膨胀与下游引用歧义）
         List<String> existingIds = dao.findScenarioIdsByName(dto.getName());
         if (!existingIds.isEmpty()) {
-            log.info("创建场景幂等命中 name={} 已存在 id={}", dto.getName(), existingIds.get(0));
-            return get(existingIds.get(0));
+            String existingId = existingIds.get(0);
+            log.info("创建场景幂等命中 name={} 已存在 id={}", dto.getName(), existingId);
+            registerIdempotentKey(idempotencyKey, existingId);
+            return get(existingId);
         }
         String id = "sc_" + UUID.randomUUID().toString().substring(0, 12);
         String operator = currentOperator();
         String metricsJson = toMetricsJson(dto.getMetrics());
 
-        dao.insertScenario(
-            id, dto.getName(),
-            dto.getDescription() == null ? "" : dto.getDescription(),
-            dto.getBusinessGoal() == null ? dto.getDescription() : dto.getBusinessGoal(),
-            dto.getDepartment(),
-            normalizeEnum(dto.getPriority(), PRIORITIES, "MEDIUM", "优先级"),
-            normalizeEnum(dto.getStatus(), STATUSES, "DRAFT", "状态"),
-            dto.getBudget(),
-            dto.getSafetyIndexTarget(),
-            dto.getActualSafetyIndex(),
-            metricsJson,
-            operator, operator);
+        try {
+            dao.insertScenario(
+                id, dto.getName(),
+                dto.getDescription() == null ? "" : dto.getDescription(),
+                dto.getBusinessGoal() == null ? dto.getDescription() : dto.getBusinessGoal(),
+                dto.getDepartment(),
+                normalizeEnum(dto.getPriority(), PRIORITIES, "MEDIUM", "优先级"),
+                // 关键场景 1（§8.1）：新建场景一律 DRAFT；ACTIVE/COMPLETED 只能经状态机迁移达成。
+                // 请求体携带的其他初始状态在此被服务端收敛为 DRAFT（不信任前端）。
+                "DRAFT",
+                dto.getBudget(),
+                dto.getSafetyIndexTarget(),
+                dto.getActualSafetyIndex(),
+                metricsJson,
+                operator, operator);
+        } catch (org.springframework.dao.DataIntegrityViolationException dup) {
+            // 并发同键/同名：唯一索引兜底后回读首建结果（幂等命中，不抛 500）
+            List<String> raced = dao.findScenarioIdsByName(dto.getName());
+            if (!raced.isEmpty()) {
+                String winnerId = raced.get(0);
+                log.info("创建并发撞唯一约束，回读既有 id={} name={}", winnerId, dto.getName());
+                registerIdempotentKey(idempotencyKey, winnerId);
+                return get(winnerId);
+            }
+            throw dup;
+        }
 
         if (dto.getBindings() != null) {
             saveBindings(id, dto.getBindings(), operator);
         }
-        log.info("创建业务场景 id={} name={} by={}", id, dto.getName(), operator);
+        registerIdempotentKey(idempotencyKey, id);
+        log.info("创建业务场景 id={} name={} by={} idemKey={}", id, dto.getName(), operator, idempotencyKey);
         return get(id);
+    }
+
+    /** 幂等键登记（无键=不登记；同键并发撞唯一索引 → 忽略，回读语义已由首建胜出）。 */
+    private void registerIdempotentKey(String idempotencyKey, String resultId) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return;
+        }
+        try {
+            dao.insertIdempotencyKey(UUID.randomUUID().toString(), "scenario:create",
+                idempotencyKey, resultId, currentTenantId(), currentOperator());
+        } catch (org.springframework.dao.DataIntegrityViolationException ignored) {
+            log.info("幂等键并发登记冲突（首建已胜出） key={} result={}", idempotencyKey, resultId);
+        }
+    }
+
+    /** 租户上下文（缺省 default-tenant，与蓝图口径一致）。 */
+    private String currentTenantId() {
+        try {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            if (auth != null && auth.getDetails() instanceof Map<?, ?> details && details.get("tenantId") != null) {
+                return String.valueOf(details.get("tenantId"));
+            }
+        } catch (Exception ignored) {
+            // 缺省租户
+        }
+        return "default-tenant";
     }
 
     /**
@@ -167,9 +230,13 @@ public class ScenarioService {
             sql.append(", priority = ?");
             args.add(normalizeEnum(dto.getPriority(), PRIORITIES, null, "优先级"));
         }
+        // F-09 整改（2026-12-04）：普通 PUT 不得改写治理状态。
+        // 场景状态唯一写入面 = PATCH /{id}/status（ScenarioStatusTransitionService：状态机 + 前置门禁 + 审计），
+        // 或创建时初值（create 允许 DRAFT/ACTIVE 由业务首建设定，存量兼容）。此处显式拒绝，
+        // 避免「编辑资料」动作携带 ACTIVE/COMPLETED 绕过状态机（服务端守卫，不依赖 UI）。
         if (dto.getStatus() != null) {
-            sql.append(", status = ?");
-            args.add(normalizeEnum(dto.getStatus(), STATUSES, null, "状态"));
+            throw new BusinessException(409, 409,
+                    "SCEN-409: 状态不可经普通更新修改，请走 PATCH /api/v1/workspace/scenarios/{id}/status");
         }
         if (dto.getBudget() != null) {
             // D3 双写：旧文本列供存量读方，budget_amount 是 MC01 权威金额列
@@ -204,8 +271,23 @@ public class ScenarioService {
         return get(id);
     }
 
-    /** 逻辑删除场景 + 级联逻辑删除绑定。 */
+    /**
+     * 状态迁移专用写（F-09：唯一经状态机守卫后的状态落库通道）。
+     * <p>仅 {@link ScenarioStatusTransitionService} 调用；普通 PUT 一律拒绝写 status。
+     * 带从态 CAS 条件，避免并发双迁造成「后到覆盖先到」。</p>
+     */
     @Transactional
+    public boolean updateStatus(String id, String expectedFrom, String targetStatus) {
+        String normalized = normalizeEnum(targetStatus, STATUSES, null, "状态");
+        int n = dao.updateScenarioStatus(id, expectedFrom, normalized, currentOperator());
+        if (n == 0) {
+            throw new IllegalScenarioTransitionException(
+                    "STATE_CONFLICT", "状态已被并发修改，请刷新后重试: scenario=" + id);
+        }
+        return true;
+    }
+
+    /** 逻辑删除场景 + 级联逻辑删除绑定。 */    @Transactional
     public void delete(String id) {
         if (!exists(id)) {
             throw new NotFoundException("SCEN-404: 场景不存在: " + id);
@@ -360,9 +442,7 @@ public class ScenarioService {
         if (dto.getPriority() != null && !PRIORITIES.contains(dto.getPriority().toUpperCase())) {
             throw new BusinessException(400, "SCEN-400: 非法优先级: " + dto.getPriority());
         }
-        if (dto.getStatus() != null && !STATUSES.contains(dto.getStatus().toUpperCase())) {
-            throw new BusinessException(400, "SCEN-400: 非法状态: " + dto.getStatus());
-        }
+        // status 不在此校验：创建固定 DRAFT、更新拒写（F-09）；请求体携带的 status 被服务端忽略/拒绝。
     }
 
     /** 归一枚举（大小写）；defaultValue 仅创建语义下非 null 兜底，更新语义传 null 强制显式合法值。 */

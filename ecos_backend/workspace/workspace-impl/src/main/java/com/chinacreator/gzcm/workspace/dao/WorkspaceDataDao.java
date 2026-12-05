@@ -209,6 +209,22 @@ public class WorkspaceDataDao extends JdbcTemplateDaoSupport {
             + "ORDER BY create_time ASC LIMIT 1", String.class, name);
     }
 
+    /** 幂等键已登记结果（F-02：请求重放返回首建 id）。 */
+    public List<String> findIdempotentResult(String scope, String idemKey) {
+        return jdbcTemplate.queryForList(
+            "SELECT result_ref_id FROM ecos_idempotency_key WHERE scope = ? AND idem_key = ? AND is_deleted = 0",
+            String.class, scope, idemKey);
+    }
+
+    /** 登记幂等键（唯一索引 uk_idem_scope_key 冲突 → 并发同键，由调用方回读首建结果）。 */
+    public int insertIdempotencyKey(String id, String scope, String idemKey, String resultRefId,
+                                    String tenantId, String createBy) {
+        return jdbcTemplate.update(
+            "INSERT INTO ecos_idempotency_key (id, scope, idem_key, result_ref_id, tenant_id, create_by) "
+            + "VALUES (?, ?, ?, ?, ?, ?)",
+            id, scope, idemKey, resultRefId, tenantId, createBy);
+    }
+
     /** 创建场景（metrics 走 JSONB 强转；budget 双写文本列与 MC01 数值列）。 */
     public int insertScenario(String id, String name, String description, String businessGoal,
                               String department, String priority, String status, String budget,
@@ -296,6 +312,17 @@ public class WorkspaceDataDao extends JdbcTemplateDaoSupport {
     /** 动态更新场景（SQL 与参数由调用方按非 null 字段组装，此处仅透传执行）。 */
     public int updateScenarioDynamic(String sql, Object[] args) {
         return jdbcTemplate.update(sql, args);
+    }
+
+    /**
+     * 状态迁移写（F-09/BE-02）：带从态 CAS 条件，禁止仅按 id 盲写。
+     * 返回 0 = 从态已被并发改写（调用方转 409 STATE_CONFLICT）。
+     */
+    public int updateScenarioStatus(String id, String expectedFrom, String targetStatus, String operator) {
+        return jdbcTemplate.update(
+            "UPDATE ecos_business_scenario SET status = ?, update_time = NOW(), update_by = ? "
+                + "WHERE id = ? AND status = ? AND is_deleted = 0",
+            targetStatus, operator, id, expectedFrom);
     }
 
     /** 逻辑删除场景。 */

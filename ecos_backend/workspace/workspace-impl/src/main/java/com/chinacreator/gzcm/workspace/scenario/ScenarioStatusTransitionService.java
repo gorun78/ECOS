@@ -80,9 +80,8 @@ public class ScenarioStatusTransitionService {
         TransitionContext ctx = buildContext(scenarioId, to);
         statusMachine.assertTransition(from, to, ctx);
 
-        ScenarioSaveDTO dto = new ScenarioSaveDTO();
-        dto.setStatus(to.name());
-        scenarioService.update(scenarioId, dto);
+        // F-09/BE-02：状态唯一写入面经专用 CAS 通道（普通 PUT 已拒绝写 status）
+        scenarioService.updateStatus(scenarioId, from.name(), to.name());
 
         List<ScenarioStatus> allowed = statusMachine.allowedTransitions(to, buildContext(scenarioId, to));
         audit.record("scenario:transition:" + to.name(), scenarioId, "OK");

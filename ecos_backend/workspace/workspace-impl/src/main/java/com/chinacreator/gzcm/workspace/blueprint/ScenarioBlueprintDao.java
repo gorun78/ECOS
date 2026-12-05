@@ -77,23 +77,59 @@ public class ScenarioBlueprintDao extends JdbcTemplateDaoSupport {
 
     // ═══════════════ 读 ═══════════════
 
-    /** 按主键读（未删除）。 */
+    /** 按主键读（未删除）。内部调用面；对外端点必须用带父场景与租户范围的
+     *  {@link #findByIdAndScenario(String, String, String)}（F-01/F-10 防授权脱钩）。 */
     public List<ScenarioBlueprint> findById(String id) {
         return jdbcTemplate.query(
                 "SELECT " + COLUMNS + " FROM " + TABLE + " WHERE id = ? AND is_deleted = 0",
                 ROW_MAPPER, id);
     }
 
-    /** 场景下全部版本（升序，未删除）。 */
-    public List<ScenarioBlueprint> listByScenario(String scenarioId) {
-        return jdbcTemplate.query(
-                "SELECT " + COLUMNS + " FROM " + TABLE
-                        + " WHERE scenario_id = ? AND is_deleted = 0 ORDER BY version ASC",
-                ROW_MAPPER, scenarioId);
+    /**
+     * 按主键 + 父场景读（F-01：嵌套路径归属在 SQL 层兜底，不依赖调用方自觉）。
+     * tenantId 非空时追加租户条件（F-10）。
+     */
+    public List<ScenarioBlueprint> findByIdAndScenario(String id, String scenarioId, String tenantId) {
+        StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM " + TABLE
+                + " WHERE id = ? AND scenario_id = ? AND is_deleted = 0");
+        List<Object> args = new java.util.ArrayList<>();
+        args.add(id);
+        args.add(scenarioId);
+        if (tenantId != null && !tenantId.isBlank()) {
+            sql.append(" AND tenant_id = ?");
+            args.add(tenantId);
+        }
+        return jdbcTemplate.query(sql.toString(), ROW_MAPPER, args.toArray());
     }
 
-    /** 场景当前最新版本号（0 = 无版本；取 is_deleted=0）。 */
-    public Integer maxVersionOfScenario(String scenarioId) {
+    /** 场景下全部版本（升序，未删除）。 */
+    public List<ScenarioBlueprint> listByScenario(String scenarioId) {
+        return listByScenario(scenarioId, null);
+    }
+
+    /** 场景下全部版本（tenantId 非空时追加租户条件；F-10）。 */
+    public List<ScenarioBlueprint> listByScenario(String scenarioId, String tenantId) {
+        StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM " + TABLE
+                + " WHERE scenario_id = ? AND is_deleted = 0");
+        List<Object> args = new java.util.ArrayList<>();
+        args.add(scenarioId);
+        if (tenantId != null && !tenantId.isBlank()) {
+            sql.append(" AND tenant_id = ?");
+            args.add(tenantId);
+        }
+        sql.append(" ORDER BY version ASC");
+        return jdbcTemplate.query(sql.toString(), ROW_MAPPER, args.toArray());
+    }
+
+    /** 场景是否存在（未删除；F-01 父场景存在性校验，避免孤儿蓝图）。 */
+    public boolean scenarioExists(String scenarioId) {
+        List<Integer> rows = jdbcTemplate.queryForList(
+                "SELECT 1 FROM ecos_business_scenario WHERE id = ? AND is_deleted = 0",
+                Integer.class, scenarioId);
+        return !rows.isEmpty();
+    }
+
+    /** 场景当前最新版本号（0 = 无版本；取 is_deleted=0）。 */    public Integer maxVersionOfScenario(String scenarioId) {
         List<Integer> rows = jdbcTemplate.queryForList(
                 "SELECT COALESCE(MAX(version), 0) FROM " + TABLE
                         + " WHERE scenario_id = ? AND is_deleted = 0",
@@ -146,6 +182,28 @@ public class ScenarioBlueprintDao extends JdbcTemplateDaoSupport {
                 toStatus, actor, reason, traceId, actor, id, fromStatus);
     }
 
+    /** 状态迁移（F-01/F-10：追加父场景 + 租户 + 从态 CAS 三重守卫）。 */
+    public int updateTransitionScoped(String id, String scenarioId, String tenantId, String toStatus,
+                                      String actor, String reason, String traceId, String fromStatus) {
+        StringBuilder sql = new StringBuilder("UPDATE " + TABLE
+                + " SET status = ?, actor = ?, transition_reason = ?, trace_id = ?, "
+                + "update_time = NOW(), update_by = ? WHERE id = ? AND scenario_id = ? AND status = ? AND is_deleted = 0");
+        List<Object> args = new java.util.ArrayList<>();
+        args.add(toStatus);
+        args.add(actor);
+        args.add(reason);
+        args.add(traceId);
+        args.add(actor);
+        args.add(id);
+        args.add(scenarioId);
+        args.add(fromStatus);
+        if (tenantId != null && !tenantId.isBlank()) {
+            sql.append(" AND tenant_id = ?");
+            args.add(tenantId);
+        }
+        return jdbcTemplate.update(sql.toString(), args.toArray());
+    }
+
     /**
      * 草稿内容更新（仅 DRAFT；CAS status 守卫，发布后不可改）。
      * <p>2026-11-21 场景工作台简化：原 12 端点无“更新草稿”，每次保存都会新增版本；
@@ -173,6 +231,24 @@ public class ScenarioBlueprintDao extends JdbcTemplateDaoSupport {
                 approvalRef, actor, id);
     }
 
+    /** 审批引用回填（F-01/F-10：追加父场景 + 租户守卫）。 */
+    public int updateApprovalRefScoped(String id, String scenarioId, String tenantId,
+                                       String approvalRef, String actor) {
+        StringBuilder sql = new StringBuilder("UPDATE " + TABLE
+                + " SET approval_ref = ?, update_time = NOW(), update_by = ? "
+                + "WHERE id = ? AND scenario_id = ? AND is_deleted = 0");
+        List<Object> args = new java.util.ArrayList<>();
+        args.add(approvalRef);
+        args.add(actor);
+        args.add(id);
+        args.add(scenarioId);
+        if (tenantId != null && !tenantId.isBlank()) {
+            sql.append(" AND tenant_id = ?");
+            args.add(tenantId);
+        }
+        return jdbcTemplate.update(sql.toString(), args.toArray());
+    }
+
     /** 发布落库（状态/artifact_digest/context_digest/发布时间，带状态守卫）。
      *  两摘要列各归其位（§5.2 SUP-BP-03 回链）：context digest 不得占用 release_artifact_ref
      *  （该列是制品仓库引用位，发布路径不产制品引用，保持原值）。 */
@@ -185,5 +261,31 @@ public class ScenarioBlueprintDao extends JdbcTemplateDaoSupport {
                 "WHERE id = ? AND status = ? AND is_deleted = 0",
                 toStatus, artifactDigest, contextDigest, actor, actor, actor, actor,
                 id, fromStatus);
+    }
+
+    /** 发布落库（F-01/F-10：追加父场景 + 租户 + 从态 CAS 守卫）。 */
+    public int updateReleaseScoped(String id, String scenarioId, String tenantId, String toStatus,
+                                   String artifactDigest, String contextDigest,
+                                   String actor, String fromStatus) {
+        StringBuilder sql = new StringBuilder("UPDATE " + TABLE
+                + " SET status = ?, artifact_digest = ?, context_digest = ?, actor = ?, trace_id = ?, "
+                + "transition_reason = ?, released_time = NOW(), update_time = NOW(), update_by = ? "
+                + "WHERE id = ? AND scenario_id = ? AND status = ? AND is_deleted = 0");
+        List<Object> args = new java.util.ArrayList<>();
+        args.add(toStatus);
+        args.add(artifactDigest);
+        args.add(contextDigest);
+        args.add(actor);
+        args.add(actor);
+        args.add(actor);
+        args.add(actor);
+        args.add(id);
+        args.add(scenarioId);
+        args.add(fromStatus);
+        if (tenantId != null && !tenantId.isBlank()) {
+            sql.append(" AND tenant_id = ?");
+            args.add(tenantId);
+        }
+        return jdbcTemplate.update(sql.toString(), args.toArray());
     }
 }

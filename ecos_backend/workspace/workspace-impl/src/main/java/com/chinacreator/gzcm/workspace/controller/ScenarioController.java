@@ -104,8 +104,11 @@ public class ScenarioController {
     }
 
     @PostMapping
-    public ApiResponse<ScenarioVO> create(@RequestBody ScenarioSaveDTO dto) {
-        return ApiResponse.success(scenarioService.create(dto));
+    public ApiResponse<ScenarioVO> create(
+            @RequestBody ScenarioSaveDTO dto,
+            @org.springframework.web.bind.annotation.RequestHeader(
+                    name = "Idempotency-Key", required = false) String idempotencyKey) {
+        return ApiResponse.success(scenarioService.create(dto, idempotencyKey));
     }
 
     /** 更新场景（null 字段不改动；bindings 非 null 时全量替换）。 */
