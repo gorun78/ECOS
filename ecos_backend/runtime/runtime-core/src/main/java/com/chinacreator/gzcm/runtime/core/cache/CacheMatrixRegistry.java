@@ -78,7 +78,11 @@ public final class CacheMatrixRegistry {
             new Entry(13, "任务状态", "领域服务 runtime-task", Status.NOT_CACHED, null, null,
                     "不缓存：状态写入频繁且点读成本低，缓存与 runtime 权威表互备的风险高于收益（§2.9.8① 允许按现状裁剪建议基线）"),
             new Entry(14, "审计记录", "security-engine 哈希链 + Kafka ecos.audit", Status.NOT_CACHED, null, null,
-                    "不缓存：禁止缓存可篡改副本；只读镜像尚未建立，建镜像前须做哈希校验"));
+                    "不缓存：禁止缓存可篡改副本；只读镜像尚未建立，建镜像前须做哈希校验"),
+            new Entry(15, "场景上下文包", "cognitive-engine Context Builder + 场景定义版本", Status.WIRED, "cognitive-context",
+                    "workspace ScenarioContextService#resolve/getString/putString + 定义保存 invalidateContext",
+                    "2026-12-09 接线：键 = tenantId+scenarioId+defVersion（权限先于缓存，跨租户不互中）；"
+                            + "TTL=pack.ttlMillis（默认 300s，底座钳制）；>256KB 不缓存；定义保存/发布即域级失效"));
 
     private CacheMatrixRegistry() {
     }

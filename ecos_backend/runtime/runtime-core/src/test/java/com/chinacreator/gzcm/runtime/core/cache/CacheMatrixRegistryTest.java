@@ -14,9 +14,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 14 类矩阵逐类定案门（§2.9.8①；#147AL）。
+ * 15 类矩阵逐类定案门（§2.9.8①；#147AL 起 14 类，2026-12-09 场景上下文方案登记第 15 类）。
  *
- * <p>四条：① 恰好 14 类且序号 1~14 不重不漏；② 每类都有权威源与依据；
+ * <p>四条：① 恰好 15 类且序号 1~15 不重不漏；② 每类都有权威源与依据；
  * ③ WIRED 必须有缓存域与接线位置，且域不重复；④ NOT_CACHED 必须无域且理由以"不缓存"开头
  * ——禁把"没接线"伪装成"不需要缓存"。</p>
  *
@@ -27,12 +27,12 @@ class CacheMatrixRegistryTest {
     private static final List<CacheMatrixRegistry.Entry> ENTRIES = CacheMatrixRegistry.entries();
 
     @Test
-    @DisplayName("恰好 14 类，序号 1~14 不重不漏")
+    @DisplayName("恰好 15 类，序号 1~15 不重不漏")
     void coversAllFourteenClasses() {
-        assertEquals(14, ENTRIES.size());
+        assertEquals(15, ENTRIES.size(), "2026-12-09 增第 15 类（场景上下文包）");
         Set<Integer> indexes = ENTRIES.stream().map(CacheMatrixRegistry.Entry::index)
                 .collect(Collectors.toSet());
-        assertEquals(IntStream.rangeClosed(1, 14).boxed().collect(Collectors.toSet()), indexes);
+        assertEquals(IntStream.rangeClosed(1, 15).boxed().collect(Collectors.toSet()), indexes);
     }
 
     @Test
@@ -74,14 +74,14 @@ class CacheMatrixRegistryTest {
     }
 
     @Test
-    @DisplayName("结论可枚举：接线与不缓存合计 14 类")
+    @DisplayName("结论可枚举：接线与不缓存合计 15 类")
     void statusesPartitionMatrix() {
         long wired = ENTRIES.stream()
                 .filter(e -> e.status() == CacheMatrixRegistry.Status.WIRED).count();
         long notCached = ENTRIES.stream()
                 .filter(e -> e.status() == CacheMatrixRegistry.Status.NOT_CACHED).count();
-        assertEquals(14, wired + notCached);
-        assertEquals(10, wired, "WIRED 数变化须同步文档回写");
+        assertEquals(15, wired + notCached);
+        assertEquals(11, wired, "2026-12-09 场景上下文包接线 ⇒ 10→11；WIRED 数变化须同步文档回写");
     }
 
     private static boolean nonBlank(String s) {
