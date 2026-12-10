@@ -6,7 +6,9 @@ import { expectNoErrorBoundary, injectAuth, loginAsAdmin, watchPageHealth } from
  * 2026-12-04 整改：本机已具真实栈（gateway:8080 + workspace:18090 + 前端:3000），
  * 原「本环境无栈全 skip」前提已解除，改为按真实页面断言实跑（栈不可达时由 helper 登录失败即红）。
  */
-const SCENARIO_ID = process.env.ECOS_E2E_SCENARIO_ID ?? 'p-2027-profit';
+// 2026-12-07 数据清理后：原默认 p-2027-profit 从未存在于本库，默认改为现存的演练场景；
+// 仍允许 ECOS_E2E_SCENARIO_ID 覆盖。
+const SCENARIO_ID = process.env.ECOS_E2E_SCENARIO_ID ?? 'sc_58137249-2b8';
 
 test.describe('workbench L2 — 场景详情', () => {
   test('场景详情三段渲染（运行/历史运行/场景状态）', async ({ page, request, context }) => {
