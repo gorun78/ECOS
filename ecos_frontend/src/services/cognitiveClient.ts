@@ -583,7 +583,8 @@ export const CONTEXT_BUILD_PATH = `${COGNITIVE_BASE}/context/build`;
  * 与 {@code KNOWLEDGE}（单篇文章）区分：场景定义侧绑定的是知识库，
  * 由 kb-engine 的 {@code GET /api/v1/knowledge-bases/{id}} 按库聚合读版本/时点。</p>
  */
-export const CONTEXT_SOURCE_TYPES = ["DATA_ASSET", "ONTOLOGY", "KNOWLEDGE", "KNOWLEDGE_BASE", "COGNITIVE", "CAPABILITY"] as const;
+// 2026-12-09 上下文方案：增 ONTOLOGY_DATA（本体数据面，Q2=B）与 RULE（规则知识，Q3=A）
+export const CONTEXT_SOURCE_TYPES = ["DATA_ASSET", "ONTOLOGY", "ONTOLOGY_DATA", "KNOWLEDGE", "KNOWLEDGE_BASE", "RULE", "COGNITIVE", "CAPABILITY"] as const;
 export type ContextSourceType = (typeof CONTEXT_SOURCE_TYPES)[number];
 
 /** 必需资产条目输入（SUP-CTX-01：缺 id/版本/时点三要素后端 400，前端只做提示不代行校验）。 */

@@ -15,8 +15,7 @@ import {
   ArrowLeft,
   BrainCircuit,
   FileQuestion,
-  ShieldAlert,
-  Trash2,
+  ShieldAlert,
 } from 'lucide-react';
 import { useTheme } from '../../../components/ThemeContext';
 import { useLanguage } from '../../../components/LanguageContext';
@@ -28,11 +27,15 @@ import logger from '../../../services/logger';
 import ConfirmDialog from '../../../components/common/ConfirmDialog';
 import { showToastGlobal } from '../../../components/common/Toast';
 import DefinitionTab from './definition/DefinitionTab';
+// 2026-12-07 C 批：五视图收口（概览/复盘新增；决策与行动走既有 L3 /decisions 路由）
+import OverviewTab from './overview/OverviewTab';
+import ReviewTab from './review/ReviewTab';
 import RunTab from './run/RunTab';
 import ResearchRunPanel from './run/ResearchRunPanel';
 import ScenarioHeaderActions, { formatTimestampSeconds } from './ScenarioHeaderActions';
+import WorkbenchDecisions from './decisions';
 
-type TabKey = 'definition' | 'run' | 'research';
+type TabKey = 'overview' | 'definition' | 'run' | 'research' | 'review' | 'decisions';
 
 interface ScenarioDetailVO {
   id: string;
@@ -68,9 +71,16 @@ export default function WorkbenchScenarioDetail() {
     // 2026-11-24：Tab 栏摘除，默认落运行面；定义编辑保留为次级入口（?tab=definition 深链可达，
     // 运行页内「编辑场景定义」链接切换）。摘按钮 ≠ 摘能力：绑定/成功标准仍需可维护。
     // 2026-11-27 用户裁决：研究模式与场景运行为平行互斥两页（?tab=research），不再合到运行页内。
+    // 2026-12-07 C 批（场景驱动改造）：五视图收口——新增 ?tab=overview（概览）与 ?tab=review（复盘）；
+    // 默认仍落 run（旧深链/书签/测试全兼容）。
+    // 2026-12-07 二次裁决：「决策与行动」并入本工作台 tab（?tab=decisions），打开方式与其它 tab 一致；
+    // 旧 L3 路由 /workbench/:id/decisions 仍可达并与之等价（decisions.tsx 保留）。
     const raw = searchParams.get('tab');
+    if (raw === 'overview') return 'overview';
     if (raw === 'definition') return 'definition';
     if (raw === 'research') return 'research';
+    if (raw === 'review') return 'review';
+    if (raw === 'decisions') return 'decisions';
     return 'run';
   }, [searchParams]);
 
@@ -159,7 +169,7 @@ export default function WorkbenchScenarioDetail() {
   // 2026-11-24：按分析类型直接发起的「发起运行」通道已自运行页摘除，
   // 运行发起只走 QuestionRunPanel 的问题驱动链路（question-runs 端点）。
   return (
-    <div className={`flex-1 flex flex-col overflow-y-auto ${styles.appBg} ${styles.appText}`}>
+    <div data-l2-scroll className={`flex-1 flex flex-col overflow-y-auto ${styles.appBg} ${styles.appText}`}>
       <div className={`p-3 ${styles.cardBg} border-b ${styles.cardBorder} shrink-0 flex items-center gap-2`}>
         <Link
           to="/workbench"
@@ -175,42 +185,41 @@ export default function WorkbenchScenarioDetail() {
           配置能力统一迁至 L1「场景引擎配置」页。
         */}
         <div className="ml-auto flex items-center gap-1.5 flex-wrap justify-end">
-          <button
-            type="button"
-            onClick={() => switchTab('run')}
-            className={`inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded border cursor-pointer ${styles.accentBg} ${styles.accentSolidText} ${styles.accentBorder}`}
-          >
-            {t('workspace.l2.tab.run')}
-          </button>
-          {/* 四枚操作按钮随场景加载后出现（404/403 态不渲染死按钮） */}
+          {/* 2026-12-07 C 批：视图条收口；二次裁决后「决策与行动」并入（打开方式与其它 tab 一致） */}
+          {([
+            { key: 'overview', labelKey: 'workspace.l2.tab.overview' },
+            { key: 'definition', labelKey: 'workspace.l2.tab.definition' },
+            { key: 'run', labelKey: 'workspace.l2.tab.run' },
+            { key: 'decisions', labelKey: 'workspace.l2.tab.actions' },
+            { key: 'review', labelKey: 'workspace.l2.tab.review' },
+          ] as const).map((v) => (
+            <button
+              key={v.key}
+              type="button"
+              onClick={() => switchTab(v.key)}
+              aria-pressed={tab === v.key}
+              className={`inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded border cursor-pointer ${
+                tab === v.key
+                  ? `${styles.accentBg} ${styles.accentSolidText} ${styles.accentBorder}`
+                  : `${styles.cardBg} ${styles.cardTextMuted} ${styles.cardBorder}`
+              }`}
+            >
+              {t(v.labelKey)}
+            </button>
+          ))}
+          {/* 研究模式 + 更多操作（历史版本/场景状态/删除）随场景加载后出现（404/403 态不渲染死按钮） */}
           {scenario && (
             <ScenarioHeaderActions
               scenarioId={scenario.id}
-              editActive={tab === 'definition'}
               researchActive={tab === 'research'}
               safety={fmt(scenario.actualSafetyIndex)}
               integrity={integrity}
               pending={evalRowCount(operationEval.data)}
               updated={formatTimestampSeconds(scenario.createdAt)}
-              onEditDefinition={() => switchTab('definition')}
               onResearchMode={enterResearchMode}
+              onDeleteRequest={() => setDeleteOpen(true)}
+              deleting={deleting}
             />
-          )}
-          {/*
-            删除场景（2026-11-25 用户要求）：危险操作，必走 ConfirmDialog；
-            仅在场景已成功加载（scenario 非空）时可点，加载/404/403 态不渲染死按钮。
-            2026-11-27 用户裁决：原「场景配置」按钮摘除，能力迁至 L1「场景引擎配置」页。
-          */}
-          {scenario && (
-            <button
-              type="button"
-              onClick={() => setDeleteOpen(true)}
-              disabled={deleting}
-              className={`inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded border cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${styles.dangerBg} ${styles.dangerText} ${styles.dangerBorder}`}
-            >
-              <Trash2 size={12} />
-              {t('workspace.l2.delete')}
-            </button>
           )}
         </div>
       </div>
@@ -264,7 +273,31 @@ export default function WorkbenchScenarioDetail() {
             2026-11-24：Tab 栏摘除，运行面直出。「编辑场景定义」为运行面上的次级文字入口
             （?tab=definition），保证绑定/成功标准仍可维护——摘按钮不等于摘能力。
           */}
-          {tab === 'definition' ? (
+          {tab === 'overview' ? (
+            <OverviewTab
+              scenarioId={scenario.id}
+              scenarioName={scenario.name}
+              businessGoal={scenario.businessGoal || scenario.description}
+              status={scenario.status}
+              definition={definition}
+              bindings={{
+                datasets: ((definition?.bindings?.datasets as string[]) ?? []),
+                objectTypes: ((definition?.bindings?.objectTypes as string[]) ?? []),
+                knowledgeBases: ((definition?.bindings?.knowledgeBases as string[]) ?? []),
+                aiAgents: ((definition?.bindings?.aiAgents as string[]) ?? []),
+                securityPolicies: ((definition?.bindings?.securityPolicies as string[]) ?? []),
+                interfaces: ((definition?.bindings?.interfaces as string[]) ?? []),
+              }}
+              onGoDefinition={() => switchTab('definition')}
+              onGoRun={() => switchTab('run')}
+            />
+          ) : tab === 'review' ? (
+            <ReviewTab scenarioId={scenario.id} />
+          ) : tab === 'decisions' ? (
+            /* 2026-12-07 二次裁决：决策与行动并入 tab，与其它 tab 打开方式一致；
+               渲染既有 L3 页组件（decisions.tsx 默认导出），旧 /decisions 路由保持等价可达。 */
+            <WorkbenchDecisions embeddedScenarioId={scenario.id} />
+          ) : tab === 'definition' ? (
             <>
               <div className="px-4 pt-3">
                 <button

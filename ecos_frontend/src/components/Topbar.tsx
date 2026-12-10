@@ -13,6 +13,7 @@ import { useTheme, ThemeId } from "./ThemeContext";
 import { fetchUserSecurityProfile, updateUserSecurityProfile } from "../api";
 import { getUserIdentity, getUserInitials, performLogout } from "../services/auth";
 import ConfirmDialog from "./common/ConfirmDialog";
+import WorkbenchContextChip from "./workbench-shell/WorkbenchContextChip";
 
 interface Tab {
   id: string;
@@ -305,6 +306,8 @@ export default function Topbar({
             </span>
           </React.Fragment>
         ))}
+        {/* 2026-12-07 A 批：跨台「返回场景」上下文 chip（无 ctx 时不渲染） */}
+        <WorkbenchContextChip />
       </div>
 
       {/* Center Box: Palantir-style Workspace Tabs */}

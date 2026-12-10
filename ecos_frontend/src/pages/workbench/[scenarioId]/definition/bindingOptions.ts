@@ -46,6 +46,32 @@ export type BindingGroupKey =
   | 'securityPolicies'
   | 'interfaces';
 
+/**
+ * 每个绑定组「来源工作台」元数据（2026-12-07 B 批）：
+ * badge 显示该组资产由哪个工作台供给；route 为「去来源工作台」拉式深链目标
+ * （携带 ctx 上下文由 contextParams.buildContextLink 统一附加）。
+ * 纯前端静态映射，不改任何取数逻辑；route='' 表示无真实来源页（interfaces）。
+ */
+export interface AssetSourceMeta {
+  /** 来源徽标的 i18n key（workspace.picker.source.*） */
+  badgeKey: string;
+  /** 来源工作台路由（不含 ctx 参数；空串=无来源页，不渲染深链） */
+  route: string;
+}
+
+export const ASSET_SOURCE_META: Record<BindingGroupKey, AssetSourceMeta> = {
+  datasets: { badgeKey: 'workspace.picker.source.data', route: '/data-workbench?tab=data-assets' },
+  objectTypes: { badgeKey: 'workspace.picker.source.ontology', route: '/ontology_workbench' },
+  knowledgeBases: { badgeKey: 'workspace.picker.source.knowledge', route: '/knowledge_view?page=assets' },
+  knowledgeArticles: { badgeKey: 'workspace.picker.source.knowledge', route: '/knowledge_view?page=assets' },
+  cognitiveAssets: { badgeKey: 'workspace.picker.source.knowledge', route: '/knowledge_view?page=cognitive_asset' },
+  ruleSets: { badgeKey: 'workspace.picker.source.knowledge', route: '/knowledge_view?page=rules' },
+  pipelines: { badgeKey: 'workspace.picker.source.ai', route: '/ai-workbench?tab=orchestration' },
+  aiAgents: { badgeKey: 'workspace.picker.source.ai', route: '/ai-workbench?tab=chatbotStudio' },
+  securityPolicies: { badgeKey: 'workspace.picker.source.security', route: '/security-center' },
+  interfaces: { badgeKey: 'workspace.picker.source.none', route: '' },
+};
+
 /** 单个候选：value 是入库的 targetId，label 是用户看到的名字。 */
 export interface BindingOption {
   value: string;

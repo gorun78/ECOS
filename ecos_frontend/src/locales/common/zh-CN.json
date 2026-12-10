@@ -944,5 +944,7 @@
   "topbar.user.email.placeholder": "例如 name@company.com",
   "topbar.user.securityNotice": "安全等级 / 沙盒开关将写入后端安全档案，保存前需二次确认；此处修改不等于变更全局策略。",
   "topbar.user.workstation.placeholder": "例如 WS-AOC-03",
-  "common.retry": "重试"
+  "common.retry": "重试",
+  "topbar.ctx.return": "返回场景",
+  "topbar.ctx.return_hint": "回到发起本次跳转的场景工作区"
 }

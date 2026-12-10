@@ -26,8 +26,11 @@ import ActionFormPanel from './decisions/ActionFormPanel';
 import DecisionBoardPanel from './decisions/DecisionBoardPanel';
 import OutcomeQuadView from './decisions/OutcomeQuadView';
 
-export default function WorkbenchDecisions() {
-  const { scenarioId = '' } = useParams<{ scenarioId: string }>();
+export default function WorkbenchDecisions({ embeddedScenarioId }: { embeddedScenarioId?: string } = {}) {
+  const { scenarioId: routeScenarioId = '' } = useParams<{ scenarioId: string }>();
+  // 2026-12-07 二次裁决：本组件同时被 L3 路由（/decisions）与 L2 tab（?tab=decisions）复用，
+  // 嵌入时由父级直接传 scenarioId（此时无路由参数可用）。
+  const scenarioId = embeddedScenarioId ?? routeScenarioId;
   const [searchParams] = useSearchParams();
   const runId = searchParams.get('runId') ?? '';
   const { styles } = useTheme();
@@ -38,15 +41,17 @@ export default function WorkbenchDecisions() {
 
   return (
     <div className={`flex-1 flex flex-col overflow-y-auto ${styles.appBg} ${styles.appText}`}>
-      {/* Header + back（与 forecast.tsx 同构，L3 一致性） */}
+      {/* Header + back（与 forecast.tsx 同构，L3 一致性）；嵌入 L2 tab 时不渲染「返回」——tab 条已承担导航 */}
       <div className={`p-4 ${styles.cardBg} border-b ${styles.cardBorder} shrink-0`}>
-        <Link
-          to={`/workbench/${scenarioId}`}
-          className={`inline-flex items-center gap-1 text-xs font-bold px-2 py-1 rounded border cursor-pointer mb-2 ${styles.cardBg} ${styles.cardTextMuted} ${styles.cardBorder}`}
-        >
-          <ArrowLeft size={12} />
-          {t('workspace.l3.back')}
-        </Link>
+        {!embeddedScenarioId && (
+          <Link
+            to={`/workbench/${scenarioId}`}
+            className={`inline-flex items-center gap-1 text-xs font-bold px-2 py-1 rounded border cursor-pointer mb-2 ${styles.cardBg} ${styles.cardTextMuted} ${styles.cardBorder}`}
+          >
+            <ArrowLeft size={12} />
+            {t('workspace.l3.back')}
+          </Link>
+        )}
         <div className="flex items-center gap-2 flex-wrap">
           <h1 className={`text-lg font-bold tracking-tight ${styles.appText} flex items-center gap-2`}>
             <Gavel size={16} className={styles.infoText} />

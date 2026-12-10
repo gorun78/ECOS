@@ -1,13 +1,21 @@
 /**
- * 场景定义页（场景工作台简化 v0.3，2026-11-23 补全为「单页定义全部要素」）。
+ * 场景定义页（2026-12-07 交互重构批）——从 431 行单列长表单重构为「三区连续编辑 + 粘性步骤轨」。
  *
- * <p>业务语义四段：基本信息（含成功标准） → 数据/知识/能力/安全绑定 → 版本与发布。
- * 绑定在此直接增删、随保存一并落库（PUT 全量替换语义），不再需要去别处补齐。
- * 页头右侧是「场景上下文构建」——把当前定义的真实绑定作为权威源清单构建运行上下文包。
- * 发布按钮先落盘再发布，避免「改完直接发布」丢改动。</p>
+ * <p>设计问题（重构前实测）：</p>
+ * <ol>
+ *   <li>基本信息/八组绑定/版本发布平铺成一列，滚动 400+ 行无定位锚点；</li>
+ *   <li>保存与发布按钮沉在页面最底，改完上面的字段要回滚全页才能提交；</li>
+ *   <li>「还差什么才能发布」完全隐含——用户只能点发布后从报错里猜。</li>
+ * </ol>
+ *
+ * <p>重构后结构：粘性步骤轨（三区锚点 + 就绪清单 + 常驻保存/发布）
+ * → 区1 目标与范围 → 区2 资源装配（三层聚类）→ 区3 版本与发布。</p>
+ *
+ * <p><b>不做分步向导</b>：三区为连续滚动，"跳转"只是锚点滚动，全部控件始终挂载——
+ * 保证 E2E 选择器契约（组名 aria-label、保存/发布按钮名）与跨区对照阅读都不受破坏。</p>
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, GitBranch, Plus, RefreshCw, Save, Send, Workflow, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, GitBranch, Save, Send, Workflow } from 'lucide-react';
 import { useLanguage } from '../../../../components/LanguageContext';
 import { useTheme } from '../../../../components/ThemeContext';
 import { useMediaQuery } from '../../../../hooks/useMediaQuery';
@@ -16,6 +24,11 @@ import { saveScenarioDefinition, publishScenarioDefinition } from '../../../../s
 import { showToastGlobal } from '../../../../components/common/Toast';
 import ScenarioContextBuilder from './ScenarioContextBuilder';
 import { loadBindingOptions, type BindingGroupKey, type BindingOptionsState } from './bindingOptions';
+import DefinitionAssetsSection from './DefinitionAssetsSection';
+import DefinitionGoalSection from './DefinitionGoalSection';
+import DefinitionWizardNav, { type DefZoneKey, type ReadinessItem } from './DefinitionWizardNav';
+import AssetPickerDialog from './AssetPickerDialog';
+import AssetPreviewDrawer from './AssetPreviewDrawer';
 
 interface Props {
   scenarioId: string;
@@ -44,6 +57,18 @@ const GROUPS: Array<{ key: BindingGroupKey; labelKey: string; hintKey: string }>
 function safeMap(def: DefinitionVO | null): Record<string, string[]> {
   return (def?.bindings ?? {}) as Record<string, string[]>;
 }
+
+/**
+ * 上游缺失边 → 「去修复」目标页（2026-12-07 A 批，纯前端映射）。
+ * 词表来源（实读后端 `ScenarioBindingLinkService.ALLOWED_LINK_TYPES`）：
+ * MAPPING / EXTRACTION / COGNITION / GOVERN / EXPOSE 五值。
+ * 保守原则：只给有真实修复页的三型映射，GOVERN/EXPOSE 及未知值一律不渲染链接（禁猜）。
+ */
+const UPSTREAM_FIX_ROUTES: Record<string, { route: string; focus: BindingGroupKey }> = {
+  MAPPING: { route: '/ontology_workbench?view=object', focus: 'datasets' }, // 数据↔本体映射：本体台对象视图
+  EXTRACTION: { route: '/knowledge_view?page=govern', focus: 'knowledgeBases' }, // 本体→知识抽取：知识台治理页
+  COGNITION: { route: '/ai-workbench?tab=chatbotStudio', focus: 'aiAgents' }, // 知识→智能体：AI 台智能体页
+};
 
 /** 分组 key → 后端 BindingType 八值（与 ScenarioService.BINDING_ENDPOINTS 逐字对齐）。 */
 const BINDING_TYPE_BY_GROUP: Record<BindingGroupKey, string> = {
@@ -106,12 +131,13 @@ export default function DefinitionTab({ scenarioId, definition, onSaved, onPubli
   const [showVersions, setShowVersions] = useState(false);
   /** 绑定编辑态：与 definition 同步，保存时随定义一并提交（PUT 全量替换语义）。 */
   const [bindingState, setBindingState] = useState<Record<BindingGroupKey, string[]>>(emptyBindingState);
-  /** 每个分组的新增输入框草稿（受控，回车/按钮提交到 bindingState）。 */
-  const [bindingDraft, setBindingDraft] = useState<Record<BindingGroupKey, string>>(() => {
-    const init = {} as Record<BindingGroupKey, string>;
-    GROUPS.forEach((g) => { init[g.key] = ''; });
-    return init;
-  });
+  /** 当前打开选择器的分组（null=未打开）。 */
+  const [pickerGroup, setPickerGroup] = useState<BindingGroupKey | null>(null);
+  /** 只读预览目标（分组+资产 id；null=未打开）。 */
+  const [preview, setPreview] = useState<{ group: BindingGroupKey; value: string } | null>(null);
+  /** 2026-12-07 重构批：步骤轨当前所在区（滚动联动）。 */
+  const [activeZone, setActiveZone] = useState<DefZoneKey>('goal');
+  const rootRef = useRef<HTMLDivElement>(null);
 
   /**
    * 八类绑定候选清单（方案 A：下拉选择取代「凭记忆手输 ID」）。
@@ -163,14 +189,60 @@ export default function DefinitionTab({ scenarioId, definition, onSaved, onPubli
   const upstream = definition?.upstream;
   const missing = upstream?.missingEdges ?? [];
 
-  const addBinding = (key: BindingGroupKey) => {
-    const raw = (bindingDraft[key] ?? '').trim();
+  const totalBound = useMemo(
+    () => GROUPS.reduce((n, g) => n + (bindingState[g.key]?.length ?? 0), 0),
+    [bindingState],
+  );
+  const criteriaCount = useMemo(
+    () => criteriaText.split('\n').map((s) => s.trim()).filter(Boolean).length,
+    [criteriaText],
+  );
+
+  /**
+   * 发布就绪清单。阻断项刻意只保留「名称必填」（后端发布并不要求成功标准/绑定，
+   * 若在前端硬拦会破坏正式演练 E2E 的 200 断言）；其余为建议项。
+   */
+  const readiness: ReadinessItem[] = useMemo(() => [
+    { key: 'name', labelKey: 'workspace.def.readiness.name', done: name.trim().length > 0, blocking: true },
+    { key: 'criteria', labelKey: 'workspace.def.readiness.criteria', done: criteriaCount > 0, blocking: false },
+    { key: 'assets', labelKey: 'workspace.def.readiness.assets', done: totalBound > 0, blocking: false },
+    { key: 'upstream', labelKey: 'workspace.def.readiness.upstream', done: missing.length === 0, blocking: false },
+  ], [name, criteriaCount, totalBound, missing.length]);
+
+  // 滚动联动：区头进入视口上部 → 高亮对应步骤（只读观察，不劫持滚动）
+  useEffect(() => {
+    const root = rootRef.current?.closest('[data-l2-scroll]') as Element | null;
+    const sections = (['goal', 'assets', 'publish'] as DefZoneKey[])
+      .map((z) => document.getElementById(`def-zone-${z}`))
+      .filter(Boolean) as HTMLElement[];
+    if (sections.length === 0) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.filter((e) => e.isIntersecting);
+        if (visible.length === 0) return;
+        const topMost = visible.reduce((a, b) => (a.boundingClientRect.top <= b.boundingClientRect.top ? a : b));
+        const zone = (topMost.target.id || '').replace('def-zone-', '') as DefZoneKey;
+        if (zone) setActiveZone(zone);
+      },
+      { root, rootMargin: '-80px 0px -60% 0px', threshold: 0 },
+    );
+    sections.forEach((s) => io.observe(s));
+    return () => io.disconnect();
+  }, []);
+
+  const jumpToZone = (zone: DefZoneKey) => {
+    setActiveZone(zone);
+    document.getElementById(`def-zone-${zone}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  /** 选择器确认即入绑定（同值幂等，禁重复）。 */
+  const addBinding = (key: BindingGroupKey, value: string) => {
+    const raw = value.trim();
     if (!raw) return;
     setBindingState((prev) => {
       if (prev[key].includes(raw)) return prev;
       return { ...prev, [key]: [...prev[key], raw] };
     });
-    setBindingDraft((prev) => ({ ...prev, [key]: '' }));
   };
 
   const removeBinding = (key: BindingGroupKey, target: string) => {
@@ -180,9 +252,9 @@ export default function DefinitionTab({ scenarioId, definition, onSaved, onPubli
   /**
    * 定义保存体（Publish 前也复用：避免「改完绑定直接发布」丢失改动）。
    *
-   * <p><b>必须提交全部八类绑定</b>（不只是可编辑的五类）：后端 `bindings` 是全量替换语义，
-   * 只提交 GROUPS 会把 aiAgents/securityPolicies/interfaces 三类历史绑定静默清空——
-   * 那是数据丢失而非「移除入口」。UI 不再提供这三类的编辑入口，但它们已存的值
+   * <p><b>必须提交全部八类绑定</b>（不只是可编辑的八类入口组）：后端 `bindings` 是全量替换语义，
+   * 只提交 GROUPS 会把 securityPolicies/interfaces 历史绑定静默清空——
+   * 那是数据丢失而非「移除入口」。UI 不提供这两类的编辑入口，但它们已存的值
    * 原样带回，保证「移除入口」不等于「删数据」。</p>
    */
   const buildPayload = () => ({
@@ -232,157 +304,61 @@ export default function DefinitionTab({ scenarioId, definition, onSaved, onPubli
   };
 
   return (
-    <div className="p-4 space-y-4">
-      {/* 页头：左侧标题，右侧「场景上下文构建」（构建场景运行所需上下文包） */}
+    <div ref={rootRef} className="p-4 space-y-4">
+      {/* 页头：标题 + 场景上下文构建（构建场景运行所需上下文包） */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h2 className={`text-sm font-extrabold ${styles.cardText}`}>{t('workspace.def.title')}</h2>
         <ScenarioContextBuilder scenarioId={scenarioId} definition={definition} />
       </div>
 
-      {/* 基本信息 */}
-      <section className={`${styles.cardBg} border ${styles.cardBorder} rounded-lg p-4`}>
-        <h3 className={`text-sm font-bold ${styles.cardText} mb-3`}>{t('workspace.def.basic.title')}</h3>
-        <div className={`grid gap-3 ${isMobile ? 'grid-cols-1' : 'grid-cols-2'}`}>
-          <label className="space-y-1">
-            <span className={`text-xs ${styles.cardTextMuted}`}>{t('workspace.def.basic.name')}</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} className={`w-full text-xs rounded border px-2.5 py-1.5 ${styles.inputBg} ${styles.inputBorder} ${styles.inputText}`} />
-          </label>
-          <label className="space-y-1">
-            <span className={`text-xs ${styles.cardTextMuted}`}>{t('workspace.def.basic.department')}</span>
-            <input value={department} onChange={(e) => setDepartment(e.target.value)} className={`w-full text-xs rounded border px-2.5 py-1.5 ${styles.inputBg} ${styles.inputBorder} ${styles.inputText}`} />
-          </label>
-          <label className="space-y-1">
-            <span className={`text-xs ${styles.cardTextMuted}`}>{t('workspace.def.basic.goal')}</span>
-            <input value={businessGoal} onChange={(e) => setBusinessGoal(e.target.value)} className={`w-full text-xs rounded border px-2.5 py-1.5 ${styles.inputBg} ${styles.inputBorder} ${styles.inputText}`} />
-          </label>
-          <label className="space-y-1">
-            <span className={`text-xs ${styles.cardTextMuted}`}>{t('workspace.def.basic.priority')}</span>
-            <select value={priority} onChange={(e) => setPriority(e.target.value)} className={`w-full text-xs rounded border px-2.5 py-1.5 ${styles.inputBg} ${styles.inputBorder} ${styles.inputText}`}>
-              {['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].map((p) => <option key={p} value={p}>{t(`workspace.def.priority.${p}`)}</option>)}
-            </select>
-          </label>
-          <label className="space-y-1 col-span-full">
-            <span className={`text-xs ${styles.cardTextMuted}`}>{t('workspace.def.basic.description')}</span>
-            <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className={`w-full text-xs rounded border px-2.5 py-1.5 ${styles.inputBg} ${styles.inputBorder} ${styles.inputText}`} />
-          </label>
-          <label className="space-y-1 col-span-full">
-            <span className={`text-xs ${styles.cardTextMuted}`}>{t('workspace.def.basic.criteria')}</span>
-            <textarea
-              value={criteriaText}
-              onChange={(e) => setCriteriaText(e.target.value)}
-              rows={3}
-              placeholder={t('workspace.def.basic.criteria_ph')}
-              className={`w-full text-xs rounded border px-2.5 py-1.5 ${styles.inputBg} ${styles.inputBorder} ${styles.inputText}`}
-            />
-          </label>
-        </div>
-      </section>
+      {/* 粘性步骤轨：三区锚点 + 就绪清单 + 常驻保存/发布（重构批核心） */}
+      <DefinitionWizardNav
+        activeZone={activeZone}
+        readiness={readiness}
+        bindingCount={totalBound}
+        saving={saving}
+        publishing={publishing}
+        onJump={jumpToZone}
+        onSave={save}
+        onPublish={publish}
+      />
 
-      {/* 数据 / 知识 / 能力 / 安全 —— 绑定在此直接增删，保存即落库 */}
-      <section className={`${styles.cardBg} border ${styles.cardBorder} rounded-lg p-4`}>
-        <h3 className={`text-sm font-bold ${styles.cardText} mb-3`}>{t('workspace.def.data.title')}</h3>
-        <div className="space-y-4">
-          {GROUPS.map((g) => {
-            const items = bindingState[g.key] ?? [];
-            const opt = options?.[g.key];
-            const loading = optionsLoading || (opt?.loading ?? false);
-            const candidates = (opt?.items ?? []).filter((o) => !items.includes(o.value));
-            const selectable = candidates.length > 0;
-            return (
-              <div key={g.key}>
-                <div className="flex items-center justify-between mb-1">
-                  <span className={`text-xs font-semibold ${styles.cardText}`}>{t(g.labelKey)}</span>
-                  <span className={`text-[10px] ${styles.cardTextMuted}`}>{items.length}</span>
-                </div>
-                <p className={`text-[11px] ${styles.cardTextMuted} mb-2`}>{t(g.hintKey)}</p>
-                <div className="flex items-center gap-1.5 mb-2">
-                  {selectable ? (
-                    <select
-                      value={bindingDraft[g.key] ?? ''}
-                      onChange={(e) => setBindingDraft((prev) => ({ ...prev, [g.key]: e.target.value }))}
-                      disabled={loading}
-                      aria-label={t(g.labelKey)}
-                      className={`flex-1 min-w-0 text-xs rounded border px-2.5 py-1.5 ${styles.inputBg} ${styles.inputBorder} ${styles.inputText}`}
-                    >
-                      <option value="">{t('workspace.def.binding_select_ph')}</option>
-                      {candidates.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.hint ? `${o.label} · ${o.hint}` : o.label}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <div
-                      className={`flex-1 min-w-0 text-[11px] rounded border px-2.5 py-1.5 ${styles.inputBg} ${styles.inputBorder} ${styles.cardTextMuted}`}
-                      role="status"
-                    >
-                      {loading
-                        ? t('workspace.def.binding_loading')
-                        : opt?.error
-                          ? t('workspace.def.binding_load_failed', { msg: opt.error })
-                          : (opt?.emptyReason ?? t('workspace.def.binding_none'))}
-                    </div>
-                  )}
-                  {/* 候选为空/出错时给重试（不把失败伪装成「没有数据」） */}
-                  {!loading && !selectable && (
-                    <button
-                      type="button"
-                      onClick={() => reloadOptions()}
-                      aria-label={t('workspace.def.binding_reload')}
-                      className={`shrink-0 p-1.5 rounded border cursor-pointer ${styles.cardBg} ${styles.accentText} ${styles.accentBorder}`}
-                    >
-                      <RefreshCw size={11} />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => addBinding(g.key)}
-                    disabled={!(bindingDraft[g.key] ?? '').trim()}
-                    className={`shrink-0 inline-flex items-center gap-1 px-2 py-1.5 rounded border text-[11px] font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${styles.cardBg} ${styles.accentText} ${styles.accentBorder}`}
-                  >
-                    <Plus size={11} />
-                    {t('workspace.def.binding_add')}
-                  </button>
-                </div>
-                {items.length === 0 ? (
-                  <div className={`text-xs ${styles.cardTextMuted} border border-dashed ${styles.cardBorder} rounded p-3`}>
-                    {t('workspace.def.empty')}
-                  </div>
-                ) : (
-                  <ul className="space-y-1">
-                    {items.map((id) => (
-                      <li key={id} className={`flex items-center justify-between gap-2 text-xs ${styles.cardText} font-mono border ${styles.cardBorder} rounded px-2 py-1`}>
-                        <span className="break-all">{id}</span>
-                        <button
-                          type="button"
-                          onClick={() => removeBinding(g.key, id)}
-                          aria-label={t('workspace.def.binding_remove')}
-                          className={`shrink-0 p-0.5 rounded cursor-pointer ${styles.cardTextMuted} hover:opacity-70`}
-                        >
-                          <X size={12} />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            );
-          })}
-        </div>
-        {missing.length > 0 && (
-          <div className={`mt-3 text-xs ${styles.warningBg} ${styles.warningText} ${styles.warningBorder} rounded p-2`}>
-            <div className="font-bold mb-1">{t('workspace.def.upstream.title')}</div>
-            <ul className="space-y-1">
-              {missing.map((m, i) => (
-                <li key={i}>{t('workspace.def.upstream.item', { type: m.type, reason: m.reason ?? '' })}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </section>
+      {/* 区 1：目标与范围 */}
+      <DefinitionGoalSection
+        isMobile={isMobile}
+        name={name}
+        department={department}
+        businessGoal={businessGoal}
+        priority={priority}
+        description={description}
+        criteriaText={criteriaText}
+        onChange={{
+          name: setName,
+          department: setDepartment,
+          businessGoal: setBusinessGoal,
+          priority: setPriority,
+          description: setDescription,
+          criteriaText: setCriteriaText,
+        }}
+      />
 
-      {/* 版本与发布 */}
-      <section className={`${styles.cardBg} border ${styles.cardBorder} rounded-lg p-4`}>
+      {/* 区 2：资源装配（三层聚类 + 上游缺口先行） */}
+      <DefinitionAssetsSection
+        scenarioId={scenarioId}
+        groups={GROUPS}
+        bindingState={bindingState}
+        options={options}
+        optionsLoading={optionsLoading}
+        missing={missing}
+        fixRoutes={UPSTREAM_FIX_ROUTES}
+        onOpenPicker={setPickerGroup}
+        onReload={reloadOptions}
+        onRemove={removeBinding}
+        onPreview={(group, value) => setPreview({ group, value })}
+      />
+
+      {/* 区 3：版本与发布 */}
+      <section id="def-zone-publish" className={`${styles.cardBg} border ${styles.cardBorder} rounded-lg p-4 scroll-mt-24`}>
         <div className="flex items-center justify-between mb-3">
           <h3 className={`text-sm font-bold ${styles.cardText}`}>{t('workspace.def.version.title')}</h3>
           <button
@@ -438,6 +414,35 @@ export default function DefinitionTab({ scenarioId, definition, onSaved, onPubli
           {t('workspace.def.publish_hint')}
         </p>
       </section>
+
+      {/* 资产选择器（打开时挂载；候选来自 loadBindingOptions 单源） */}
+      {pickerGroup && (() => {
+        const g = GROUPS.find((x) => x.key === pickerGroup);
+        return (
+          <AssetPickerDialog
+            open
+            group={pickerGroup}
+            title={g ? t(g.labelKey) : pickerGroup}
+            scenarioId={scenarioId}
+            options={options?.[pickerGroup]}
+            excludeValues={bindingState[pickerGroup] ?? []}
+            fullScreen={isMobile}
+            onClose={() => setPickerGroup(null)}
+            onPick={(value) => { addBinding(pickerGroup, value); setPreview({ group: pickerGroup, value }); }}
+            onReload={reloadOptions}
+          />
+        );
+      })()}
+
+      {/* 已绑定资产只读预览（数据/本体真实详情；其余诚实降级+深链） */}
+      {preview && (
+        <AssetPreviewDrawer
+          group={preview.group}
+          value={preview.value}
+          scenarioId={scenarioId}
+          onClose={() => setPreview(null)}
+        />
+      )}
     </div>
   );
 }

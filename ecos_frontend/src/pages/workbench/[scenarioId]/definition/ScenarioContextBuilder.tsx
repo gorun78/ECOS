@@ -58,8 +58,11 @@ function pickBlueprint(definition: DefinitionVO | null): ScenarioBlueprintVO | n
 function assetsFromBindings(definition: DefinitionVO | null): ContextSourceRefInput[] {
   const bindings = (definition?.bindings ?? {}) as Record<string, string[]>;
   const pairs: Array<{ key: string; sourceType: string }> = [
-    { key: 'datasets', sourceType: 'DATA_ASSET' },
+    // 2026-12-09 上下文方案：数据资产退出上下文（数据经本体派生 ONTOLOGY_DATA 获取）；
+    // ruleSets→RULE（规则知识，后端 RuleContextSourceReader 承接）。
     { key: 'objectTypes', sourceType: 'ONTOLOGY' },
+    { key: 'objectTypes', sourceType: 'ONTOLOGY_DATA' },
+    { key: 'ruleSets', sourceType: 'RULE' },
     // 场景定义侧绑定的是「知识库」而非单篇文章 ⇒ 用 KNOWLEDGE_BASE（按库聚合读版本）。
     // 早期误映射成 KNOWLEDGE 时，会把库 id 当文章 id 去读，后端恒 404。
     { key: 'knowledgeBases', sourceType: 'KNOWLEDGE_BASE' },

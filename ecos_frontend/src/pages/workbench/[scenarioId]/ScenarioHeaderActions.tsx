@@ -1,17 +1,19 @@
 /**
- * 工作台 L2 — 四按钮操作组（2026-11-27 用户要求；2026-11-27 二次裁决改为与「场景运行」
- * 在顶部工具条同排并行排列）。
+ * 工作台 L2 — 页头操作组（2026-12-07 用户裁决第 1/3 条重构）：
  *
- * <p>四枚按钮：场景编辑（切到定义面 `?tab=definition`）、历史版本（scenario-def 仓库
- * Git 提交列表）、场景状态（工具条内弹层，列出本页四项状态，更新时间到秒）、
- * 研究模式（切到 `?tab=research` 独立页，与场景运行互斥）。</p>
+ * <ul>
+ *   <li>「场景编辑」按钮<b>删除</b>——与视图条「场景定义」Tab 语义重复，只保留 Tab；</li>
+ *   <li>「历史版本 / 场景状态 / 删除场景」合并为最右侧单个「更多操作」下拉，
+ *       场景状态四项数值直接内联在面板里（打开即见，不再二次点击）；</li>
+ *   <li>「研究模式」保留为独立按钮（它是与运行平行的视图，不算管理操作）。</li>
+ * </ul>
  *
  * <p><b>如实宣称</b>：历史版本只走 `services/gitService.ts` 单通道（只传 repositoryId），
  * 按提交信息中的场景 id 过滤；仓库未就绪/请求失败时呈现后端 reason/message 或错误原文，
- * 不伪造提交记录。</p>
+ * 不伪造提交记录。删除确认弹窗仍由父级（index.tsx ConfirmDialog）承载。</p>
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Activity, FlaskConical, History, Pencil } from 'lucide-react';
+import { Activity, ChevronDown, FlaskConical, History, MoreHorizontal, Trash2 } from 'lucide-react';
 import { useLanguage } from '../../../components/LanguageContext';
 import { useTheme } from '../../../components/ThemeContext';
 import Modal from '../../../components/common/Modal';
@@ -38,8 +40,6 @@ export function formatTimestampSeconds(value?: string | null): string {
 
 export interface ScenarioHeaderActionsProps {
   scenarioId: string;
-  /** 当前是否已落在定义面（场景编辑按钮高亮态） */
-  editActive: boolean;
   /** 当前是否已落在研究模式页（研究模式按钮高亮态） */
   researchActive: boolean;
   safety: string;
@@ -47,35 +47,37 @@ export interface ScenarioHeaderActionsProps {
   pending: string;
   /** 最近更新时间（已格式化到秒） */
   updated: string;
-  onEditDefinition: () => void;
   onResearchMode: () => void;
+  /** 删除场景：交由父级打开确认弹窗（危险操作不经本组件直删） */
+  onDeleteRequest: () => void;
+  deleting: boolean;
 }
 
 export default function ScenarioHeaderActions({
   scenarioId,
-  editActive,
   researchActive,
   safety,
   integrity,
   pending,
   updated,
-  onEditDefinition,
   onResearchMode,
+  onDeleteRequest,
+  deleting,
 }: ScenarioHeaderActionsProps) {
   const { styles } = useTheme();
   const { t } = useLanguage();
-  const [statusOpen, setStatusOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const groupRef = useRef<HTMLDivElement | null>(null);
 
-  // 点击弹层外部/按 Esc 关闭场景状态
+  // 点击弹层外部/按 Esc 关闭下拉
   useEffect(() => {
-    if (!statusOpen) return;
+    if (!menuOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (groupRef.current && !groupRef.current.contains(e.target as Node)) setStatusOpen(false);
+      if (groupRef.current && !groupRef.current.contains(e.target as Node)) setMenuOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setStatusOpen(false);
+      if (e.key === 'Escape') setMenuOpen(false);
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -83,7 +85,7 @@ export default function ScenarioHeaderActions({
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [statusOpen]);
+  }, [menuOpen]);
 
   const idleBtn = `inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded border cursor-pointer ${styles.cardBg} ${styles.cardTextMuted} ${styles.cardBorder}`;
   const activeBtn = `inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded border cursor-pointer ${styles.accentBg} ${styles.accentSolidText} ${styles.accentBorder}`;
@@ -99,34 +101,6 @@ export default function ScenarioHeaderActions({
     <div ref={groupRef} className="flex items-center gap-1.5 relative">
       <button
         type="button"
-        onClick={onEditDefinition}
-        className={editActive ? activeBtn : idleBtn}
-      >
-        <Pencil size={12} />
-        {t('workspace.l2.act.edit')}
-      </button>
-
-      <button
-        type="button"
-        onClick={() => setVersionsOpen(true)}
-        className={idleBtn}
-      >
-        <History size={12} />
-        {t('workspace.l2.act.versions')}
-      </button>
-
-      <button
-        type="button"
-        onClick={() => setStatusOpen(v => !v)}
-        aria-expanded={statusOpen}
-        className={statusOpen ? activeBtn : idleBtn}
-      >
-        <Activity size={12} />
-        {t('workspace.l2.act.status')}
-      </button>
-
-      <button
-        type="button"
         onClick={onResearchMode}
         className={researchActive ? activeBtn : idleBtn}
       >
@@ -134,23 +108,66 @@ export default function ScenarioHeaderActions({
         {t('workspace.l2.act.research')}
       </button>
 
-      {statusOpen && (
+      {/* 最右：单一「更多操作」下拉（历史版本 / 场景状态 / 删除场景） */}
+      <button
+        type="button"
+        onClick={() => setMenuOpen((v) => !v)}
+        aria-expanded={menuOpen}
+        aria-haspopup="menu"
+        aria-label={t('workspace.l2.act.more')}
+        className={menuOpen ? activeBtn : idleBtn}
+      >
+        <MoreHorizontal size={12} />
+        {t('workspace.l2.act.more')}
+        <ChevronDown size={10} className={`transition-transform ${menuOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {menuOpen && (
         <div
-          role="dialog"
-          aria-label={t('workspace.l2.act.status')}
-          className={`absolute right-0 top-full mt-1 z-20 w-72 max-w-[calc(100vw-2rem)] rounded-lg border shadow-lg p-3 ${styles.cardBg} ${styles.cardBorder}`}
+          role="menu"
+          aria-label={t('workspace.l2.act.more')}
+          className={`absolute right-0 top-full mt-1 z-20 w-72 max-w-[calc(100vw-2rem)] rounded-lg border shadow-lg overflow-hidden ${styles.cardBg} ${styles.cardBorder}`}
         >
-          <div className={`text-[10px] font-bold uppercase mb-2 ${styles.cardTextMuted}`}>
-            {t('workspace.l2.status.title')}
+          {/* 历史版本 */}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => { setMenuOpen(false); setVersionsOpen(true); }}
+            className={`w-full flex items-center gap-2 px-3 py-2 text-xs font-bold cursor-pointer text-left ${styles.cardText} hover:opacity-80`}
+          >
+            <History size={12} className={styles.cardTextMuted} />
+            {t('workspace.l2.act.versions')}
+          </button>
+
+          {/* 场景状态：四项数值内联展示（打开即见） */}
+          <div className={`px-3 py-2 border-t ${styles.cardBorder}`}>
+            <div className={`flex items-center gap-1 text-[10px] font-bold uppercase mb-1.5 ${styles.cardTextMuted}`}>
+              <Activity size={10} />
+              {t('workspace.l2.status.title')}
+            </div>
+            <ul className="space-y-1">
+              {statusRows.map((row) => (
+                <li key={row.id} className="flex items-center justify-between gap-3">
+                  <span className={`text-[11px] ${styles.cardTextMuted}`}>{row.label}</span>
+                  <span className={`text-[11px] font-mono font-bold ${row.color}`}>{row.value}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-          <ul className="space-y-1.5">
-            {statusRows.map(row => (
-              <li key={row.id} className="flex items-center justify-between gap-3">
-                <span className={`text-[11px] font-bold ${styles.cardTextMuted}`}>{row.label}</span>
-                <span className={`text-[11px] font-mono font-bold ${row.color}`}>{row.value}</span>
-              </li>
-            ))}
-          </ul>
+
+          {/* 删除场景（危险项沉底，红字） */}
+          <div className={`border-t ${styles.cardBorder}`}>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={deleting}
+              onClick={() => { setMenuOpen(false); onDeleteRequest(); }}
+              className={`w-full flex items-center gap-2 px-3 py-2 text-xs font-bold cursor-pointer text-left disabled:opacity-50 disabled:cursor-not-allowed ${styles.dangerText}`}
+            >
+              <Trash2 size={12} />
+              {t('workspace.l2.delete')}
+            </button>
+          </div>
         </div>
       )}
 

@@ -57,6 +57,15 @@ export async function resolveSourceVersion(sourceType: string, sourceId: string)
         return pickVersion(await apiFetchData<unknown>(`${DATANET_ASSETS_BASE}/${enc}`));
       case 'ONTOLOGY':
         return pickVersion(await apiFetchData<unknown>(`${ONTOLOGY_ENTITIES}/${enc}`));
+      case 'RULE':
+        // 2026-12-09：规则知识版本（RuleContextSourceReader 同源：updatedAt epoch ms）
+        return pickVersion(await apiFetchData<unknown>(`${API_BASE}/v1/knowledge/rules/${enc}`));
+      case 'ONTOLOGY_DATA': {
+        // 数据面版本 = 读取时点（与 OntologyDataContextSourceReader 同口径）
+        const body = await apiFetchData<{ data?: unknown[]; total?: number }>(
+          `${API_BASE}/v1/ontology/data?objectTypeId=${enc}&page=1&size=1`);
+        return body && typeof body.total === 'number' ? new Date().toISOString() : null;
+      }
       case 'KNOWLEDGE':
         return pickVersion(await apiFetchData<unknown>(`${KNOWLEDGE_ARTICLES}/${enc}`));
       case 'KNOWLEDGE_BASE':
