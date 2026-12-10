@@ -65,6 +65,8 @@ public class ScenarioDefinitionService {
      * 但必须留 WARN 与审计证据。</p>
      */
     private final ObjectProvider<DesignAssetArchiver> archiverProvider;
+    /** 场景上下文缓存失效入口（2026-12-09 方案批次 C；可选装配，单测直构可为空）。 */
+    private final ObjectProvider<com.chinacreator.gzcm.workspace.scenario.ScenarioContextService> contextServiceProvider;
 
     private static final ObjectMapper ARCHIVE_MAPPER = new ObjectMapper();
 
@@ -73,7 +75,7 @@ public class ScenarioDefinitionService {
                                      ScenarioCompletenessService completenessService,
                                      CompletenessDataLoader completenessLoader,
                                      WorkspaceSecurityAudit audit) {
-        this(scenarioService, blueprintService, completenessService, completenessLoader, audit, null);
+        this(scenarioService, blueprintService, completenessService, completenessLoader, audit, null, null);
     }
 
     /** 双构造器时 Spring 必须靠注解选主（否则抛 No default constructor found / 歧义）。 */
@@ -83,13 +85,15 @@ public class ScenarioDefinitionService {
                                      ScenarioCompletenessService completenessService,
                                      CompletenessDataLoader completenessLoader,
                                      WorkspaceSecurityAudit audit,
-                                     ObjectProvider<DesignAssetArchiver> archiverProvider) {
+                                     ObjectProvider<DesignAssetArchiver> archiverProvider,
+                                     ObjectProvider<com.chinacreator.gzcm.workspace.scenario.ScenarioContextService> contextServiceProvider) {
         this.scenarioService = scenarioService;
         this.blueprintService = blueprintService;
         this.completenessService = completenessService;
         this.completenessLoader = completenessLoader;
         this.audit = audit;
         this.archiverProvider = archiverProvider;
+        this.contextServiceProvider = contextServiceProvider;
     }
 
     /** 聚合读：场景 + 绑定 + 版本列表 + 当前版本 + 上游就绪摘要。 */
@@ -147,6 +151,7 @@ public class ScenarioDefinitionService {
         audit.record("scenario_definition_save", scenarioId, Map.of("version", String.valueOf(
                 currentVersion(blueprintService.listVersions(scenarioId)))));
         log.info("场景定义已保存 scenario={} by={}", scenarioId, currentOperator());
+        invalidateContext(scenarioId);
         return result;
     }
 
@@ -352,6 +357,17 @@ public class ScenarioDefinitionService {
         return out;
     }
 
+    /** 上下文缓存失效（2026-12-09 方案批次 C）：定义变更后调用；失败只留 WARN，TTL 兜底。 */
+    private void invalidateContext(String scenarioId) {
+        try {
+            if (contextServiceProvider == null) return;
+            com.chinacreator.gzcm.workspace.scenario.ScenarioContextService ctx = contextServiceProvider.getIfAvailable();
+            if (ctx != null) ctx.invalidate(scenarioId);
+        } catch (RuntimeException e) {
+            log.warn("场景上下文失效失败（不阻断）: scenario={} err={}", scenarioId, e.getMessage());
+        }
+    }
+
     private BlueprintSaveDTO toBlueprintSave(String scenarioId, ScenarioDefinitionDTO dto, ScenarioSaveDTO scenario) {
         BlueprintSaveDTO bp = new BlueprintSaveDTO();
         bp.setScenarioId(scenarioId);
@@ -368,7 +384,14 @@ public class ScenarioDefinitionService {
         }
         bp.setGoalStatement(goal);
         bp.setSuccessCriteria(draft == null ? (dto == null ? null : dto.getSuccessCriteria()) : draft.getSuccessCriteria());
-        bp.setScope(draft == null ? (dto == null ? null : dto.getScope()) : draft.getScope());
+        // 2026-12-09 上下文方案批次 A：contextConfig 优先取 DTO 顶层字段（只增不改），
+        // 未提供时回退草稿 scope（兼容旧客户端把配置塞 scope 的形态）；两者都无则 null 不改动。
+        Map<String, Object> scope = draft == null ? (dto == null ? null : dto.getScope()) : draft.getScope();
+        if (dto != null && dto.getContextConfig() != null) {
+            scope = scope == null ? new LinkedHashMap<>() : new LinkedHashMap<>(scope);
+            scope.put("contextConfig", dto.getContextConfig());
+        }
+        bp.setScope(scope);
         bp.setDependencies(draft == null ? null : draft.getDependencies());
         bp.setCapabilities(draft == null ? null : draft.getCapabilities());
         bp.setRisks(draft == null ? null : draft.getRisks());

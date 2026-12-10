@@ -30,6 +30,15 @@ public class ScenarioDefinitionDTO {
     /** 绑定（null = 不改动；空列表 = 清空）。 */
     private List<ScenarioBindingItem> bindings;
 
+    /**
+     * 场景上下文来源配置（2026-12-09 上下文方案 批次 A，只增不改；null = 不改动）。
+     *
+     * <p>落点随定义版本（{@code blueprint.scope.contextConfig}，JSONB，不新建列）。
+     * 形如 {@code {sources:[{group,ids,required}],saveContextSnapshot:bool}}；
+     * group 取值 ONTOLOGY / ONTOLOGY_DATA / KNOWLEDGE(_BASE) / RULE / COGNITIVE（见方案 §4.1）。</p>
+     */
+    private Map<String, Object> contextConfig;
+
     /** 蓝图草稿内容（null = 不改动）。 */
     private BlueprintDraft blueprint;
 
@@ -99,6 +108,9 @@ public class ScenarioDefinitionDTO {
     public void setScope(Map<String, Object> scope) { this.scope = scope; }
     public List<String> getSuccessCriteria() { return successCriteria; }
     public void setSuccessCriteria(List<String> successCriteria) { this.successCriteria = successCriteria; }
+    public Map<String, Object> getContextConfig() { return contextConfig; }
+    public void setContextConfig(Map<String, Object> contextConfig) { this.contextConfig = contextConfig; }
+
     public List<ScenarioBindingItem> getBindings() { return bindings; }
     public void setBindings(List<ScenarioBindingItem> bindings) { this.bindings = bindings; }
     public BlueprintDraft getBlueprint() { return blueprint; }

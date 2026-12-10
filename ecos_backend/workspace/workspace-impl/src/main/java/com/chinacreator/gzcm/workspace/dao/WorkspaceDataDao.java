@@ -348,6 +348,54 @@ public class WorkspaceDataDao extends JdbcTemplateDaoSupport {
     }
 
     /** 只取场景 metrics JSONB 原文。 */
+    /**
+     * 场景上下文来源绑定（2026-12-09 方案批次 C）：只取上下文四组可映射类型。
+     * 数据资产（DATASET）不直接进上下文——数据经本体派生 ONTOLOGY_DATA（用户要求 ②）。
+     */
+    public List<Map<String, Object>> listScenarioContextBindings(String scenarioId) {
+        return jdbcTemplate.queryForList(
+            "SELECT binding_type, COALESCE(target_id, target_ref) AS target_id, target_ref " +
+            "FROM ecos_scenario_binding WHERE scenario_id = ? AND is_deleted = 0 " +
+            "  AND binding_type IN ('OBJECT_TYPE','ONTOLOGY','KNOWLEDGE_BASE','KNOWLEDGE_ARTICLE','RULE_SET','COGNITIVE_ASSET') " +
+            "ORDER BY binding_type, target_id",
+            scenarioId);
+    }
+
+    /** 场景当前定义版本号（蓝图最大 version；无蓝图返回 null）。 */
+    public String selectScenarioDefinitionVersion(String scenarioId) {
+        List<String> rows = jdbcTemplate.query(
+            "SELECT CAST(MAX(version) AS VARCHAR) FROM ecos_scenario_blueprint " +
+            "WHERE scenario_id = ? AND is_deleted = 0",
+            (rs, rowNum) -> rs.getString(1), scenarioId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /** 最新上下文快照的存储引用（定义期/运行期 artifact；无则空列表）。 */
+    public List<Map<String, Object>> findLatestContextSnapshot(String scenarioId) {
+        return jdbcTemplate.queryForList(
+            "SELECT storage_ref, artifact_type FROM ecos_scenario_run_artifact " +
+            "WHERE scenario_id = ? AND is_deleted = 0 " +
+            "  AND artifact_type IN ('CONTEXT_PACK_DEFINITION','CONTEXT_PACK_SNAPSHOT') " +
+            "ORDER BY create_time DESC LIMIT 1",
+            scenarioId);
+    }
+
+    /** 运行记录上下文锚点（2026-12-09 方案批次 D）：digest + 快照产物 id（均可空）。 */
+    public int updateRunContextAnchor(String runId, String contextDigest, String contextArtifactId) {
+        return jdbcTemplate.update(
+            "UPDATE ecos_scenario_run SET context_digest = ?, context_artifact_id = ? WHERE id = ?",
+            contextDigest, contextArtifactId, runId);
+    }
+
+    /** 某次运行某类产物最新 id（快照回链用；无则 null）。 */
+    public String findLatestArtifactId(String runId, String artifactType) {
+        List<String> rows = jdbcTemplate.query(
+            "SELECT id FROM ecos_scenario_run_artifact WHERE run_id = ? AND artifact_type = ? AND is_deleted = 0 " +
+            "ORDER BY create_time DESC LIMIT 1",
+            (rs, rowNum) -> rs.getString("id"), runId, artifactType);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
     public String selectScenarioMetrics(String id) {
         List<String> rows = jdbcTemplate.query(
             "SELECT metrics FROM ecos_business_scenario WHERE id = ?",

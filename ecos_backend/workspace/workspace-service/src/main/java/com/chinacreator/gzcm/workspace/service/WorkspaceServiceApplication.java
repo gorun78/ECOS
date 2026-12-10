@@ -55,6 +55,9 @@ import org.springframework.scheduling.annotation.EnableScheduling;
         // sysman.config.service — CognitiveConfig/OntologyConfig 等 controller 依赖的
         // SysConfigService（具体类），只扫 config 子包避开 sysman 主体 security 域
         "com.chinacreator.gzcm.sysman.config",
+        // sysman.cache — SysConfigCacheSettingsSource（RuntimeCacheManager 的配置源；
+        // 2026-12-09 场景上下文方案实修：缺此扫描则 settings() 恒 DISABLED，缓存永不生效）
+        "com.chinacreator.gzcm.sysman.cache",
         // engine.data.service — CopilotServiceImpl (ICopilotService impl)
         // 供 OntologyCopilotController 注入; 只扫 service 子包避开 data 域 controller
         "com.chinacreator.gzcm.engine.data.service",
