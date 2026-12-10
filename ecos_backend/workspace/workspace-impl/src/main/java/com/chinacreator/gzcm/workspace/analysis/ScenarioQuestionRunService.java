@@ -59,6 +59,8 @@ public class ScenarioQuestionRunService {
     private final ScenarioRunArtifactWriter artifactWriter;
     private final com.chinacreator.gzcm.workspace.scenario.WorkspaceSecurityAudit audit;
     private final RestTemplate llmRestTemplate;
+    /** 场景上下文生命周期服务（2026-12-09 方案批次 D：运行依托上下文，不重复加载）。 */
+    private final com.chinacreator.gzcm.workspace.scenario.ScenarioContextService contextService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
@@ -75,7 +77,8 @@ public class ScenarioQuestionRunService {
                                       com.chinacreator.gzcm.workspace.scenario.ScenarioRuleEvaluator ruleEvaluator,
                                       ScenarioRunArtifactWriter artifactWriter,
                                       com.chinacreator.gzcm.workspace.scenario.WorkspaceSecurityAudit audit,
-                                      @Qualifier("workspaceAipPipelineRest") RestTemplate llmRestTemplate) {
+                                      @Qualifier("workspaceAipPipelineRest") RestTemplate llmRestTemplate,
+                                      org.springframework.beans.factory.ObjectProvider<com.chinacreator.gzcm.workspace.scenario.ScenarioContextService> contextServiceProvider) {
         this.dao = dao;
         this.pipelineRunClient = pipelineRunClient;
         this.algorithmExecutionService = algorithmExecutionService;
@@ -83,6 +86,7 @@ public class ScenarioQuestionRunService {
         this.artifactWriter = artifactWriter;
         this.audit = audit;
         this.llmRestTemplate = llmRestTemplate;
+        this.contextService = contextServiceProvider == null ? null : contextServiceProvider.getIfAvailable();
         this.llmModel = firstNonBlank(System.getenv("ECOS_QRUN_LLM_MODEL"),
                 System.getenv("LLM_DEFAULT_MODEL"), "Qwen3.8-27B");
     }
@@ -282,6 +286,19 @@ public class ScenarioQuestionRunService {
         // 装配心智模型输入：问题 + 已确认假设 + 场景绑定的知识与数据资产 + 算法事实
         // （需求「装配获取心智模型需要的数据和知识资产」落在这三项上：模型拿到的不只是问题本身）
         KnowledgeContext modelCtx = loadKnowledgeContext(scenarioId, question);
+        // 2026-12-09 方案批次 D：解析场景上下文（缓存→快照→现场构建）；不可用如实降级不阻断
+        com.chinacreator.gzcm.workspace.scenario.ScenarioContextService.ResolvedContext scenarioCtx = null;
+        try {
+            if (contextService != null) {
+                scenarioCtx = contextService.resolve(scenarioId, "default");
+                if (scenarioCtx != null && "LIVE".equals(scenarioCtx.resolvedFrom()) && scenarioCtx.available()) {
+                    // 现场构建的包强制留快照（保证本次运行可复盘）
+                    artifactWriter.writeJson(runId, scenarioId, "CONTEXT_PACK_SNAPSHOT", scenarioCtx.packJson());
+                }
+            }
+        } catch (RuntimeException e) {
+            log.warn("场景运行：上下文解析失败（降级，不阻断）: scenario={} err={}", scenarioId, e.getMessage());
+        }
 
         // ── 规则求值（V367 批次 E）：绑定规则只读求值，结果进轨迹与 prompt ──
         List<Map<String, Object>> rules = new ArrayList<>();
@@ -320,7 +337,7 @@ public class ScenarioQuestionRunService {
         String ruleFacts = buildRuleFacts(rules);
 
         Map<String, Object> inputs = new LinkedHashMap<>();
-        inputs.put("prompt", buildModelPrompt(question, hypotheses, modelCtx, algorithmFacts, ruleFacts));
+        inputs.put("prompt", buildModelPrompt(question, hypotheses, modelCtx, algorithmFacts, ruleFacts, scenarioCtx));
         inputs.put("scenarioId", scenarioId);
         inputs.put("confirmedHypotheses", hypotheses == null ? List.of() : hypotheses);
         inputs.put("knowledgeBindings", modelCtx.bindings());
@@ -341,6 +358,11 @@ public class ScenarioQuestionRunService {
             context.put("scenarioId", scenarioId);
             context.put("confirmedHypotheses", hypotheses == null ? List.of() : hypotheses);
             context.put("algorithmFacts", algorithmFacts);
+            // 2026-12-09 方案批次 D：智能体拿到与心智模型同一份上下文锚点（digest 单一事实）
+            if (scenarioCtx != null && scenarioCtx.available()) {
+                context.put("contextDigest", scenarioCtx.contextDigest());
+                context.put("contextResolvedFrom", scenarioCtx.resolvedFrom());
+            }
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("message", inputs.get("prompt"));
             payload.put("context", context);
@@ -403,6 +425,16 @@ public class ScenarioQuestionRunService {
         // ── 产物留档（V367 批次 F）：算法结果与执行轨迹各一份，失败不阻断 ──
         artifactWriter.writeJson(runId, scenarioId, "ALGORITHM_RESULT", algorithmResult);
         artifactWriter.writeJson(runId, scenarioId, "EXEC_TRACE", trace);
+
+        // 2026-12-09 方案批次 D：运行记录绑定上下文锚点（digest + 快照产物；失败不阻断主链路）
+        try {
+            if (scenarioCtx != null && scenarioCtx.available()) {
+                String snapId = dao.findLatestArtifactId(runId, "CONTEXT_PACK_SNAPSHOT");
+                dao.updateRunContextAnchor(runId, scenarioCtx.contextDigest(), snapId);
+            }
+        } catch (RuntimeException e) {
+            log.warn("场景运行：上下文锚点写入失败（不阻断）: run={} err={}", runId, e.getMessage());
+        }
 
         // ── 审计留痕（不落正文）：执行载体 / 算法状态 / 降级 ──
         try {
@@ -793,34 +825,12 @@ public class ScenarioQuestionRunService {
     }
 
     private static String buildModelPrompt(String question, List<Map<String, Object>> hypotheses,
-                                           KnowledgeContext ctx, String algorithmFacts, String ruleFacts) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("问题：").append(question).append('\n');
-        if (hypotheses != null && !hypotheses.isEmpty()) {
-            sb.append("已确认的假设与信念：\n");
-            for (Map<String, Object> h : hypotheses) {
-                Object text = h.get("text");
-                Object confirmed = h.get("confirmed");
-                if (text != null && !Boolean.FALSE.equals(confirmed)) {
-                    sb.append("- ").append(text).append('\n');
-                }
-            }
-        }
-        // 知识资产同样进模型输入：心智模型不该在「不知道本场景有哪些资料」的情况下推理
-        if (ctx != null && !ctx.isEmpty()) {
-            sb.append('\n').append(ctx.render());
-        }
-        if (algorithmFacts != null && !algorithmFacts.isBlank()) {
-            sb.append('\n').append("算法事实（只能解释，不得新增或改动数字）：\n")
-              .append(algorithmFacts);
-        } else {
-            // T-2.3（2026-12-01）：无算法事实时显式声明（不给 LLM 留"自行估算"的空子，C-1 红线）
-            sb.append('\n').append("算法事实：本次无算法事实，期望值/区间等数值不可得，不得编造或自行估算。\n");
-        }
-        if (ruleFacts != null && !ruleFacts.isBlank()) {
-            sb.append('\n').append("规则事实（只读求值结果）：\n").append(ruleFacts);
-        }
-        return sb.toString();
+                                           KnowledgeContext ctx, String algorithmFacts, String ruleFacts,
+                                           com.chinacreator.gzcm.workspace.scenario.ScenarioContextService.ResolvedContext context) {
+        // 2026-12-09 方案批次 D：渲染单源委托 ContextPromptRenderer（心智模型/智能体共用同一口径）
+        String knowledgeSection = (ctx != null && !ctx.isEmpty()) ? ctx.render() : null;
+        return ContextPromptRenderer.render(question, hypotheses, knowledgeSection,
+                algorithmFacts, ruleFacts, context);
     }
 
     /** 从编排 outputs 里取 LLM 产出。节点输出可能是对象或字符串化 JSON，两种都认。 */
