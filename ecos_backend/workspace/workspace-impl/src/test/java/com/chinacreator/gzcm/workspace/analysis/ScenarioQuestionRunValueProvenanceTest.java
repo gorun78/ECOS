@@ -34,7 +34,8 @@ class ScenarioQuestionRunValueProvenanceTest {
                 mock(com.chinacreator.gzcm.workspace.scenario.ScenarioRuleEvaluator.class),
                 mock(ScenarioRunArtifactWriter.class),
                 mock(com.chinacreator.gzcm.workspace.scenario.WorkspaceSecurityAudit.class),
-                mock(RestTemplate.class));
+                mock(RestTemplate.class),
+                null);
     }
 
     @Test
@@ -89,6 +90,7 @@ class ScenarioQuestionRunValueProvenanceTest {
         }
         assertNotNull(m, "buildModelPrompt 必须存在");
         m.setAccessible(true);
-        return (String) m.invoke(service, question, hypotheses, ctx, algoFacts, ruleFacts);
+        // 2026-12-09 方案批次 D：buildModelPrompt 增 context 参数（反射调用同步补 null）
+        return (String) m.invoke(service, question, hypotheses, ctx, algoFacts, ruleFacts, null);
     }
 }

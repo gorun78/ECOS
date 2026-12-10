@@ -54,7 +54,8 @@ class ScenarioDefinitionArchiveTest {
                 mock(ScenarioCompletenessService.class),
                 mock(CompletenessDataLoader.class),
                 audit,
-                provider);
+                provider,
+                null);
     }
 
     private static ScenarioBlueprintVO released() {
