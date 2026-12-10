@@ -232,8 +232,8 @@ class MigrationVersionUniquenessTest {
      * 2026-12-04 AI 工作台整改（P0-05）：V391（Agent 版本化生命周期表 ecos_agent_version）落地
      * ⇒ 基线 390→391 / 下一号 391→392 / 下限 295→296。
      */
-    private static final int MAX_BASELINE_VERSION = 392;
-    private static final int NEXT_FREE_VERSION = 393;
+    private static final int MAX_BASELINE_VERSION = 393;
+    private static final int NEXT_FREE_VERSION = 394;
 
     /**
      * 登记式历史违例（裁决 D-#140E-2：存量重复<b>不返工改名</b>，只钉死不扩散）。
