@@ -14,7 +14,7 @@
  * 颜色全部走 useTheme 语义 token，文案全部走 t('workspace.*')。</p>
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
@@ -34,7 +34,6 @@ import { apiFetchData } from '../../api';
 // #145/B6-2：场景集合基址单源（页面不再自拼 /v1/workspace/scenarios）
 import { WORKSPACE_SCENARIOS_BASE } from '../../services/scenarioActionClient';
 import logger from '../../services/logger';
-import NewScenarioModal from './NewScenarioModal';
 
 interface ScenarioSummaryVO {
   id: string;
@@ -54,7 +53,7 @@ export default function WorkbenchHome() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
+  const navigate = useNavigate();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -159,7 +158,7 @@ export default function WorkbenchHome() {
         <div className={`grid gap-2 ${isMobile ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`}>
           <button
             type="button"
-            onClick={() => { setCreateOpen(true); }}
+            onClick={() => { navigate('/workbench/new'); }}
             className={`${styles.accentBg} ${styles.accentSolidText} rounded-lg p-3 flex items-center gap-2 transition-all hover:opacity-90 cursor-pointer`}
             aria-label={t('workspace.l1.entry.new_scenario')}
           >
@@ -263,9 +262,6 @@ export default function WorkbenchHome() {
           </div>
         )}
       </section>
-
-      {/* 新建场景模态（L1 直接创建，真实 POST，创建即 DRAFT，成功后跳 L2 并刷新列表） */}
-      <NewScenarioModal isOpen={createOpen} onClose={() => setCreateOpen(false)} onCreated={() => void load()} />
     </div>
   );
 }

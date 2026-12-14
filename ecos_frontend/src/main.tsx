@@ -71,6 +71,8 @@ const CognitiveWorkbench = lazy(() => import('./pages/CognitiveWorkbench.tsx'));
 // F07-06 workbench 3-tier IA
 const WorkbenchHome = lazy(() => import('./pages/workbench/index.tsx'));
 const WorkbenchScenarioDetail = lazy(() => import('./pages/workbench/[scenarioId]/index.tsx'));
+// 2026-12-11：新建场景四步向导（独立整页路由，替代原 NewScenarioModal）
+const WorkbenchScenarioNew = lazy(() => import('./pages/workbench/new/index.tsx'));
 const WorkbenchForecast = lazy(() => import('./pages/workbench/[scenarioId]/forecast.tsx'));
 const WorkbenchDecisions = lazy(() => import('./pages/workbench/[scenarioId]/decisions.tsx'));
 const WorkbenchScenarioEngine = lazy(() => import('./pages/workbench/scenario-engine/index.tsx'));
@@ -204,6 +206,8 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="workbench/scenario-engine" element={<WorkbenchScenarioEngine />} />
                 <Route path="workbench/config" element={<Navigate to="/workbench/scenario-engine?tab=algorithms" replace />} />
                 <Route path="workbench/templates" element={<Navigate to="/workbench/scenario-engine?tab=templates" replace />} />
+                {/* 2026-12-11 新建场景四步向导：必须排在 :scenarioId 之前，否则被参数路由吞掉 */}
+                <Route path="workbench/new" element={<WorkbenchScenarioNew />} />
                 <Route path="workbench/:scenarioId" element={<WorkbenchScenarioDetail />} />
                 {/* 场景工作台简化 v0.3：双 Tab 深链（旧书签零改动，统一落在 ?tab=） */}
                 <Route path="workbench/:scenarioId/definition" element={<Navigate to="?tab=definition" replace />} />

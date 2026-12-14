@@ -38,7 +38,7 @@ class ScenarioQuestionRunControllerTest {
     @Test
     @DisplayName("AI_AGENT 载体 + 算法入参：controller 不改写、不丢参")
     void passesExecutorAndAlgorithmInputs() throws Exception {
-        when(service.run(any(), any(), any(), anyList(), any(), any(), any(), any()))
+        when(service.run(any(), any(), any(), anyList(), any(), any(), any(), any(), any()))
                 .thenReturn(Map.of("runId", "r1", "executorType", "AI_AGENT"));
 
         mvc.perform(post("/api/v1/workspace/scenarios/sc1/question-runs")
@@ -50,13 +50,13 @@ class ScenarioQuestionRunControllerTest {
                 .andExpect(status().isOk());
 
         verify(service).run(eq("sc1"), eq("请分析"), eq(""), anyList(),
-                eq("alg-1"), eq(Map.of("x", 1)), eq("AI_AGENT"), eq("agent-1"));
+                eq("alg-1"), eq(Map.of("x", 1)), eq("AI_AGENT"), eq("agent-1"), isNull());
     }
 
     @Test
     @DisplayName("旧请求（只有 mentalModel）：executorType/executorId 为 null，由 service 兼容默认")
     void legacyRequestPassesNullExecutor() throws Exception {
-        when(service.run(any(), any(), any(), anyList(), any(), any(), any(), any()))
+        when(service.run(any(), any(), any(), anyList(), any(), any(), any(), any(), any()))
                 .thenReturn(Map.of("runId", "r2"));
 
         mvc.perform(post("/api/v1/workspace/scenarios/sc1/question-runs")
@@ -66,6 +66,6 @@ class ScenarioQuestionRunControllerTest {
                 .andExpect(status().isOk());
 
         verify(service).run(eq("sc1"), eq("q"), eq("FIRST_PRINCIPLES"), anyList(),
-                eq(""), eq(Map.of()), eq(""), eq(""));
+                eq(""), eq(Map.of()), eq(""), eq(""), isNull());
     }
 }

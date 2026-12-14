@@ -132,6 +132,8 @@ test.describe.serial('正式演练 · C 层（木）认知资产', () => {
 test.describe.serial('正式演练 · W 层（火）场景决策', () => {
   test.slow();
   test.setTimeout(15 * 60 * 1000);
+  /** W1 创建的场景 id（serial 内共享；同名历史场景可能已无 DRAFT，不能靠名称命中） */
+  let drillId = '';
 
   test('W1 新建场景', async ({ page }) => {
     await login(page);
@@ -140,71 +142,109 @@ test.describe.serial('正式演练 · W 层（火）场景决策', () => {
     // L1 快捷入口是 aria-label 的 Link（workspace.l1.entry.new_scenario = 新建场景）
     await page.getByLabel('新建场景').first().click({ timeout: 20000 });
     await page.waitForTimeout(1500);
-    await expect(page.locator('#new-scenario-name')).toBeVisible({ timeout: 15000 });
-    await page.locator('#new-scenario-name').fill(SCENARIO_NAME);
-    await page.locator('#new-scenario-goal').fill(SCENARIO_GOAL);
+    // 2026-12-12：新建入口已由模态改为整页四步向导（/workbench/new），第 1 步「下一步」即 POST 创建 DRAFT
+    await expect(page.getByTestId('wizard-name')).toBeVisible({ timeout: 15000 });
+    await page.getByTestId('wizard-name').fill(SCENARIO_NAME);
+    await page.locator('#wizard-goal').fill(SCENARIO_GOAL);
     await shot(page, 'W1-01-create-filled');
     const [resp] = await Promise.all([
       page.waitForResponse((r) => /\/scenarios?$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST', { timeout: 30000 }).catch(() => null),
-      page.getByRole('button', { name: /^(确认|确定|创建)$/ }).first().click(),
+      page.getByRole('button', { name: /下一步|Next/i }).first().click(),
     ]);
-    await page.waitForTimeout(6000);
+    await page.waitForTimeout(4000);
     await shot(page, 'W1-02-created');
     const url = page.url();
-    const id = (url.match(/workbench\/(sc_[0-9a-f-]+)/) || [])[1] || '';
-    record('W1', { url, id, status: resp ? resp.status() : null, created: bodyText(page).then ? undefined : undefined });
-    expect(id, '创建后应跳转场景详情（含 sc_ id）').toMatch(/^sc_/);
+    const body = resp ? await resp.text() : '';
+    let id = '';
+    try { id = JSON.parse(body)?.data?.id ?? ''; } catch { /* 非 JSON 响应即红线 */ }
+    record('W1', { url, id, status: resp ? resp.status() : null, respBody: body.slice(0, 300) });
+    expect(resp, '应发出 POST /scenarios').toBeTruthy();
+    expect(resp!.status(), '创建应返回 200').toBe(200);
+    expect(id, '创建响应应含场景 id').toMatch(/^sc_/);
+    drillId = id;
+    // 创建成功后向导推进至第 2 步（知识库）
+    await expect(page.getByTestId('wizard-step-knowledge')).toBeVisible({ timeout: 20000 });
   });
 
-  test('W2 场景定义：四类绑定 + 发布', async ({ page }) => {
-    test.setTimeout(8 * 60 * 1000);
-    await login(page);
+  /** 取本次演练场景 id：W1 产出的 drillId 优先；无则按名称从 L1 卡片取（历史兼容）。 */
+  async function resolveDrillId(page: Page): Promise<string> {
+    if (drillId) return drillId;
     await page.goto('/#/workbench', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(3500);
     const card = page.locator('article').filter({ hasText: SCENARIO_NAME }).first();
     await expect(card).toBeVisible({ timeout: 25000 });
     const href = (await card.locator('a').first().getAttribute('href')) || '';
-    const id = (href.split('/').pop() || '').split('?')[0];
+    return (href.split('/').pop() || '').split('?')[0];
+  }
+
+  test('W2 场景定义：四类绑定 + 发布', async ({ page }) => {
+    test.setTimeout(8 * 60 * 1000);
+    await login(page);
+    const id = await resolveDrillId(page);
+    expect(id, '应能解析本次演练场景 id').toMatch(/^sc_/);
     await page.goto(`/#/workbench/${id}?tab=definition`, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(6000);
+    await page.waitForTimeout(4000);
+    await expect(page.getByTestId('scenario-wizard')).toBeVisible({ timeout: 20000 });
+    // 等 definition 回填完成（名称有值）再输入，避免异步重铺覆盖过早键入
+    await expect(page.getByTestId('wizard-name')).toHaveValue(SCENARIO_NAME, { timeout: 20000 });
     await shot(page, 'W2-01-definition');
-    // 绑定组：select 的 aria-label = 组名（workspace.def.group.*）。给候选加载留 6s 每个。
-    const groups = ['数据集', '本体实体', '知识库（向量检索）', '认知资产'];
+
+    // 2026-12-12：定义页已改为四步向导（第 1 步基本信息含描述/成功标准）。
+    // 先补成功标准并「下一步」静默落盘，进入第 2 步知识库。
+    await page.getByTestId('wizard-criteria').fill('2026 年底业绩缺口预测准确率 ≥ 85%\n各重点部门跟进覆盖率 100%');
+    const nextBtn = () => page.getByRole('button', { name: /下一步|Next/i }).first();
+    const [saveResp] = await Promise.all([
+      page.waitForResponse((r) => /\/definition$/.test(new URL(r.url()).pathname) && r.request().method() === 'PUT', { timeout: 30000 }).catch(() => null),
+      nextBtn().click(),
+    ]);
+    const saveStatus = saveResp ? saveResp.status() : null;
+    await expect(page.getByTestId('wizard-step-knowledge')).toBeVisible({ timeout: 20000 });
+    await shot(page, 'W2-02-knowledge');
+
+    // 四类知识区各绑一项（弹窗选择器：组卡内「选择」按钮 → 候选首条）。
+    const groups = ['objectTypes', 'knowledgeBases', 'cognitiveAssets', 'ruleSets'] as const;
     const bound: Record<string, string | null> = {};
-    for (const label of groups) {
-      const sel = page.getByLabel(label, { exact: true }).first();
-      if (!(await sel.count())) { bound[label] = 'NO_SELECT'; continue; }
-      let opts: string[] = [];
-      for (let i = 0; i < 10; i++) {
-        opts = await sel.locator('option').evaluateAll((os) => (os as HTMLOptionElement[]).map((o) => o.value).filter(Boolean));
-        if (opts.length) break;
-        await page.waitForTimeout(1500);
+    for (const g of groups) {
+      const card = page.getByTestId(`wizard-kb-${g}`);
+      if (!(await card.count())) { bound[g] = 'NO_CARD'; continue; }
+      const pick = card.getByRole('button', { name: /选择|Select/ }).first();
+      if (!(await pick.count())) { bound[g] = 'NO_PICK'; continue; }
+      await pick.click();
+      const dialog = page.getByRole('dialog').filter({ hasText: /选择资产/ }).first();
+      await expect(dialog).toBeVisible({ timeout: 15000 });
+      // 候选行按钮带 w-full 类（头部关闭/底部深链均非 w-full）；加载中先等，空态如实记录
+      const candidate = dialog.locator('button[class*="w-full"]').first();
+      try {
+        await candidate.waitFor({ state: 'visible', timeout: 15000 });
+        await candidate.click();
+        await page.waitForTimeout(500);
+        bound[g] = 'PICKED';
+      } catch {
+        bound[g] = /暂无/.test(await dialog.innerText().catch(() => '')) ? 'EMPTY' : 'NO_OPTS';
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(300);
       }
-      if (!opts.length) { bound[label] = 'NO_OPTS'; continue; }
-      await sel.selectOption(opts[0]);
-      await page.waitForTimeout(400);
-      // 该组行内的「添加」= 紧接着 select 的按钮
-      const row = sel.locator('xpath=ancestor::div[1]');
-      const addBtn = row.getByRole('button', { name: /添加/ }).first();
-      if (await addBtn.count()) await addBtn.click();
-      await page.waitForTimeout(700);
-      bound[label] = opts[0];
     }
-    await shot(page, 'W2-02-bindings');
-    const save = page.getByRole('button', { name: '保存', exact: true }).first();
-    let saveStatus: number | null = null;
-    if (await save.count()) {
-      const [sr] = await Promise.all([
-        page.waitForResponse((r) => /definition/.test(r.url()) && ['PUT', 'POST'].includes(r.request().method()), { timeout: 30000 }).catch(() => null),
-        save.click(),
-      ]);
-      saveStatus = sr ? sr.status() : null;
-      await page.waitForTimeout(2500);
+    await shot(page, 'W2-03-bindings');
+
+    // 第 2 步 → 第 3 步（心智模型）：选第一个模型并填一个输入参数
+    await nextBtn().click();
+    await expect(page.getByTestId('wizard-step-model')).toBeVisible({ timeout: 20000 });
+    const firstModel = page.getByRole('radio').first();
+    if (await firstModel.count()) {
+      await firstModel.click();
+      await page.waitForTimeout(600);
     }
+    await nextBtn().click();
+    await expect(page.getByTestId('wizard-step-publish')).toBeVisible({ timeout: 20000 });
+    await shot(page, 'W2-04-publish-step');
+
+    // 第 4 步：发布定义（底栏常驻；发布前内部先 PUT 再 POST publish）
     const publish = page.getByRole('button', { name: /发布定义/ }).first();
+    await expect(publish).toBeVisible({ timeout: 15000 });
     let pubStatus: number | null = null;
     let pubBody = '';
-    if (await publish.count()) {
+    {
       const [pr] = await Promise.all([
         page.waitForResponse((r) => /publish/.test(r.url()), { timeout: 40000 }).catch(() => null),
         publish.click(),
@@ -213,19 +253,15 @@ test.describe.serial('正式演练 · W 层（火）场景决策', () => {
       pubBody = pr ? (await pr.text()).slice(0, 400) : '';
       await page.waitForTimeout(3000);
     }
-    await shot(page, 'W2-03-saved-published');
+    await shot(page, 'W2-05-saved-published');
     record('W2', { id, bound, saveStatus, pubStatus, pubBody, tail: (await bodyText(page)).slice(-600) });
+    expect(saveStatus, '第 1 步「下一步」应触发 PUT definition 200').toBe(200);
     expect(pubStatus, '发布请求应返回 200').toBe(200);
   });
 
   test('W3 场景运行：问句 分析→执行', async ({ page }) => {
     await login(page);
-    await page.goto('/#/workbench', { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(3500);
-    const card = page.locator('article').filter({ hasText: SCENARIO_NAME }).first();
-    await expect(card).toBeVisible({ timeout: 25000 });
-    const href = (await card.locator('a').first().getAttribute('href')) || '';
-    const id = (href.split('/').pop() || '').split('?')[0];
+    const id = await resolveDrillId(page);
     await page.goto(`/#/workbench/${id}?tab=run`, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(4500);
     const qBox = page.locator('textarea').first();
@@ -278,12 +314,7 @@ test.describe.serial('正式演练 · W 层（火）场景决策', () => {
 
   test('W4 预测页：WhatIf 推演', async ({ page }) => {
     await login(page);
-    await page.goto('/#/workbench', { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(3500);
-    const card = page.locator('article').filter({ hasText: SCENARIO_NAME }).first();
-    await expect(card).toBeVisible({ timeout: 25000 });
-    const href = (await card.locator('a').first().getAttribute('href')) || '';
-    const id = (href.split('/').pop() || '').split('?')[0];
+    const id = await resolveDrillId(page);
     await page.goto(`/#/workbench/${id}/forecast`, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(4500);
     await shot(page, 'W4-01-forecast');
@@ -315,24 +346,28 @@ test.describe.serial('正式演练 · W 层（火）场景决策', () => {
   test('W5 决策页：行动表单提交', async ({ page, request }) => {
     test.setTimeout(8 * 60 * 1000);
     await login(page);
-    // 场景 id 从契约取（结果来自真实库；界面操作仍在决策页完成，符合「操作面=界面」）
-    const lr = await request.post('http://localhost:3000/api/v1/auth/login', {
-      data: { username: creds().username, password: creds().password },
-    });
-    const tok = (await lr.json())?.data?.accessToken as string;
-    expect(tok, '登录应返回 token').toBeTruthy();
-    const resp = await request.get('http://localhost:3000/api/v1/workspace/scenarios?pageSize=50', {
-      headers: { Authorization: `Bearer ${tok}` },
-    });
-    const payload = (await resp.json())?.data;
-    const list = Array.isArray(payload) ? payload : payload?.items ?? [];
-    const row = list.find((s: { name?: string }) => s.name === SCENARIO_NAME);
-    expect(row, '应能按名称找到演练场景').toBeTruthy();
-    const id = row.id as string;
+    // 场景 id 优先取本次 W1 产出；无则按名称从真实库解析（历史兼容）
+    let id = drillId;
+    if (!id) {
+      const lr = await request.post('http://localhost:3000/api/v1/auth/login', {
+        data: { username: creds().username, password: creds().password },
+      });
+      const tok = (await lr.json())?.data?.accessToken as string;
+      expect(tok, '登录应返回 token').toBeTruthy();
+      const resp = await request.get('http://localhost:3000/api/v1/workspace/scenarios?pageSize=50', {
+        headers: { Authorization: `Bearer ${tok}` },
+      });
+      const payload = (await resp.json())?.data;
+      const list = Array.isArray(payload) ? payload : payload?.items ?? [];
+      const row = list.find((s: { name?: string }) => s.name === SCENARIO_NAME);
+      expect(row, '应能按名称找到演练场景').toBeTruthy();
+      id = row.id as string;
+    }
+    expect(id, '应有可用场景 id').toMatch(/^sc_/);
     await page.goto(`/#/workbench/${id}/decisions`, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(4500);
     await shot(page, 'W5-01-decisions');
-    const filled: Record<string, boolean> = {};
+    const filled: Record<string, unknown> = {};
     const owner = page.getByTestId('action-field-owner');
     if (await owner.count()) {
       // 负责人必须是真实 userId（后端 ownerUserId 校验）；用 admin 的主体 id
@@ -358,7 +393,7 @@ test.describe.serial('正式演练 · W 层（火）场景决策', () => {
     await shot(page, 'W5-03-action-submitted');
     record('W5', { filled, tail: (await bodyText(page)).slice(-900) });
     expect(filled.actionStatus, '行动提案 POST 应返回 200').toBe(200);
-    expect(/"code"\s*:\s*0/.test(filled.actionBody || ''), '后端应返回 code=0').toBeTruthy();
+    expect(/"code"\s*:\s*0/.test(String(filled.actionBody ?? '')), '后端应返回 code=0').toBeTruthy();
   });
 
   test('W6 Copilot 对话（真 LLM）', async ({ page }) => {

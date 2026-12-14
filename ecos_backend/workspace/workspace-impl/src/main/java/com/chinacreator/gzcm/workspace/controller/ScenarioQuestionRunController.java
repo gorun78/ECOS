@@ -58,9 +58,12 @@ public class ScenarioQuestionRunController {
                 ? (Map<String, Object>) m : Map.of();
         String executorType = text(body.get("executorType"));
         String executorId = text(body.get("executorId"));
+        // 2026-12-11 向导 B1-2：本次运行显式参数（优先级最高；保留键由 service 剔除并 WARN）
+        Map<String, Object> runParams = body.get("runParams") instanceof Map<?, ?> rp
+                ? (Map<String, Object>) rp : null;
         return ApiResponse.success(
                 questionRunService.run(scenarioId, question, modelCode, hypotheses, algorithmId,
-                        algorithmInputs, executorType, executorId));
+                        algorithmInputs, executorType, executorId, runParams));
     }
 
     /** 历史运行列表（倒序）。 */

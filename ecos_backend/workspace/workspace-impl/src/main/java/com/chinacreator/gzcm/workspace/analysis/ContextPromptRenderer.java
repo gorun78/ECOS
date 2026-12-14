@@ -21,6 +21,26 @@ public final class ContextPromptRenderer {
     }
 
     /**
+     * 场景参数段（2026-12-11 新增场景向导第三步「输入参数定义」的运行侧呈现）。
+     *
+     * <p>参数来自场景定义 {@code contextConfig.runParams}（向导落库）与本次运行显式入参的合并结果；
+     * 让 LLM 知道自己被赋予的业务参数（如年度、口径、目标值），而不是把参数当常识。
+     * 空即无参数，返回 {@code null}，不产生空标题段。</p>
+     */
+    public static String renderRunParamsSection(Map<String, Object> runParams) {
+        if (runParams == null || runParams.isEmpty()) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append('\n').append("场景参数（场景定义声明的运行输入）：\n");
+        for (Map.Entry<String, Object> e : runParams.entrySet()) {
+            sb.append("- ").append(e.getKey()).append(" = ")
+                    .append(e.getValue() == null ? "" : e.getValue()).append('\n');
+        }
+        return sb.toString();
+    }
+
+    /**
      * 渲染执行载体输入 prompt。
      *
      * @param question     用户问题

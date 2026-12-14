@@ -2,6 +2,7 @@ package com.chinacreator.gzcm.workspace.controller;
 
 import com.chinacreator.gzcm.common.base.ApiResponse;
 import com.chinacreator.gzcm.common.security.caller.CallerCredentialSource;
+import com.chinacreator.gzcm.workspace.dao.WorkspaceDataDao;
 import com.chinacreator.gzcm.workspace.scenario.AvailableItemVO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,18 +47,22 @@ public class ScenarioOptionsController {
     private final RestTemplate dcchengRest;
     private final RestTemplate aimingRest;
     private final RestTemplate sysmanRest;
+    /** 本库只读（心智模型目录等向导/运行共用事实源）。 */
+    private final WorkspaceDataDao workspaceDataDao;
 
     public ScenarioOptionsController(
             @Qualifier("workspaceDatanetRest") RestTemplate datanetRest,
             @Qualifier("workspaceBuszhiRest") RestTemplate buszhiRest,
             @Qualifier("workspaceDcchengRest") RestTemplate dcchengRest,
             @Qualifier("workspaceAimingRest") RestTemplate aimingRest,
-            @Qualifier("workspaceSysmanRest") RestTemplate sysmanRest) {
+            @Qualifier("workspaceSysmanRest") RestTemplate sysmanRest,
+            WorkspaceDataDao workspaceDataDao) {
         this.datanetRest = datanetRest;
         this.buszhiRest = buszhiRest;
         this.dcchengRest = dcchengRest;
         this.aimingRest = aimingRest;
         this.sysmanRest = sysmanRest;
+        this.workspaceDataDao = workspaceDataDao;
     }
 
     // ═══════════════ 6 类选项池端点 ═══════════════
@@ -131,6 +136,36 @@ public class ScenarioOptionsController {
     @GetMapping("/available/interfaces")
     public ApiResponse<?> availableInterfaces() {
         return callRemote(sysmanRest, "/interfaces", "sysman", "id", "name");
+    }
+
+    /**
+     * 可用心智模型（2026-12-11 新建场景四步向导 B1-1）：本库目录只读投影。
+     *
+     * <p>与 {@code question-runs/prepare} 的 mentalModels 同源（{@code listActiveMentalModels}），
+     * 但<b>不</b>走 prepare——那条路径需要 question 且内部调 LLM 做意图识别，向导阶段无问题可问。
+     * 只投影 id/code/name/description/pipelineId；编排流程图由前端按 pipelineId 走既有
+     * {@code GET /api/v1/aip/pipelines/{id}} 逐条取，不在本端点跨服务拼装。</p>
+     */
+    @GetMapping("/available/mental-models")
+    public ApiResponse<?> availableMentalModels() {
+        List<Map<String, Object>> rows;
+        try {
+            rows = workspaceDataDao.listActiveMentalModels();
+        } catch (RuntimeException e) {
+            log.warn("可用心智模型读取失败: {}", e.getMessage());
+            return ApiResponse.error(503, "WORKSPACE-OPT-503: 心智模型目录不可读（" + e.getMessage() + "）");
+        }
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", row.get("id"));
+            item.put("code", row.get("code"));
+            item.put("name", row.get("name"));
+            item.put("description", row.get("description"));
+            item.put("pipelineId", row.get("pipeline_id"));
+            items.add(item);
+        }
+        return ApiResponse.success(items);
     }
 
     /**

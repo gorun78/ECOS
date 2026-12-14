@@ -196,11 +196,31 @@ public class ScenarioQuestionRunService {
      *
      * @param hypotheses 用户确认后的假设清单（文本 + 是否采纳）
      * @param modelCode  选定的心智模型码（FIRST_PRINCIPLES / INVERT / ...）
+     * @deprecated 保留旧 8 参签名兼容既有测试桩；向导 runParams 走
+     *             {@link #run(String, String, String, List, String, Map, String, String, Map)}。
      */
+    @Deprecated
     public Map<String, Object> run(String scenarioId, String question, String modelCode,
                                    List<Map<String, Object>> hypotheses, String algorithmId,
                                    Map<String, Object> algorithmInputs,
                                    String executorType, String executorId) {
+        return run(scenarioId, question, modelCode, hypotheses, algorithmId, algorithmInputs,
+                executorType, executorId, null);
+    }
+
+    /**
+     * 阶段二（2026-12-11 新增场景向导 B1-2）：接受本次运行显式入参 {@code runParams}。
+     *
+     * <p>参数优先级：显式运行入参 &gt; 场景定义 runParams（{@code contextConfig.runParams}，
+     * 向导第三步落 {@code blueprint.scope}）&gt; 默认键。引擎保留键
+     * （prompt/scenarioId/confirmedHypotheses/knowledgeBindings/algorithmFacts/ruleFacts）
+     * 拒绝被覆盖并 WARN——这些键由本服务按事实装配，外部覆盖即伪造语义。</p>
+     */
+    public Map<String, Object> run(String scenarioId, String question, String modelCode,
+                                   List<Map<String, Object>> hypotheses, String algorithmId,
+                                   Map<String, Object> algorithmInputs,
+                                   String executorType, String executorId,
+                                   Map<String, Object> runParams) {
         if (question == null || question.isBlank()) {
             throw new BusinessException(400, "SCENARIO-Q-400: question 必填");
         }
@@ -336,13 +356,25 @@ public class ScenarioQuestionRunService {
         }
         String ruleFacts = buildRuleFacts(rules);
 
+        // 2026-12-11 向导 B1-2：场景参数合并（显式入参 > 定义 runParams > 默认键）
+        Map<String, Object> effectiveRunParams = mergeRunParams(scenarioId, runParams);
+        String prompt = buildModelPrompt(question, hypotheses, modelCtx, algorithmFacts, ruleFacts, scenarioCtx);
+        String runParamsSection = ContextPromptRenderer.renderRunParamsSection(effectiveRunParams);
+        if (runParamsSection != null) {
+            prompt = prompt + runParamsSection;
+        }
+
         Map<String, Object> inputs = new LinkedHashMap<>();
-        inputs.put("prompt", buildModelPrompt(question, hypotheses, modelCtx, algorithmFacts, ruleFacts, scenarioCtx));
+        inputs.put("prompt", prompt);
         inputs.put("scenarioId", scenarioId);
         inputs.put("confirmedHypotheses", hypotheses == null ? List.of() : hypotheses);
         inputs.put("knowledgeBindings", modelCtx.bindings());
         inputs.put("algorithmFacts", algorithmFacts);
         inputs.put("ruleFacts", ruleFacts);
+        // 场景参数进编排 inputs（真实作用于执行）：保留键拒绝覆盖，见 mergeRunParams 注释
+        if (effectiveRunParams != null && !effectiveRunParams.isEmpty()) {
+            inputs.putAll(effectiveRunParams);
+        }
 
         long t1 = System.currentTimeMillis();
         String execStatus;
@@ -681,13 +713,73 @@ public class ScenarioQuestionRunService {
         }
     }
 
+    /** 引擎保留入参键：由本服务按事实装配，外部参数覆盖即伪造语义，一律拒绝。 */
+    private static final java.util.Set<String> RESERVED_INPUT_KEYS = java.util.Set.of(
+            "prompt", "scenarioId", "confirmedHypotheses", "knowledgeBindings",
+            "algorithmFacts", "ruleFacts");
+
+    /**
+     * 合并场景运行参数（2026-12-11 向导 B1-2）。
+     *
+     * <p>来源三层，后者覆盖前者：①场景定义 {@code contextConfig.runParams}
+     * （最新蓝图 {@code scope_json_text}，向导第三步落库；支持两种行形态：
+     * {@code {name:{value,description}}} 与扁平 {@code {name:value}}，取 value 优先）；
+     * ②本次运行显式入参。保留键剔除并 WARN，不静默吞掉冲突。</p>
+     *
+     * @return 合并结果（可能为空 Map，永不为 null）
+     */
+    private Map<String, Object> mergeRunParams(String scenarioId, Map<String, Object> explicit) {
+        Map<String, Object> merged = new LinkedHashMap<>();
+        // ① 场景定义 runParams（读失败如实降级为空，不阻断运行）
+        try {
+            String scopeJson = dao.selectLatestBlueprintScopeJson(scenarioId);
+            if (scopeJson != null && !scopeJson.isBlank()) {
+                Object scope = objectMapper.readValue(scopeJson, Object.class);
+                if (scope instanceof Map<?, ?> scopeMap) {
+                    Object ctxCfg = scopeMap.get("contextConfig");
+                    if (ctxCfg instanceof Map<?, ?> cfg && cfg.get("runParams") instanceof Map<?, ?> rp) {
+                        rp.forEach((k, v) -> {
+                            String key = String.valueOf(k);
+                            if (!key.isBlank()) {
+                                merged.put(key, unwrapRunParam(v));
+                            }
+                        });
+                    }
+                }
+            }
+        } catch (RuntimeException | java.io.IOException e) {
+            log.warn("场景定义 runParams 读取/解析失败（按无参数继续）: scenario={} err={}",
+                    scenarioId, e.getMessage());
+        }
+        // ② 显式运行入参（最高优先级）
+        if (explicit != null) {
+            explicit.forEach((k, v) -> {
+                if (k != null && !k.isBlank()) merged.put(k, v);
+            });
+        }
+        // ③ 保留键剔除（拒绝覆盖引擎装配键）
+        for (String reserved : RESERVED_INPUT_KEYS) {
+            if (merged.remove(reserved) != null) {
+                log.warn("场景运行参数含引擎保留键，已拒绝覆盖: key={} scenario={}", reserved, scenarioId);
+            }
+        }
+        return merged;
+    }
+
+    /** runParams 行形态归一：{@code {value:..,description:..}} 取 value；其余原样。 */
+    private static Object unwrapRunParam(Object v) {
+        if (v instanceof Map<?, ?> m && m.containsKey("value")) {
+            return m.get("value");
+        }
+        return v;
+    }
+
     private List<Map<String, Object>> listMentalModels() {
         try {
             return dao.listActiveMentalModels();
         } catch (RuntimeException e) {
             log.warn("场景问题运行：心智模型目录读取失败: {}", e.getMessage());
-            return List.of();
-        }
+            return List.of();        }
     }
 
     /** 场景绑定的执行载体（PIPELINE / AI_AGENT）；读失败降级空表，不伪造。 */

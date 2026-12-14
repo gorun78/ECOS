@@ -46,7 +46,8 @@ class ScenarioOptionsAcceptHeaderTest {
 
         ScenarioOptionsController controller = new ScenarioOptionsController(
                 datanet, mock(RestTemplate.class), mock(RestTemplate.class),
-                mock(RestTemplate.class), mock(RestTemplate.class));
+                mock(RestTemplate.class), mock(RestTemplate.class),
+                mock(com.chinacreator.gzcm.workspace.dao.WorkspaceDataDao.class));
 
         ApiResponse<?> resp = controller.availableDatasets();
 

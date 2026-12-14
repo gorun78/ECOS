@@ -46,7 +46,8 @@ const OWNER = 'services/scenarioActionClient.ts';
  */
 const CONSUMERS: ReadonlyArray<{ rel: string }> = [
   { rel: 'pages/ScenarioManagementView.tsx' },
-  { rel: 'pages/workbench/NewScenarioModal.tsx' },
+  // 2026-12-11 新建场景向导批：NewScenarioModal 删除，消费面切到向导创建腿（useScenarioDraft）
+  { rel: 'pages/workbench/new/useScenarioDraft.ts' },
   { rel: 'pages/workbench/index.tsx' },
   { rel: 'pages/workbench/[scenarioId]/index.tsx' },
 ];
@@ -195,7 +196,7 @@ const HEAD_FACES: Readonly<Record<string, readonly string[]>> = {
     '/api/v1/workspace/scenarios',
     '/api/v1/workspace/scenarios/${wizardScenarioId}',
   ],
-  'pages/workbench/NewScenarioModal.tsx': ['/api/v1/workspace/scenarios'],
+  'pages/workbench/new/useScenarioDraft.ts': ['/api/v1/workspace/scenarios'],
   'pages/workbench/index.tsx': ['/api/v1/workspace/scenarios'],
   'pages/workbench/[scenarioId]/index.tsx': ['/api/v1/workspace/scenarios/${scenarioId}'],
   [OWNER]: [
@@ -253,9 +254,8 @@ describe('b6WorkspaceScenariosSingleSource — /v1/workspace/scenarios 两族单
       expect(codeLines(code).some((l) => DERIVED_DECL_RE.test(l) && l.includes('/v1/workspace/scenarios')),
         `${c.rel} 不得再自建族基址`).toBe(false);
     }
-    // NewScenarioModal 保留 `const SCENARIOS_URL = WORKSPACE_SCENARIOS_BASE;` 别名腿：
-    // 它是①的活样本（绑定行不算腿、别名面值仍进②的裸引用计数）
-    expect(read('pages/workbench/NewScenarioModal.tsx')).toContain('const SCENARIOS_URL = WORKSPACE_SCENARIOS_BASE;');
+    // 2026-12-11：NewScenarioModal 已删除；向导以裸引用常量腿作为①的活样本
+    expect(read('pages/workbench/new/useScenarioDraft.ts')).toContain('WORKSPACE_SCENARIOS_BASE,');
   });
 
   it('判据能变红 ①：消费方再自建一份族基址 ⇒ 属主唯一腿立即变多属主', () => {
@@ -282,7 +282,7 @@ describe('b6WorkspaceScenariosSingleSource — /v1/workspace/scenarios 两族单
   it('判据能变红 ③：面值漂移与同根异族都不被放过', () => {
     const DRIFT = ['const B = `${API_BASE}/v1/workspace/scene`;', 'apiFetchData(B);'].join('\n');
     expect(famFaces(DRIFT), '漂移后的面值不该仍算族内腿').toEqual([]);
-    expect(famFaces(read('pages/workbench/NewScenarioModal.tsx')).length).toBe(1);
+    expect(famFaces(read('pages/workbench/new/useScenarioDraft.ts')).length).toBe(1);
     // 同根异族（`/api/v1/workspace/scenario-sandbox`）按边界判定排除
     const SAME_ROOT = 'const X = `${API_BASE}/v1/workspace/scenario-sandbox`;\nfetch(X);';
     expect(famFaces(SAME_ROOT)).toEqual([]);

@@ -47,6 +47,48 @@ export type BindingGroupKey =
   | 'interfaces';
 
 /**
+ * 分组 key → 后端 BindingType 十值（与 ScenarioService.BINDING_ENDPOINTS 逐字对齐）。
+ * 2026-12-11 从 DefinitionTab 移入此处作单源：定义页与新建向导共用，禁第二套映射。
+ */
+export const BINDING_TYPE_BY_GROUP: Record<BindingGroupKey, string> = {
+  datasets: 'DATASET',
+  objectTypes: 'OBJECT_TYPE',
+  knowledgeBases: 'KNOWLEDGE_BASE',
+  knowledgeArticles: 'KNOWLEDGE_ARTICLE',
+  cognitiveAssets: 'COGNITIVE_ASSET',
+  ruleSets: 'RULE_SET',
+  pipelines: 'PIPELINE',
+  aiAgents: 'AI_AGENT',
+  securityPolicies: 'SECURITY_POLICY',
+  interfaces: 'INTERFACE',
+};
+
+/**
+ * 后端承认的全部绑定类别（= BINDING_TYPE_BY_GROUP 的键集）。用于保存时全量回传，
+ * 保证「UI 不提供入口」不等于「把已存数据清空」。
+ */
+export const ALL_GROUP_KEYS: readonly BindingGroupKey[] = [
+  'datasets', 'objectTypes', 'knowledgeBases', 'knowledgeArticles', 'cognitiveAssets', 'ruleSets',
+  'pipelines', 'aiAgents', 'securityPolicies', 'interfaces',
+];
+
+/** 空绑定状态（向导/定义页共用初始值）。 */
+export function emptyBindingState(): Record<BindingGroupKey, string[]> {
+  return {
+    datasets: [],
+    objectTypes: [],
+    knowledgeBases: [],
+    knowledgeArticles: [],
+    cognitiveAssets: [],
+    ruleSets: [],
+    pipelines: [],
+    aiAgents: [],
+    securityPolicies: [],
+    interfaces: [],
+  };
+}
+
+/**
  * 每个绑定组「来源工作台」元数据（2026-12-07 B 批）：
  * badge 显示该组资产由哪个工作台供给；route 为「去来源工作台」拉式深链目标
  * （携带 ctx 上下文由 contextParams.buildContextLink 统一附加）。

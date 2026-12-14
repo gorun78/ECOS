@@ -8,9 +8,11 @@
  * 失败语义直传：prewarm 不可用 → 503 错误体；resolve 不可用 → available=false（如实降级标记）。
  */
 import { apiFetchData } from '../api';
-import { API_BASE } from './httpClient';
+// #145/B6-2 族基址单源：此前本文件自建 `${API_BASE}/v1/workspace/scenarios`，
+// 与属主形成第二构造方（ratchet 重复族 / b6 属主唯一双红）。2026-12-11 向导批一并收口。
+import { WORKSPACE_SCENARIOS_BASE } from './scenarioActionClient';
 
-const SCENARIOS_BASE = `${API_BASE}/v1/workspace/scenarios`;
+const SCENARIOS_BASE = WORKSPACE_SCENARIOS_BASE;
 
 export interface ContextResolveVO {
   available: boolean;

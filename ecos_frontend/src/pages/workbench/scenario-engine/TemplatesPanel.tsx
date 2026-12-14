@@ -3,7 +3,7 @@
  *
  * <p>数据源：{@code /api/v1/workspace/scenario-templates}（services/scenarioConfigClient.ts
  * 单通道）。列表 / 登记 / 回填编辑 / 删除；空列表如实呈现，不造演示模板。
- * 新建场景模态内的模板预填流程（NewScenarioModal）不受影响。</p>
+ * 新建场景走四步向导（/workbench/new，2026-12-11 起替代原模态）；模板预填暂未接入向导。</p>
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';

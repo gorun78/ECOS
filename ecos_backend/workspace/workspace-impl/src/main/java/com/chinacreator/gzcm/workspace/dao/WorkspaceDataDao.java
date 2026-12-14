@@ -694,6 +694,20 @@ public class WorkspaceDataDao extends JdbcTemplateDaoSupport {
             scenarioId, bindingType);
     }
 
+    /**
+     * 最新蓝图 scope JSON 原文（向导 runParams 读取入口；无蓝图返回 null）。
+     *
+     * <p>与 {@link #selectScenarioDefinitionVersion} 同表同口径：取 {@code MAX(version)}。
+     * 返回原文由调用方解析，本方法不猜结构（scope 是自由 Map，contextConfig 只是其中一个键）。</p>
+     */
+    public String selectLatestBlueprintScopeJson(String scenarioId) {
+        List<String> rows = jdbcTemplate.query(
+            "SELECT scope_json_text FROM ecos_scenario_blueprint " +
+            "WHERE scenario_id = ? AND is_deleted = 0 ORDER BY version DESC LIMIT 1",
+            (rs, rowNum) -> rs.getString(1), scenarioId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
     /** 活跃心智模型目录（含承载编排 id）。 */
     public List<Map<String, Object>> listActiveMentalModels() {
         return jdbcTemplate.queryForList(
