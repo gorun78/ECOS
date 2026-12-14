@@ -587,6 +587,38 @@ export const CONTEXT_BUILD_PATH = `${COGNITIVE_BASE}/context/build`;
 export const CONTEXT_SOURCE_TYPES = ["DATA_ASSET", "ONTOLOGY", "ONTOLOGY_DATA", "KNOWLEDGE", "KNOWLEDGE_BASE", "RULE", "COGNITIVE", "CAPABILITY"] as const;
 export type ContextSourceType = (typeof CONTEXT_SOURCE_TYPES)[number];
 
+/**
+ * 上下文来源四组（2026-12-14 用户口径：本体 / 非图谱知识 / 规则 / 认知）。
+ *
+ * <p>{@code KNOWLEDGE_BASE}（按库聚合）与 {@code KNOWLEDGE}（单篇文档）同属「非图谱知识」组，
+ * 只是两种读取粒度；{@code ONTOLOGY_DATA} 归「本体」组（由本体绑定自动派生）。
+ * 与后端 {@code ScenarioContextService.CONTEXT_GROUPS} 同构。</p>
+ */
+export const CONTEXT_SOURCE_GROUPS: ReadonlyArray<{
+  group: string;
+  labelKey: string;
+  sourceTypes: readonly ContextSourceType[];
+}> = [
+  { group: 'ONTOLOGY', labelKey: 'workspace.ctx.group.ontology', sourceTypes: ['ONTOLOGY', 'ONTOLOGY_DATA'] },
+  { group: 'KNOWLEDGE', labelKey: 'workspace.ctx.group.knowledge', sourceTypes: ['KNOWLEDGE_BASE', 'KNOWLEDGE'] },
+  { group: 'RULE', labelKey: 'workspace.ctx.group.rule', sourceTypes: ['RULE'] },
+  { group: 'COGNITIVE', labelKey: 'workspace.ctx.group.cognitive', sourceTypes: ['COGNITIVE'] },
+];
+
+/** sourceType → 所属来源组（不在四组内返回 null）。 */
+export function contextGroupOf(sourceType: string): string | null {
+  for (const g of CONTEXT_SOURCE_GROUPS) {
+    if ((g.sourceTypes as readonly string[]).includes(sourceType)) return g.group;
+  }
+  return null;
+}
+
+/**
+ * 四组之外的 sourceType（高级构建面板仍可手选，便于调试）：
+ * DATA_ASSET 已退出场景上下文（数据经本体派生），CAPABILITY 属横切能力面。
+ */
+export const CONTEXT_OTHER_SOURCE_TYPES: readonly ContextSourceType[] = ['DATA_ASSET', 'CAPABILITY'];
+
 /** 必需资产条目输入（SUP-CTX-01：缺 id/版本/时点三要素后端 400，前端只做提示不代行校验）。 */
 export interface ContextSourceRefInput {
   sourceType: string;

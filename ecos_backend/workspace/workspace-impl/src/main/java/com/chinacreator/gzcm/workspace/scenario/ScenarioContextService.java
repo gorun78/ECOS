@@ -49,9 +49,37 @@ public class ScenarioContextService {
     /** 缓存域与对象类型（与 CacheMatrixRegistry 第 15 类同词）。 */
     static final String CACHE_DOMAIN = "cognitive";
     static final String CACHE_OBJECT_TYPE = "scenario-context";
-    /** 上下文来源收敛为四组（用户要求 ②：本体/非图谱知识/规则/认知）。 */
-    static final List<String> CONTEXT_GROUPS = List.of(
-            "ONTOLOGY", "ONTOLOGY_DATA", "KNOWLEDGE_BASE", "KNOWLEDGE", "RULE", "COGNITIVE");
+
+    /** 上下文来源组（组名 + 组内底层 sourceType）。 */
+    public record ContextSourceGroup(String group, List<String> sourceTypes) { }
+
+    /**
+     * 上下文来源收敛为四组（用户口径 2026-12-14：本体 / 非图谱知识 / 规则 / 认知）。
+     *
+     * <p>{@code KNOWLEDGE_BASE}（按库聚合）与 {@code KNOWLEDGE}（单篇文档）属<b>同一组</b>——
+     * 只是非图谱知识的两种读取粒度，不是两个来源类别；
+     * {@code ONTOLOGY_DATA} 是本体组模型来源自动派生的数据面，同组不另立。</p>
+     */
+    static final List<ContextSourceGroup> CONTEXT_GROUPS = List.of(
+            new ContextSourceGroup("ONTOLOGY", List.of("ONTOLOGY", "ONTOLOGY_DATA")),
+            new ContextSourceGroup("KNOWLEDGE", List.of("KNOWLEDGE_BASE", "KNOWLEDGE")),
+            new ContextSourceGroup("RULE", List.of("RULE")),
+            new ContextSourceGroup("COGNITIVE", List.of("COGNITIVE")));
+
+    /** 四组覆盖的全部 sourceType（拍平，顺序与组声明一致）。 */
+    static List<String> allContextSourceTypes() {
+        List<String> out = new ArrayList<>();
+        for (ContextSourceGroup g : CONTEXT_GROUPS) out.addAll(g.sourceTypes());
+        return out;
+    }
+
+    /** sourceType → 所属来源组（不在四组内返回 null）。 */
+    static String contextGroupOf(String sourceType) {
+        for (ContextSourceGroup g : CONTEXT_GROUPS) {
+            if (g.sourceTypes().contains(sourceType)) return g.group();
+        }
+        return null;
+    }
     /** 上下文构建端点（cognitive-engine Context Builder，十步组装）。 */
     static final String CONTEXT_BUILD_PATH = "/api/v1/cognitive/context/build";
     /** 网关承流基址（可覆盖；默认本机回环。:18090 进程 → :8080 实测可达）。 */

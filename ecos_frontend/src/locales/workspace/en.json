@@ -874,6 +874,7 @@
   "workspace.ctx.group.knowledge": "Non-graph knowledge",
   "workspace.ctx.group.rule": "Rule knowledge",
   "workspace.ctx.group.cognitive": "Cognitive knowledge (hypotheses/beliefs/evidence)",
+  "workspace.ctx.group.other": "Other (advanced: data assets / capabilities)",
   "workspace.ctx.prewarm.done": "Preloaded: {digest}… ({hit})",
   "workspace.ctx.prewarm.hit": "already cached",
   "workspace.ctx.prewarm.miss": "freshly built",

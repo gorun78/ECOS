@@ -118,6 +118,19 @@ class ScenarioContextServiceTest {
     }
 
     @Test
+    @DisplayName("来源分组口径：四组；知识库与单篇文章同组；数据面归本体组")
+    void sourceGroupsAreFour() {
+        assertEquals(4, ScenarioContextService.CONTEXT_GROUPS.size(), "上下文必须是四组，不按 sourceType 拆类");
+        assertEquals(List.of("ONTOLOGY", "ONTOLOGY_DATA", "KNOWLEDGE_BASE", "KNOWLEDGE", "RULE", "COGNITIVE"),
+                ScenarioContextService.allContextSourceTypes(), "四组覆盖 6 个 sourceType，顺序与组声明一致");
+        assertEquals("KNOWLEDGE", ScenarioContextService.contextGroupOf("KNOWLEDGE_BASE"));
+        assertEquals("KNOWLEDGE", ScenarioContextService.contextGroupOf("KNOWLEDGE"), "库聚合与单篇同属非图谱知识组");
+        assertEquals("ONTOLOGY", ScenarioContextService.contextGroupOf("ONTOLOGY_DATA"), "数据面是本体组的派生粒度");
+        assertEquals(null, ScenarioContextService.contextGroupOf("DATA_ASSET"), "数据资产不在上下文来源组内");
+        assertEquals(null, ScenarioContextService.contextGroupOf("CAPABILITY"), "能力是横切面，不在四组内");
+    }
+
+    @Test
     @DisplayName("不可用上下文的渲染段显式标注降级，不编造来源")
     void renderDegraded() {
         ScenarioContextService.ResolvedContext degraded =

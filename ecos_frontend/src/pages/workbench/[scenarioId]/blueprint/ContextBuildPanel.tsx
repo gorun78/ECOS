@@ -30,7 +30,8 @@ import { getAuthToken } from '../../../../services/auth';
 import {
   buildScenarioContext,
   packList,
-  CONTEXT_SOURCE_TYPES,
+  CONTEXT_SOURCE_GROUPS,
+  CONTEXT_OTHER_SOURCE_TYPES,
   isCognitiveApiError,
   type ContextBuildResultDto,
   type ContextBuildInput,
@@ -57,7 +58,8 @@ interface AssetRow extends ContextSourceRefInput {
 }
 
 let rowSeq = 0;
-const newRow = (): AssetRow => ({ key: `r${++rowSeq}`, sourceType: 'DATA_ASSET', sourceId: '', required: true });
+// 2026-12-14：默认来源类型改四组首项（数据资产已退出上下文，不再默认 DATA_ASSET）
+const newRow = (): AssetRow => ({ key: `r${++rowSeq}`, sourceType: 'ONTOLOGY', sourceId: '', required: true });
 
 const ctxErrKey = (status: number): string => {
   switch (status) {
@@ -262,9 +264,20 @@ export default function ContextBuildPanel({ scenarioId, blueprint, initialAssets
               value={r.sourceType}
               onChange={(e) => updateRow(r.key, { sourceType: e.target.value })}
             >
-              {CONTEXT_SOURCE_TYPES.map((st) => (
-                <option key={st} value={st}>{st}</option>
+              {/* 来源类型按四组分组（本体 / 非图谱知识 / 规则 / 认知），组标签走同组 i18n；
+                  四组之外的 DATA_ASSET / CAPABILITY 单列「其他」保留手选项（高级调试面，数据资产已不参与场景上下文） */}
+              {CONTEXT_SOURCE_GROUPS.map((g) => (
+                <optgroup key={g.group} label={t(g.labelKey)}>
+                  {g.sourceTypes.map((st) => (
+                    <option key={st} value={st}>{st}</option>
+                  ))}
+                </optgroup>
               ))}
+              <optgroup label={t('workspace.ctx.group.other')}>
+                {CONTEXT_OTHER_SOURCE_TYPES.map((st) => (
+                  <option key={st} value={st}>{st}</option>
+                ))}
+              </optgroup>
             </select>
             <input
               className={`${inputCls} sm:col-span-4`}

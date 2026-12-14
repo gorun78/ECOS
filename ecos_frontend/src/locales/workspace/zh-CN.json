@@ -874,6 +874,7 @@
   "workspace.ctx.group.knowledge": "非图谱知识",
   "workspace.ctx.group.rule": "规则知识",
   "workspace.ctx.group.cognitive": "认知知识（假设/信念/证据）",
+  "workspace.ctx.group.other": "其他（高级：数据资产 / 能力）",
   "workspace.ctx.prewarm.done": "已预加载：{digest}…（{hit}）",
   "workspace.ctx.prewarm.hit": "此前已缓存",
   "workspace.ctx.prewarm.miss": "新构建",
