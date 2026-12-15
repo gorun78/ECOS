@@ -15,10 +15,31 @@ export type PipelineNodeType =
   | 'TRANSFORM_SQL'
   | 'TRANSFORM_UDF'
   | 'TRANSFORM_DOC_PARSE'
+  | 'TRANSFORM_FILTER'
+  | 'TRANSFORM_SELECT'
+  | 'TRANSFORM_AGGREGATE'
+  | 'TRANSFORM_DISTINCT'
+  | 'TRANSFORM_SORT'
   | 'JOIN'
   | 'SINK'
   | 'SINK_MINIO'
   | 'OUTPUT_OBJECT';
+
+/** 聚合规格（TRANSFORM_AGGREGATE） */
+export interface AggregateSpec {
+  fn: 'count' | 'sum' | 'avg' | 'min' | 'max';
+  column?: string;
+  alias?: string;
+}
+
+/** 排序规格（TRANSFORM_SORT） */
+export interface SortSpec {
+  column: string;
+  dir?: 'asc' | 'desc';
+}
+
+/** 投影规格（TRANSFORM_SELECT）：字符串 → 原名；alias=src → 改名；{alias,value} → 常量列 */
+export type SelectColumn = string | { alias: string; source?: string; value?: unknown };
 
 export type NodeStatus = 'idle' | 'running' | 'success' | 'error';
 
@@ -32,9 +53,10 @@ export interface NodeConfig {
   /** P2-01 enumeration value (see PipelineNodeType). */
   nodeType: PipelineNodeType;
   config: {
+    // ── SOURCE_JDBC / TRANSFORM_SQL 共用 sql 键（目录/执行器口径统一为 sql）──
+    sql?: string;
     // ── SOURCE_JDBC ──
     datasourceId?: string;
-    sql?: string;
     fetchSize?: number;
     incrementalColumn?: string;
     lastSyncValue?: string;
@@ -50,6 +72,7 @@ export interface NodeConfig {
     body?: string;
     pagination?: string;
     // ── TRANSFORM_SQL ──
+    /** @deprecated 历史键，仅读取兼容；写入一律用 sql */
     transformSql?: string;
     timeout?: number;
     // ── TRANSFORM_UDF (Wave 5) ──
@@ -61,6 +84,18 @@ export interface NodeConfig {
     chunkSize?: number;
     /** 分块重叠，须 ≥0 且 < chunkSize，默认 64 */
     chunkOverlap?: number;
+    // ── TRANSFORM_FILTER（ETL 算子整理一期）──
+    /** 条件表达式，如 amount >= 100 and status = 'PAID' */
+    condition?: string;
+    // ── TRANSFORM_SELECT ──
+    // 注：SINK_MINIO 也用 columns（string[]）；SELECT 的列规格为对象或字符串，二者互斥于各自 type
+    // ── TRANSFORM_AGGREGATE ──
+    groupBy?: string[];
+    aggregates?: AggregateSpec[];
+    // ── TRANSFORM_DISTINCT ──
+    keys?: string[];
+    // ── TRANSFORM_SORT ──
+    sortBy?: SortSpec[];
     // ── JOIN (Wave 5) ──
     joinKeys?: string[];
     joinType?: 'inner' | 'left' | 'right' | 'full' | 'cross';
@@ -76,7 +111,8 @@ export interface NodeConfig {
     objectName?: string;
     table?: string;
     format?: 'csv';
-    columns?: string[];
+    /** SINK_MINIO 列清单（string[]）；TRANSFORM_SELECT 复用此键但语义为 SelectColumn[] */
+    columns?: string[] | SelectColumn[];
     // ── SOURCE_MINIO (数据湖近源层 → 管道，B6-1) ──
     /** 近源区：STRUCTURED（默认）/ UNSTRUCTURED */
     zone?: 'STRUCTURED' | 'UNSTRUCTURED';
@@ -123,7 +159,6 @@ export interface PipelineData {
   description?: string;
   nodes: PipelineSaveNode[];
   edges: PipelineSaveEdge[];
-  computeEngine: 'memory' | 'doris';
 }
 
 export interface PipelineFlowEditorProps {
@@ -131,11 +166,9 @@ export interface PipelineFlowEditorProps {
   pipelines: import('../types').DataPipeline[];
   /** 保存：可返回 Promise<boolean>（false = 保存失败，编辑器不再谎报成功）。 */
   onSave: (pipeline: PipelineData) => void | Promise<void | boolean>;
-  /** 执行：可返回 Promise<结果>；null/undefined = 触发失败（后端不可达）。 */
-  onExecute: (pipelineId: string) => void | Promise<{ executionId?: string; status?: string } | null>;
+  /** 执行：可返回 Promise<结果>；null/undefined = 触发失败（后端不可达）。taskId = 异步执行轮询键。 */
+  onExecute: (pipelineId: string) => void | Promise<{ executionId?: string; status?: string; taskId?: string } | null>;
   showToast?: (type: 'success' | 'error' | 'info', msg: string) => void;
-  computeEngine: 'memory' | 'doris';
-  onEngineChange?: (engine: 'memory' | 'doris') => void;
   editingPipeline?: import('../types').DataPipeline | null;
   onBack?: () => void;
   /** 画布存在未保存修改时回调（父级用于切换/新建前挽留确认）。 */

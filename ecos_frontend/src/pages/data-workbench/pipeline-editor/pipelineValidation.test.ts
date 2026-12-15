@@ -22,7 +22,7 @@ function mkNode(id: string, nodeType: NodeConfig['nodeType'], config: Record<str
 }
 
 const src = (id: string) => mkNode(id, 'SOURCE_CSV', { filePath: '/tmp/a.csv' });
-const transform = (id: string) => mkNode(id, 'TRANSFORM_SQL', { transformSql: 'SELECT 1' });
+const transform = (id: string) => mkNode(id, 'TRANSFORM_SQL', { sql: 'SELECT 1' });
 const out = (id: string) => mkNode(id, 'OUTPUT_OBJECT', { targetTable: 't_out' });
 
 // =============== 1. 必填字段（missingConfig） ===============
@@ -50,10 +50,15 @@ describe('checkRequiredConfigs', () => {
     expect(issues[0].reason).toBe('url');
   });
 
-  it('TRANSFORM_SQL 缺 transformSql → missingConfig', () => {
+  it('TRANSFORM_SQL 缺 sql → missingConfig', () => {
     const n = mkNode('n1', 'TRANSFORM_SQL', {});
     const issues = checkRequiredConfigs([n]);
-    expect(issues[0].reason).toBe('transformSql');
+    expect(issues[0].reason).toBe('sql');
+  });
+
+  it('TRANSFORM_SQL 只有历史键 transformSql → 视为已填（兼容）', () => {
+    const n = mkNode('n1', 'TRANSFORM_SQL', { transformSql: 'SELECT 1' });
+    expect(checkRequiredConfigs([n])).toHaveLength(0);
   });
 
   it('OUTPUT_OBJECT 缺 targetTable → missingConfig', () => {
@@ -65,6 +70,29 @@ describe('checkRequiredConfigs', () => {
   it('SOURCE_CDC 必填字段为空数组 → 通过（边界：P2-01 枚举）', () => {
     const n = mkNode('n1', 'SOURCE_CDC', {});
     expect(checkRequiredConfigs([n])).toHaveLength(0);
+  });
+
+  it('TRANSFORM_FILTER 缺 condition → missingConfig；有则通过', () => {
+    expect(checkRequiredConfigs([mkNode('n1', 'TRANSFORM_FILTER', {})])[0].reason).toBe('condition');
+    expect(checkRequiredConfigs([mkNode('n1', 'TRANSFORM_FILTER', { condition: 'id > 1' })])).toHaveLength(0);
+  });
+
+  it('TRANSFORM_AGGREGATE 空数组 aggregates → 视为缺失', () => {
+    const n = mkNode('n1', 'TRANSFORM_AGGREGATE', { aggregates: [] });
+    expect(checkRequiredConfigs([n])).toHaveLength(1);
+    expect(checkRequiredConfigs([n])[0].reason).toBe('aggregates');
+  });
+
+  it('TRANSFORM_SORT 空数组 sortBy → 视为缺失；有元素则通过', () => {
+    expect(checkRequiredConfigs([mkNode('n1', 'TRANSFORM_SORT', { sortBy: [] })]))
+      .toHaveLength(1);
+    expect(checkRequiredConfigs([mkNode('n1', 'TRANSFORM_SORT', { sortBy: [{ column: 'a' }] })]))
+      .toHaveLength(0);
+  });
+
+  it('TRANSFORM_SELECT / DISTINCT 无静态必填 → 空配置通过', () => {
+    expect(checkRequiredConfigs([mkNode('n1', 'TRANSFORM_SELECT', {})])).toHaveLength(0);
+    expect(checkRequiredConfigs([mkNode('n1', 'TRANSFORM_DISTINCT', {})])).toHaveLength(0);
   });
 
   it('所有必填齐 → []（无问题）', () => {

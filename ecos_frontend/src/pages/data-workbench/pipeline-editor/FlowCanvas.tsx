@@ -29,6 +29,10 @@ import {
   Loader2, CheckCircle, AlertCircle,
 } from 'lucide-react';
 import type { NodeStatus, NodeConfig, PipelineNodeType } from './types';
+import {
+  SinkMinioNode, SourceMinioNode, TransformAggregateNode, TransformDistinctNode,
+  TransformDocParseNode, TransformFilterNode, TransformSelectNode, TransformSortNode,
+} from './LakeAndFrameNodes';
 import EmptyCanvas from './EmptyCanvas';
 import { useTheme } from '../../../components/ThemeContext';
 import { useLanguage } from '../../../components/LanguageContext';
@@ -90,7 +94,7 @@ const NodeHandle: React.FC<HandleProps & { position: Position }> = React.memo(
 // A single visual shell shared by all P2-01 node types; the per-type
 // body line is rendered from `config.config.*` (P2-01 schema fields).
 
-interface NodeShellTheme {
+export interface NodeShellTheme {
   icon: React.FC<{ size?: number; className?: string }>;
   iconCls: string;
   headerBg: string;
@@ -99,7 +103,7 @@ interface NodeShellTheme {
   selectedRing: string;
 }
 
-const NodeShell: React.FC<
+export const NodeShell: React.FC<
   NodeProps & {
     theme: NodeShellTheme;
     body: (cfg: NodeConfig['config']) => React.ReactNode;
@@ -150,7 +154,7 @@ const NodeShell: React.FC<
 });
 
 // Type alias for the per-node config object (P2-01 schema fields).
-type NodeConfigFields = NodeConfig['config'];
+export type NodeConfigFields = NodeConfig['config'];
 
 // ─── Per-type node components ─────────────────────────────
 // Each reads its P2-01 config fields and renders a one-line summary.
@@ -272,15 +276,16 @@ const TransformSqlNode: React.FC<NodeProps> = (props) => {
         borderCls: styles.successBorder,
         selectedRing: styles.successBorder,
       }}
-      body={(cfg: NodeConfigFields) =>
-        cfg.transformSql ? (
-          <div className="truncate font-mono" title={cfg.transformSql}>
-            {cfg.transformSql}
+      body={(cfg: NodeConfigFields) => {
+        const sqlText = cfg.sql ?? cfg.transformSql;
+        return sqlText ? (
+          <div className="truncate font-mono" title={sqlText}>
+            {sqlText}
           </div>
         ) : (
           <div className={`italic ${styles.cardTextMuted}`}>{t('dw.pipeline.node.body.enterSql')}</div>
-        )
-      }
+        );
+      }}
     />
   );
 };
@@ -412,10 +417,18 @@ export const CUSTOM_NODE_TYPES: NodeTypes = {
   SOURCE_CSV: SourceCsvNode,
   SOURCE_REST: SourceRestNode,
   SOURCE_CDC: SourceCdcNode,
+  SOURCE_MINIO: SourceMinioNode,
   TRANSFORM_SQL: TransformSqlNode,
   TRANSFORM_UDF: TransformUdfNode,
+  TRANSFORM_DOC_PARSE: TransformDocParseNode,
+  TRANSFORM_FILTER: TransformFilterNode,
+  TRANSFORM_SELECT: TransformSelectNode,
+  TRANSFORM_AGGREGATE: TransformAggregateNode,
+  TRANSFORM_DISTINCT: TransformDistinctNode,
+  TRANSFORM_SORT: TransformSortNode,
   JOIN: JoinNode,
   SINK: SinkNode,
+  SINK_MINIO: SinkMinioNode,
   OUTPUT_OBJECT: OutputObjectNode,
 };
 
@@ -430,6 +443,12 @@ export const miniMapNodeColor = (node: Node): string => {
     case 'SOURCE_MINIO': return '#6366f1';
     case 'TRANSFORM_SQL': return '#14b8a6';
     case 'TRANSFORM_UDF': return '#06b6d4';
+    case 'TRANSFORM_DOC_PARSE': return '#0891b2';
+    case 'TRANSFORM_FILTER': return '#0ea5e9';
+    case 'TRANSFORM_SELECT': return '#10b981';
+    case 'TRANSFORM_AGGREGATE': return '#6366f1';
+    case 'TRANSFORM_DISTINCT': return '#8b5cf6';
+    case 'TRANSFORM_SORT': return '#059669';
     case 'JOIN': return '#8b5cf6';
     case 'SINK': return '#22c55e';
     case 'SINK_MINIO': return '#6366f1';

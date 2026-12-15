@@ -229,7 +229,6 @@ export interface DataPipeline {
   targetDataset?: string;
   description?: string;
   expressionsCount?: number;
-  computeEngine?: 'doris' | 'memory';
   nodes?: PipelineNode[];
 }
 
@@ -269,7 +268,6 @@ export interface PipelineSaveData {
     sourceHandle?: string;
     targetHandle?: string;
   }[];
-  computeEngine: 'memory' | 'doris';
 }
 
 // ── Lineage ───────────────────────────────────────────────────────

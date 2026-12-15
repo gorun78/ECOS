@@ -23,7 +23,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
-  Play, Save, GitBranch, Trash2, ArrowLeft, Bolt,
+  Play, Save, GitBranch, Trash2, ArrowLeft, Bolt, LayoutTemplate,
 } from 'lucide-react';
 import { useTheme } from '../../components/ThemeContext';
 import { useLanguage } from '../../components/LanguageContext';
@@ -32,7 +32,6 @@ import { getErrorMessage } from './helpers';
 
 // ─── Types (extracted) ─────────────────────────────────────
 import type { NodeConfig, PipelineFlowEditorProps, PipelineSaveNode, PipelineSaveEdge } from './pipeline-editor/types';
-import type { PipelineNode } from './types';
 import type { Breakpoint } from './pipelineDebugApi';
 
 // ─── Extracted sub-components ──────────────────────────────
@@ -45,40 +44,14 @@ import type { DebugState } from './pipeline-editor/DebugPanel';
 import { runPreFlightCheck } from './pipeline-editor/pipelineValidation';
 import MonitorPanel from './pipeline-editor/MonitorPanel';
 import GitVersionPanel from './pipeline-editor/GitVersionPanel';
+import TemplatePicker from './pipeline-editor/TemplatePicker';
+import type { LoadedTemplateNode } from './pipeline-editor/TemplatePicker';
+import { usePipelineDebugControls } from './pipeline-editor/usePipelineDebugControls';
+import { usePipelineExecute } from './pipeline-editor/usePipelineExecute';
 
 // ─── Helpers: ReactFlow ↔ backend PipelineNode conversion ──
-
-/** Read a numeric position from a backend node (tolerant of field-name variants). */
-function readPosition(n: PipelineNode): { x: number; y: number } {
-  const anyN = n as unknown as Record<string, unknown>;
-  const x = (anyN.positionX as number) ?? (anyN.x as number) ?? (anyN.left as number) ?? 0;
-  const y = (anyN.positionY as number) ?? (anyN.y as number) ?? (anyN.top as number) ?? 0;
-  return { x: Number(x) || 0, y: Number(y) || 0 };
-}
-
-/** Convert a backend PipelineNode (+ its dependsOn) into ReactFlow node/edges. */
-function backendNodeToFlow(n: PipelineNode, idx: number): { node: Node; edges: PipelineSaveEdge[] } {
-  const id = n.id || `node-${idx}`;
-  const { x, y } = readPosition(n);
-  const nodeConfig: NodeConfig = {
-    label: n.name || n.type || id,
-    nodeType: (n.type as NodeConfig['nodeType']) || 'TRANSFORM_SQL',
-    config: (n.config as NodeConfig['config']) || {},
-    nodeStatus: 'idle',
-  };
-  const node: Node = {
-    id,
-    type: n.type || 'TRANSFORM_SQL',
-    position: { x, y },
-    data: nodeConfig as unknown as Record<string, unknown>,
-  };
-  // dependsOn → edges (each upstream id becomes an edge from upstream → this)
-  const dependsOn = (n as unknown as { dependsOn?: string[] }).dependsOn || [];
-  const edges: PipelineSaveEdge[] = dependsOn
-    .filter((from) => Boolean(from))
-    .map((from) => ({ from, to: id }));
-  return { node, edges };
-}
+import { backendNodeToFlow } from './pipeline-editor/flowMapping';
+import { derivePipelineSchemas, upstreamColumnsFor } from './pipeline-editor/schemaPropagation';
 
 // ─── Main Component ───────────────────────────────────────
 
@@ -88,7 +61,6 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
   onSave,
   onExecute,
   showToast,
-  computeEngine,
   editingPipeline,
   onBack,
   onDirtyChange,
@@ -122,12 +94,24 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
   // false = explicitly closed by user. When !editingPipeline?.id the GitBranch
   // button is disabled with a "save first" tooltip, not the drawer.
   const [gitVersionOpen, setGitVersionOpen] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
   const breakpointSeq = useRef(0);
 
   const breakpointNodeIds = React.useMemo(
     () => new Set(breakpoints.filter((b) => b.enabled).map((b) => b.nodeId)),
     [breakpoints]
   );
+
+  // ── Phase 3 列传播：全图 schema 推导 → 选中节点的上游可用列（属性面板列提示） ──
+  const simpleEdges = React.useMemo(
+    () => edges.map((e) => ({ source: e.source, target: e.target })),
+    [edges]
+  );
+  const availableColumns = React.useMemo(() => {
+    if (!selectedNode) return undefined;
+    const schemas = derivePipelineSchemas(nodes, simpleEdges);
+    return upstreamColumnsFor(selectedNode.id, schemas, simpleEdges);
+  }, [nodes, simpleEdges, selectedNode]);
 
   // ── Wave 3 (lower) T3: breakpoint ops (idempotent add/remove/toggle) ──
   const addBreakpoint = useCallback((nodeId: string) => {
@@ -157,117 +141,15 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
     [showToast]
   );
 
-  // ── Wave 3 (lower) T3: debug control handlers — 只认真实后端会话。
-  // 后端不可达 / 无 sessionId ⇒ 显式报错并保持 idle，绝不伪造本地调试会话。
-  const mapSessionState = useCallback((state?: string): DebugState => {
-    if (state === 'broken' || state === 'paused' || state === 'awaiting') return 'paused';
-    if (state === 'completed' || state === 'failed' || state === 'stopped') return 'idle';
-    return 'running';
-  }, []);
-  const handleDebugStart = useCallback(async () => {
-    if (breakpoints.length === 0) {
-      showLocalToast('error', t('dw.pipeline.debug.startDisabled'));
-      return;
-    }
-    try {
-      const { startDebugSession } = await import('./pipelineDebugApi');
-      const adhocNodes = nodes.map((n) => {
-        const cfg = n.data as unknown as { nodeType?: string; config?: Record<string, unknown> };
-        const typeRaw = (cfg?.nodeType as string | number | undefined) ?? n.type ?? 'TRANSFORM_SQL';
-        return {
-          nodeId: n.id,
-          type: typeof typeRaw === 'string' ? typeRaw : String(typeRaw),
-          config: (cfg?.config || {}) as Record<string, unknown>,
-          dependsOn: edges.filter((e) => e.target === n.id).map((e) => e.source),
-        };
-      });
-      const snap = await startDebugSession({
-        definitionId: editingPipeline?.id,
-        definition: !editingPipeline?.id
-          ? {
-              name: pipelineName,
-              nodes: adhocNodes,
-            }
-          : undefined,
-        breakpoints: breakpoints.map((b) => ({ nodeId: b.nodeId, condition: b.condition })),
-      });
-      if (snap?.sessionId) {
-        setSessionId(snap.sessionId);
-        setDebugState(mapSessionState(snap.state));
-        return;
-      }
-    } catch (e) {
-      console.warn('[pipeline-debug] startDebugSession failed:', e);
-    }
-    // 后端不可达：明示降级，不伪造会话、不进入 running
-    setSessionId(null);
-    setDebugState('idle');
-    showLocalToast('error', t('dw.pipeline.debug.backendUnavailable'));
-  }, [breakpoints.length, showLocalToast, t, nodes, edges, editingPipeline?.id, pipelineName, mapSessionState]);
-  const handleDebugStepOver = useCallback(async () => {
-    if (debugState !== 'paused' && debugState !== 'running') return;
-    if (!sessionId) {
-      showLocalToast('error', t('dw.pipeline.debug.backendUnavailable'));
-      return;
-    }
-    try {
-      const { stepDebugSession } = await import('./pipelineDebugApi');
-      const snap = await stepDebugSession(sessionId);
-      if (!snap) {
-        showLocalToast('error', t('dw.pipeline.debug.backendUnavailable'));
-        return;
-      }
-      setDebugState(mapSessionState(snap.state));
-    } catch (e) {
-      console.warn('[pipeline-debug] stepDebugSession failed:', e);
-      showLocalToast('error', t('dw.pipeline.debug.backendUnavailable'));
-    }
-  }, [debugState, sessionId, showLocalToast, t, mapSessionState]);
-  const handleDebugContinue = useCallback(async () => {
-    if (debugState !== 'paused' || !sessionId) {
-      if (debugState !== 'idle' && !sessionId) showLocalToast('error', t('dw.pipeline.debug.backendUnavailable'));
-      return;
-    }
-    try {
-      const { continueDebugSession } = await import('./pipelineDebugApi');
-      const snap = await continueDebugSession(sessionId);
-      if (!snap) {
-        showLocalToast('error', t('dw.pipeline.debug.backendUnavailable'));
-        return;
-      }
-      setDebugState(mapSessionState(snap.state));
-    } catch (e) {
-      console.warn('[pipeline-debug] continueDebugSession failed:', e);
-      showLocalToast('error', t('dw.pipeline.debug.backendUnavailable'));
-    }
-  }, [debugState, sessionId, showLocalToast, t, mapSessionState]);
-  const handleDebugStop = useCallback(async () => {
-    if (debugState === 'idle') return;
-    if (sessionId) {
-      try {
-        const { stopDebugSession } = await import('./pipelineDebugApi');
-        await stopDebugSession(sessionId);
-      } catch (e) {
-        console.warn('[pipeline-debug] stopDebugSession (placeholder) failed:', e);
-      }
-    }
-    setDebugState('idle');
-    setSessionId(null);
-    setNodes((nds) => nds.map((n) => ({
-      ...n,
-      data: { ...(n.data as Record<string, unknown>), nodeStatus: 'idle' },
-    })));
-  }, [debugState, sessionId, setNodes]);
-  const handleDebugReset = useCallback(() => {
-    setBreakpoints([]);
-    setDebugState('idle');
-    setSessionId(null);
-    setInvalidNodeIds(new Set());
-    setNodes((nds) => nds.map((n) => ({
-      ...n,
-      data: { ...(n.data as Record<string, unknown>), nodeStatus: 'idle' },
-    })));
-  }, [setNodes]);
+  // ── Wave 3 (lower) T3: debug control handlers — 会话控制逻辑抽至 usePipelineDebugControls
+  const debugControls = usePipelineDebugControls({
+    nodes, edges, breakpoints,
+    definitionId: editingPipeline?.id,
+    pipelineName,
+    debugState, sessionId,
+    setSessionId, setDebugState, setBreakpoints, setInvalidNodeIds, setNodes,
+    showToast: showLocalToast, t,
+  });
 
   // ── Sync pipelineName when the editing-pipeline identity changes ──
   // Wave 3 (lower) 缺陷③: previously guarded by `if (editingPipeline?.name)`
@@ -415,7 +297,9 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
           if (partialConfig.config && prev.config) {
             merged.config = { ...prev.config, ...partialConfig.config };
           }
-          if (partialConfig.nodeType && n.type !== partialConfig.nodeType) {
+          // 类型切换：异构 config 字段无意义，清空后按新类型重填（防脏配置随保存落库）
+          if (partialConfig.nodeType && prev.nodeType !== partialConfig.nodeType) {
+            merged.config = { ...(partialConfig.config || {}) };
             return { ...n, type: partialConfig.nodeType, data: merged as unknown as Record<string, unknown> };
           }
           return { ...n, data: merged as unknown as Record<string, unknown> };
@@ -425,6 +309,10 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
         if (prev?.id === nodeId) {
           const prevData = prev.data as unknown as NodeConfig;
           const merged: NodeConfig = { ...prevData, ...partialConfig };
+          if (partialConfig.nodeType && prevData.nodeType !== partialConfig.nodeType) {
+            merged.config = { ...(partialConfig.config || {}) };
+            return { ...prev, type: partialConfig.nodeType, data: merged as unknown as Record<string, unknown> };
+          }
           if (partialConfig.config && prevData.config) {
             merged.config = { ...prevData.config, ...partialConfig.config };
           }
@@ -463,6 +351,41 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
     markDirty();
     showLocalToast('info', t('dw.pipeline.editor.canvasCleared'));
   }, [setNodes, setEdges, showLocalToast, t, markDirty]);
+
+  // ── Phase 3: 模板装载 — 模板节点 → 画布节点/边（id 已由 TemplatePicker 重写） ──
+  const handleLoadTemplate = useCallback((tplNodes: LoadedTemplateNode[], templateName: string) => {
+    const flowNodes: Node[] = tplNodes.map((n) => ({
+      id: n.nodeId,
+      type: n.type,
+      position: { x: n.positionX, y: n.positionY },
+      data: {
+        label: n.type,
+        nodeType: n.type,
+        config: n.config,
+        nodeStatus: 'idle',
+      } as unknown as Record<string, unknown>,
+    }));
+    const flowEdges: Edge[] = [];
+    for (const n of tplNodes) {
+      for (const dep of n.dependsOn) {
+        flowEdges.push({
+          id: `e-${dep}-${n.nodeId}`,
+          source: dep,
+          target: n.nodeId,
+          animated: true,
+          style: { stroke: '#94a3b8', strokeWidth: 2 },
+          markerEnd: { type: MarkerType.ArrowClosed, color: '#94a3b8', width: 16, height: 16 },
+        });
+      }
+    }
+    setNodes(flowNodes);
+    setEdges(flowEdges);
+    setSelectedNode(null);
+    // 新模板作为「新建」态：名称跟随模板名（仍无 id ⇒ 保存时走创建）
+    setPipelineName(templateName);
+    markDirty();
+    showLocalToast('info', t('dw.pipeline.template.loaded', { name: templateName, n: tplNodes.length }));
+  }, [setNodes, setEdges, markDirty, showLocalToast, t]);
 
   // ── Wave 3 (lower) T2: pre-flight validation (invalid fields, DAG cycle,
   // source→sink reachability) ──
@@ -533,7 +456,6 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
         name: pipelineName.trim(),
         nodes: saveNodes,
         edges: saveEdges,
-        computeEngine,
       }));
     } catch (e) {
       showLocalToast('error', t('dw.pipeline.editor.saveFailed', { error: getErrorMessage(e) }));
@@ -542,49 +464,15 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
     if (ok === false) return; // 父级已提示失败
     setDirty(false);
     showLocalToast('success', t('dw.pipeline.editor.saved'));
-  }, [pipelineName, nodes, edges, computeEngine, onSave, showLocalToast, t, editingPipeline?.id, runValidation]);
+  }, [pipelineName, nodes, edges, onSave, showLocalToast, t, editingPipeline?.id, runValidation]);
 
-  // ── Execute ──
-  const handleExecute = useCallback(async () => {
-    if (nodes.length === 0) {
-      showLocalToast('error', t('dw.pipeline.editor.canvasEmpty'));
-      return;
-    }
-    if (!runValidation()) return;
-    // 无 id 绝不能拿管道名当 id 发给后端（假执行）。
-    const pipelineId = editingPipeline?.id;
-    if (!pipelineId) {
-      showLocalToast('error', t('dw.pipeline.editor.saveBeforeExecute'));
-      return;
-    }
-    // 不预设全体 running；等待触发结果后按真实状态收敛。
-    let res: { executionId?: string; status?: string } | null | void = null;
-    try {
-      res = await Promise.resolve(onExecute(pipelineId));
-    } catch (e) {
-      showLocalToast('error', t('dw.pipeline.editor.executeFailed', { error: getErrorMessage(e) }));
-      return;
-    }
-    if (!res) {
-      showLocalToast('error', t('dw.pipeline.editor.executeUnreachable'));
-      return;
-    }
-    const st = (res.status || '').toLowerCase();
-    const bad = ['failed', 'error', 'cancelled', 'canceled', 'timeout'].includes(st);
-    const done = ['success', 'succeeded', 'completed', 'finished', 'done'].includes(st);
-    const paint = (nodeStatus: 'running' | 'success' | 'error') =>
-      setNodes((nds) => nds.map((n) => ({ ...n, data: { ...(n.data as Record<string, unknown>), nodeStatus } })));
-    if (bad) {
-      paint('error');
-      showLocalToast('error', t('dw.pipeline.editor.executeFailedStatus', { status: res.status || 'failed' }));
-    } else if (done) {
-      paint('success');
-      showLocalToast('success', t('dw.pipeline.editor.executeSuccess'));
-    } else {
-      paint('running');
-      showLocalToast('info', t('dw.pipeline.editor.executeTriggered'));
-    }
-  }, [nodes, onExecute, setNodes, showLocalToast, t, editingPipeline?.id, runValidation]);
+  // ── Execute（逻辑抽至 usePipelineExecute hook） ──
+  const { handleExecute } = usePipelineExecute({
+    nodes, edges,
+    pipelineId: editingPipeline?.id,
+    onExecute, runValidation, setNodes,
+    showToast: showLocalToast, t,
+  });
 
   // ── Drag start from palette ──
   const onDragStart = useCallback((event: React.DragEvent<HTMLDivElement>, nodeType: string) => {
@@ -604,7 +492,7 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
 
   // ── Render ──
   return (
-    <div className={`h-full flex flex-col ${styles.cardBg}`}>
+    <div className={`relative h-full flex flex-col ${styles.cardBg}`}>
       {/* ── Top Toolbar ── */}
       <div className={`flex items-center justify-between px-4 py-2 border-b shrink-0 ${styles.appBg} ${styles.appText} ${styles.appBorder}`}>
         <div className="flex items-center gap-3">
@@ -678,6 +566,14 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
           <button type="button" onClick={clearCanvas} className={`flex items-center gap-1 px-2.5 py-1 text-xs transition-colors ${styles.cardTextMuted} hover:opacity-80`} title={t('dw.pipeline.editor.clearCanvas')}>
             <Trash2 size={13} /> {t('dw.pipeline.editor.clear')}
           </button>
+          <button type="button" onClick={() => setTemplateOpen((v) => !v)}
+            className={`flex items-center gap-1 px-2.5 py-1 text-xs transition-colors rounded ${
+              templateOpen ? `${styles.accentBg} ${styles.accentText}` : `${styles.cardTextMuted} hover:opacity-80`
+            }`}
+            title={t('dw.pipeline.template.title')}
+          >
+            <LayoutTemplate size={13} /> {t('dw.pipeline.template.button')}
+          </button>
           <button type="button" onClick={() => setDebugOpen((v) => !v)}
             className={`flex items-center gap-1 px-2.5 py-1 text-xs transition-colors rounded ${
               debugOpen
@@ -732,6 +628,7 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
             onUpdateNode={updateNodeConfig}
             onDeleteNode={deleteNode}
             onClose={() => setSelectedNode(null)}
+            availableColumns={availableColumns}
           />
           {debugOpen && (
             <div className={`w-72 shrink-0 border-l ${styles.cardBorder}`}>
@@ -744,11 +641,11 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
                 onRemoveBreakpoint={removeBreakpoint}
                 onToggleBreakpoint={toggleBreakpoint}
                 onUpdateCondition={updateBreakpointCondition}
-                onStart={handleDebugStart}
-                onStepOver={handleDebugStepOver}
-                onContinue={handleDebugContinue}
-                onStop={handleDebugStop}
-                onReset={handleDebugReset}
+                onStart={debugControls.onStart}
+                onStepOver={debugControls.onStepOver}
+                onContinue={debugControls.onContinue}
+                onStop={debugControls.onStop}
+                onReset={debugControls.onReset}
               />
             </div>
           )}
@@ -769,6 +666,14 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
 
       {/* ── Toast ── */}
       {toast && <Toast type={toast.type} message={toast.msg} onClose={() => setToast(null)} />}
+
+      {/* ── 模板选择器（Phase 3） ── */}
+      <TemplatePicker
+        open={templateOpen}
+        onClose={() => setTemplateOpen(false)}
+        onLoad={handleLoadTemplate}
+        showToast={showLocalToast}
+      />
 
       {/* ── 清空画布确认 ── */}
       <ConfirmDialog

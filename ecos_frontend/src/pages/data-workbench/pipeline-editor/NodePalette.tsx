@@ -9,7 +9,7 @@
 
 import React from 'react';
 import { GripVertical } from 'lucide-react';
-import { buildPaletteItems } from './constants';
+import { buildPaletteItems, PALETTE_CATEGORY_ORDER } from './constants';
 import { apiFetchData } from '../../../api';
 import { API_BASE } from '../../../services/httpClient';
 import { useLanguage } from '../../../components/LanguageContext';
@@ -83,23 +83,36 @@ const NodePalette: React.FC<NodePaletteProps> = ({
           {t('dw.pipeline.palette.title')}
         </span>
       </div>
-      <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-        {items.map((item) => {
-          const disabled = item.disabled;
-          const cls = disabled
-            ? `flex items-center gap-2 px-2.5 py-2 ${item.bgColor} border ${item.borderColor} rounded-lg select-none opacity-50 cursor-not-allowed`
-            : `flex items-center gap-2 px-2.5 py-2 ${item.bgColor} border ${item.borderColor} rounded-lg cursor-grab active:cursor-grabbing hover:shadow-md transition-all select-none`;
+      <div className="flex-1 overflow-y-auto p-2 space-y-2.5">
+        {PALETTE_CATEGORY_ORDER.map((group) => {
+          const groupItems = items.filter((item) => item.category === group.id);
+          if (groupItems.length === 0) return null;
           return (
-            <div
-              key={item.type}
-              draggable={!disabled}
-              onDragStart={disabled ? undefined : (e) => onDragStart(e, item.type)}
-              className={cls}
-              title={disabled ? t(item.disabledTitleKey || 'dw.pipeline.node.cdcFlagshipOnly') : undefined}
-            >
-              <item.icon size={16} className={item.color} />
-              <span className={`text-xs font-medium ${styles.cardText}`}>{item.label}</span>
-              <GripVertical size={12} className={`ml-auto ${styles.cardTextMuted}`} />
+            <div key={group.id}>
+              <div className={`px-1 pb-1 text-[9px] font-bold uppercase tracking-wider ${styles.cardTextMuted}`}>
+                {t(group.labelKey)}
+              </div>
+              <div className="space-y-1.5">
+                {groupItems.map((item) => {
+                  const disabled = item.disabled;
+                  const cls = disabled
+                    ? `flex items-center gap-2 px-2.5 py-2 ${item.bgColor} border ${item.borderColor} rounded-lg select-none opacity-50 cursor-not-allowed`
+                    : `flex items-center gap-2 px-2.5 py-2 ${item.bgColor} border ${item.borderColor} rounded-lg cursor-grab active:cursor-grabbing hover:shadow-md transition-all select-none`;
+                  return (
+                    <div
+                      key={item.type}
+                      draggable={!disabled}
+                      onDragStart={disabled ? undefined : (e) => onDragStart(e, item.type)}
+                      className={cls}
+                      title={disabled ? t(item.disabledTitleKey || 'dw.pipeline.node.cdcFlagshipOnly') : undefined}
+                    >
+                      <item.icon size={16} className={item.color} />
+                      <span className={`text-xs font-medium ${styles.cardText}`}>{item.label}</span>
+                      <GripVertical size={12} className={`ml-auto ${styles.cardTextMuted}`} />
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           );
         })}

@@ -3,7 +3,7 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useLanguage } from '../../../components/LanguageContext';
 import { useTheme } from '../../../components/ThemeContext';
 import ConfirmDialog from '../../../components/common/ConfirmDialog';
-import { Plus, List, Loader2, Play, RefreshCw } from 'lucide-react';
+import { Plus, List, Loader2, Play, RefreshCw, Trash2 } from 'lucide-react';
 import type { DataConnection, DataPipeline, DataSyncTask } from '../types';
 import type { PipelineData } from '../pipeline-editor/types';
 import type { PbOutput } from '../hooks/useDataWorkbench';
@@ -16,8 +16,6 @@ interface PipelineBuilderTabProps {
   connections: DataConnection[];
   pipelines: DataPipeline[];
   syncTasks: DataSyncTask[];
-  computeEngine: 'doris' | 'memory';
-  setComputeEngine: (v: 'doris' | 'memory') => void;
   showToast: (type: string, message: string) => void;
   pipelineBuilderOutput: PbOutput | null;
   setPipelineBuilderOutput: (v: SetStateAction<PbOutput | null>) => void;
@@ -35,7 +33,7 @@ type ListItem = {
 };
 
 const PipelineBuilderTab: React.FC<PipelineBuilderTabProps> = ({
-  connections, pipelines, syncTasks, computeEngine, setComputeEngine, showToast,
+  connections, pipelines, syncTasks, showToast,
   pipelineBuilderOutput, setPipelineBuilderOutput,
   editingPipelineId, setEditingPipelineId, triggerSync, t
 }) => {
@@ -47,6 +45,9 @@ const PipelineBuilderTab: React.FC<PipelineBuilderTabProps> = ({
   // 编辑器脏状态 + 切换挽留确认
   const [editorDirty, setEditorDirty] = useState(false);
   const [pendingAction, setPendingAction] = useState<{ action: () => void; title: string; message: string } | null>(null);
+  // 删除管道确认（走 ConfirmDialog danger 门，禁 window.confirm）
+  const [deleteTarget, setDeleteTarget] = useState<DataPipeline | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Wave 3 (lower) 缺陷①: list API only returns summaries (always nodes=[]);
   // the editor must fetch the full definition via the detail API and feed
@@ -164,6 +165,34 @@ const PipelineBuilderTab: React.FC<PipelineBuilderTabProps> = ({
     triggerSync(task.id);
   };
 
+  // 删除管道（软删 → ARCHIVED）：成功后刷新列表；正编辑该管道则退回新建态。
+  const confirmDeletePipeline = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const { deletePipeline } = await import('../api');
+      const ok = await deletePipeline(deleteTarget.id);
+      if (!ok) {
+        showToast('error', t('dw.pipeline.deleteFailed', { name: deleteTarget.name }));
+        return;
+      }
+      showToast('success', t('dw.pipeline.deleteSuccess', { name: deleteTarget.name }));
+      if (editingPipelineId === deleteTarget.id) {
+        setEditingPipelineId(null);
+        setEditorDirty(false);
+      }
+      setPipelineBuilderOutput((prev) => ({
+        ...(prev ?? { datasetPath: '', columns: [], rowCount: 0, lastCompiled: '', expressionsCount: 0 }),
+        refreshTick: (prev?.refreshTick || 0) + 1,
+      }));
+    } catch (e) {
+      showToast('error', t('dw.pipeline.deleteFailed', { name: deleteTarget.name }) + ': ' + (getErrorMessage(e) || ''));
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
+    }
+  };
+
   return (
     <div className={`flex-1 flex min-h-0 overflow-hidden ${styles.appBg}`}>
       {/* Left: Pipeline list */}
@@ -201,21 +230,30 @@ const PipelineBuilderTab: React.FC<PipelineBuilderTabProps> = ({
               const isSelected = item.type === 'pipeline'
                 ? editingPipelineId === item.id
                 : selectedSyncId === item.id;
+              const pipelineOfItem = item.type === 'pipeline' ? pipelines.find(p => p.id === item.id) : null;
               return (
-                <button type="button" key={`${item.type}-${item.id}`} onClick={() => doSelect(item)}
-                  className={`w-full flex items-center gap-2 px-3 py-2 text-left border-b ${styles.cardBorder} hover:opacity-90 transition-colors ${
-                    isSelected ? styles.sidebarActiveBg : ''
-                  }`}>
-                  <span className={`inline-flex items-center justify-center w-5 h-5 rounded text-[9px] font-bold ${
-                    item.type === 'sync' ? styles.infoBg + ' ' + styles.infoText : styles.successBg + ' ' + styles.successText
-                  }`}>
-                    {item.type === 'sync' ? 'S' : 'P'}
-                  </span>
-                  <span className={`flex-1 text-[11px] truncate ${styles.cardText}`}>{item.name}</span>
-                  {item.status && (
-                    <span className={`text-[9px] ${styles.cardTextMuted}`}>{item.status}</span>
+                <div key={`${item.type}-${item.id}`} className={`flex items-center border-b ${styles.cardBorder} ${isSelected ? styles.sidebarActiveBg : ''}`}>
+                  <button type="button" onClick={() => doSelect(item)}
+                    className="flex-1 min-w-0 flex items-center gap-2 px-3 py-2 text-left hover:opacity-90 transition-colors">
+                    <span className={`inline-flex items-center justify-center w-5 h-5 rounded text-[9px] font-bold ${
+                      item.type === 'sync' ? styles.infoBg + ' ' + styles.infoText : styles.successBg + ' ' + styles.successText
+                    }`}>
+                      {item.type === 'sync' ? 'S' : 'P'}
+                    </span>
+                    <span className={`flex-1 text-[11px] truncate ${styles.cardText}`}>{item.name}</span>
+                    {item.status && (
+                      <span className={`text-[9px] ${styles.cardTextMuted}`}>{item.status}</span>
+                    )}
+                  </button>
+                  {pipelineOfItem && (
+                    <button type="button"
+                      onClick={() => setDeleteTarget(pipelineOfItem)}
+                      className={`p-1.5 mr-1 rounded ${styles.cardTextMuted} hover:opacity-80 transition-colors`}
+                      title={t('dw.pipeline.deleteTitle')}>
+                      <Trash2 size={12} />
+                    </button>
                   )}
-                </button>
+                </div>
               );
             })
           )}
@@ -287,8 +325,6 @@ const PipelineBuilderTab: React.FC<PipelineBuilderTabProps> = ({
               connections={connections}
               pipelines={canvasPipeline ? [canvasPipeline] : pipelines}
               editingPipeline={canvasPipeline}
-              computeEngine={computeEngine}
-              onEngineChange={setComputeEngine}
               showToast={showToast}
               onDirtyChange={setEditorDirty}
               onSave={async (pipeline: PipelineData): Promise<boolean> => {
@@ -352,6 +388,18 @@ const PipelineBuilderTab: React.FC<PipelineBuilderTabProps> = ({
         cancelText={t('common.cancel')}
         onConfirm={() => { const p = pendingAction; setPendingAction(null); p?.action(); }}
         onCancel={() => setPendingAction(null)}
+      />
+
+      {/* 删除管道确认（软删 → ARCHIVED，可恢复） */}
+      <ConfirmDialog
+        visible={!!deleteTarget && !deleting}
+        variant="danger"
+        title={t('dw.pipeline.deleteConfirmTitle')}
+        message={t('dw.pipeline.deleteConfirmMessage', { name: deleteTarget?.name ?? '' })}
+        confirmText={t('common.delete')}
+        cancelText={t('common.cancel')}
+        onConfirm={confirmDeletePipeline}
+        onCancel={() => setDeleteTarget(null)}
       />
     </div>
   );

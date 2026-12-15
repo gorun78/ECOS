@@ -10,7 +10,7 @@
  *   - SOURCE_CSV  : filePath
  *   - SOURCE_REST : url
  *   - SOURCE_CDC  : (no required fields)
- *   - TRANSFORM_SQL: transformSql
+ *   - TRANSFORM_SQL: sql（transformSql 为历史键，读取兼容）
  *   - OUTPUT_OBJECT: targetTable
  *
  * Plus structural checks on the whole DAG:
@@ -41,14 +41,26 @@ const REQUIRED_CONFIG_FIELDS: Record<PipelineNodeType, readonly string[]> = {
   // SOURCE_MINIO 必填字段随 zone 分支（STRUCTURED 需 table；UNSTRUCTURED 需 docId+originalFileName；
   // 显式 objectName 时均免），由后端执行器强制校验，故此处不设静态必填项。
   SOURCE_MINIO: [],
-  TRANSFORM_SQL: ['transformSql'],
+  TRANSFORM_SQL: ['sql'],
   TRANSFORM_UDF: ['udfId'],
+  // ETL 算子整理一期：配置化帧变换（与后端 FrameOps 必填校验同源）
+  TRANSFORM_FILTER: ['condition'],
+  TRANSFORM_SELECT: [],
+  TRANSFORM_AGGREGATE: ['aggregates'],
+  TRANSFORM_DISTINCT: [],
+  TRANSFORM_SORT: ['sortBy'],
   // TRANSFORM_DOC_PARSE（B6-2）：docId 为必填；chunkSize/chunkOverlap 有后端默认值与合法性校验
   TRANSFORM_DOC_PARSE: ['docId'],
   JOIN: ['joinType'],
-  SINK: ['targetTable'],
+  SINK: ['table'],
   SINK_MINIO: ['table'],
   OUTPUT_OBJECT: ['targetTable'],
+};
+
+/** 历史键别名：{type: {canonicalField: legacyKeys[]}} — 读取时任一存在即视为已填。 */
+const LEGACY_FIELD_ALIASES: Partial<Record<PipelineNodeType, Record<string, readonly string[]>>> = {
+  TRANSFORM_SQL: { sql: ['transformSql'] },
+  SINK: { table: ['targetTable'] },
 };
 
 const SOURCE_TYPES = new Set<PipelineNodeType>(
@@ -77,10 +89,15 @@ export function checkRequiredConfigs(nodes: Node[]): ValidationIssue[] {
     const cfg = readNodeConfig(node);
     const cfgObj = cfg.config || {};
     const required = REQUIRED_CONFIG_FIELDS[nodeType] || [];
+    const aliases = LEGACY_FIELD_ALIASES[nodeType] || {};
     for (const field of required) {
-      const value = (cfgObj as Record<string, unknown>)[field];
-      const missing = value === undefined || value === null || value === '' ||
-        (typeof value === 'string' && value.trim() === '');
+      const candidates: readonly string[] = [field, ...(aliases[field] || [])];
+      const missing = candidates.every((f) => {
+        const value = (cfgObj as Record<string, unknown>)[f];
+        if (Array.isArray(value)) return value.length === 0;
+        return value === undefined || value === null || value === '' ||
+          (typeof value === 'string' && value.trim() === '');
+      });
       if (missing) {
         issues.push({ key: 'missingConfig', nodeId: node.id, reason: field });
       }

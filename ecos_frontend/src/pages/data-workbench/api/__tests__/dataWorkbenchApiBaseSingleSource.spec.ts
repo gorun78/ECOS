@@ -216,12 +216,34 @@ const ADDED_BY_D79_URL_LITERALS: readonly string[] = [
   '/api/v1/datanet/datasource/test',
 ];
 
-/** 改后期望多重集：27 条改前全集 − 退役幻影 1 ＋ B5-47 换入 1 ＋ 后续批次净增 1 ＋ D-B4-79 四条模板腿 ＝ 32。 */
+/**
+ * ETL 算子整理一期（2026-12-14）合法新增面值：编辑器执行后逐节点状态轮询
+ * `/api/v1/pipeline/tasks/{taskId}/status`（属主＝data-engine `PipelineController#taskStatus`，
+ * 与既有 `/api/v1/engine/data/pipeline/tasks` 族根不同源——这是执行侧新暴露的路由前缀，
+ * 承流凭据=后端已实测 200）。
+ */
+const ADDED_BY_ETL_OPS_URL_LITERALS: readonly string[] = [
+  '/api/v1/pipeline/tasks/${encodeURIComponent(taskId)}/status',
+];
+
+/**
+ * ETL 三期（2026-12-14）合法新增面值两条：单节点试跑 `POST /api/v1/pipeline/trial`
+ * 与模板目录 `GET /api/v1/pipeline/templates`（属主均为 data-engine `PipelineController`，
+ * 承流凭据=后端已实测 200；与前缀族根不同源，故走 API_BASE 逐条登记）。
+ */
+const ADDED_BY_ETL_PHASE3_URL_LITERALS: readonly string[] = [
+  '/api/v1/pipeline/trial',
+  '/api/v1/pipeline/templates',
+];
+
+/** 改后期望多重集：27 条改前全集 − 退役幻影 1 ＋ B5-47 换入 1 ＋ 后续批次净增 1 ＋ D-B4-79 四条模板腿 ＋ ETL 一期 1 ＋ ETL 三期 2 ＝ 35。 */
 const EXPECTED_URL_LITERALS: readonly string[] = [
   ...PRE_BATCH_URL_LITERALS.filter((v) => !RETIRED_PHANTOM_URL_LITERALS.includes(v)),
   ...ADDED_AT_BATCH_URL_LITERALS,
   ...ADDED_BY_LATER_BATCHES_URL_LITERALS,
   ...ADDED_BY_D79_URL_LITERALS,
+  ...ADDED_BY_ETL_OPS_URL_LITERALS,
+  ...ADDED_BY_ETL_PHASE3_URL_LITERALS,
 ];
 
 /** 域内全部 `.ts`（含 `_base.ts`/`index.ts`/`mappers.ts`）：幻影复活判据扫这个全集。 */
@@ -298,10 +320,10 @@ describe('pages/data-workbench/api 域基址单源 — 私设基址清零 (#143/
     expect(ENGINE_DATA_PIPELINE_RUNS_BASE).toBe('/api/v1/engine/data/pipeline/runs');
   });
 
-  it('面值不变量：还原后的 URL 多重集守恒（#142/B4-3e-68 起 32 条 = 改前 27 − 幻影 1 + 属主 1 + 净增 1 + D-B4-79 四条模板腿 4）', () => {
+  it('面值不变量：还原后的 URL 多重集守恒（#142/B4-3e-68 起 32 条 = 改前 27 − 幻影 1 + 属主 1 + 净增 1 + D-B4-79 四条模板腿 4；ETL 一期 +1 = 33；ETL 三期 +2 = 35）', () => {
     const all: string[] = [];
     for (const rel of FILES) all.push(...derivedValues(read(rel)));
-    expect(all.length, `实读 ${all.length} 条：${all.sort().join(' | ')}`).toBe(32);
+    expect(all.length, `实读 ${all.length} 条：${all.sort().join(' | ')}`).toBe(35);
     expect([...all].sort()).toEqual([...EXPECTED_URL_LITERALS].sort());
   });
 
@@ -318,21 +340,27 @@ describe('pages/data-workbench/api 域基址单源 — 私设基址清零 (#143/
     expect(ADDED_AT_BATCH_URL_LITERALS.length).toBe(1);
     expect(ADDED_BY_LATER_BATCHES_URL_LITERALS.length).toBe(1);
     expect(ADDED_BY_D79_URL_LITERALS.length).toBe(4);
+    expect(ADDED_BY_ETL_OPS_URL_LITERALS.length).toBe(1);
+    expect(ADDED_BY_ETL_PHASE3_URL_LITERALS.length).toBe(2);
     expect(PRE_BATCH_URL_LITERALS.length).toBe(27);
     for (const v of RETIRED_PHANTOM_URL_LITERALS) expect(PRE_BATCH_URL_LITERALS).toContain(v);
-    for (const v of [...ADDED_AT_BATCH_URL_LITERALS, ...ADDED_BY_LATER_BATCHES_URL_LITERALS, ...ADDED_BY_D79_URL_LITERALS]) {
+    for (const v of [...ADDED_AT_BATCH_URL_LITERALS, ...ADDED_BY_LATER_BATCHES_URL_LITERALS, ...ADDED_BY_D79_URL_LITERALS, ...ADDED_BY_ETL_OPS_URL_LITERALS, ...ADDED_BY_ETL_PHASE3_URL_LITERALS]) {
       expect(PRE_BATCH_URL_LITERALS).not.toContain(v);
       expect(RETIRED_PHANTOM_URL_LITERALS).not.toContain(v);
     }
-    // 换一条 + 净增一条 + D79 四条模板腿：差集恰为这几条，任何其它漂移都在这里变红
+    // 换一条 + 净增一条 + D79 四条模板腿 + ETL 一期一条 + ETL 三期两条：差集恰为这几条，任何其它漂移都在这里变红
     expect(EXPECTED_URL_LITERALS.length).toBe(
-      PRE_BATCH_URL_LITERALS.length + ADDED_BY_LATER_BATCHES_URL_LITERALS.length + ADDED_BY_D79_URL_LITERALS.length,
+      PRE_BATCH_URL_LITERALS.length + ADDED_BY_LATER_BATCHES_URL_LITERALS.length
+        + ADDED_BY_D79_URL_LITERALS.length + ADDED_BY_ETL_OPS_URL_LITERALS.length
+        + ADDED_BY_ETL_PHASE3_URL_LITERALS.length,
     );
     const removed = PRE_BATCH_URL_LITERALS.filter((v) => !EXPECTED_URL_LITERALS.includes(v)).sort();
     const added = EXPECTED_URL_LITERALS.filter((v) => !PRE_BATCH_URL_LITERALS.includes(v)).sort();
     expect(removed).toEqual([...RETIRED_PHANTOM_URL_LITERALS].sort());
     expect(added).toEqual(
-      [...ADDED_AT_BATCH_URL_LITERALS, ...ADDED_BY_LATER_BATCHES_URL_LITERALS, ...ADDED_BY_D79_URL_LITERALS].sort(),
+      [...ADDED_AT_BATCH_URL_LITERALS, ...ADDED_BY_LATER_BATCHES_URL_LITERALS,
+        ...ADDED_BY_D79_URL_LITERALS, ...ADDED_BY_ETL_OPS_URL_LITERALS,
+        ...ADDED_BY_ETL_PHASE3_URL_LITERALS].sort(),
     );
   });
 

@@ -13,8 +13,6 @@ import { getErrorMessage } from '../helpers';
 type ShowToast = (type: 'success' | 'info' | 'error', message: string) => void;
 type TFn = (key: string, params?: Record<string, unknown>) => string;
 
-export type ComputeEngine = 'memory' | 'doris';
-
 export interface PbOutput {
   datasetPath: string;
   columns: string[];
@@ -55,7 +53,6 @@ export function useDataWorkbench(showToast: ShowToast, t: TFn) {
   const [selConnId, setSelConnId] = useState<string>('');
   const [selTaskId, setSelTaskId] = useState<string>('');
   const [editingPipelineId, setEditingPipelineId] = useState<string | null>(null);
-  const [computeEngine, setComputeEngine] = useState<ComputeEngine>('memory');
 
   // ── Pipeline builder output ──
   const [pbOutput, setPbOutputState] = useState<PbOutput | null>(null);
@@ -275,7 +272,6 @@ export function useDataWorkbench(showToast: ShowToast, t: TFn) {
     selConnId, setSelConnId,
     selTaskId, setSelTaskId,
     editingPipelineId, setEditingPipelineId,
-    computeEngine, setComputeEngine,
     // pb output
     pbOutput, setPbOutput,
     // testing

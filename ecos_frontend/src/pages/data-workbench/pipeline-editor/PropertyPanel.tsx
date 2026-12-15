@@ -18,6 +18,8 @@ import { API_BASE } from '../../../services/httpClient';
 import { useTheme } from '../../../components/ThemeContext';
 import { useLanguage } from '../../../components/LanguageContext';
 import UdfBuilderPanel from './UdfBuilderPanel';
+import { AggregateForm, DistinctForm, FilterForm, SelectForm, SortForm } from './FrameOpForms';
+import NodeTrialPanel from './NodeTrialPanel';
 
 /** UDF list item shape used by TRANSFORM_UDF form. */
 interface UdfItem {
@@ -261,10 +263,12 @@ interface PropertyPanelProps {
   onUpdateNode: (nodeId: string, config: Partial<NodeConfig>) => void;
   onDeleteNode: (nodeId: string) => void;
   onClose: () => void;
+  /** 选中节点可用的上游列（列传播推导；空 = 未知）。 */
+  availableColumns?: string[];
 }
 
 const PropertyPanel: React.FC<PropertyPanelProps> = React.memo(
-  ({ node, connections, onUpdateNode, onDeleteNode, onClose }) => {
+  ({ node, connections, onUpdateNode, onDeleteNode, onClose, availableColumns }) => {
     const { styles } = useTheme();
     const { t } = useLanguage();
     const config: NodeConfig = (node?.data ?? {}) as unknown as NodeConfig;
@@ -585,10 +589,13 @@ const PropertyPanel: React.FC<PropertyPanelProps> = React.memo(
                   <>
                     <div>
                       <FieldLabel styles={styles}>{t('dw.pipeline.prop.transformSql')}</FieldLabel>
-                      <textarea value={nodeConfig.transformSql || ''} rows={5}
-                        onChange={(e) => setConfigField('transformSql', e.target.value)}
+                      <textarea value={nodeConfig.sql ?? nodeConfig.transformSql ?? ''} rows={5}
+                        onChange={(e) => setConfigField('sql', e.target.value)}
                         className={`${inputCls(styles)} font-mono`}
                         placeholder="SELECT id, upper(name) FROM ${input}" />
+                      <p className={`text-[10px] ${styles.muted} mt-0.5`}>
+                        {t('dw.pipeline.prop.transformSqlHint')}
+                      </p>
                     </div>
                     <div>
                       <FieldLabel styles={styles}>{t('dw.pipeline.prop.timeout')}</FieldLabel>
@@ -601,6 +608,12 @@ const PropertyPanel: React.FC<PropertyPanelProps> = React.memo(
 
                 {/* TRANSFORM_UDF (Wave 5) — udfId + params key-value */}
                 {nodeType === 'TRANSFORM_UDF' && <UdfForm styles={styles} t={t} nodeConfig={nodeConfig} nodeId={node.id} onUpdateNode={onUpdateNode} />}
+                {/* ETL 算子整理一期：配置化帧变换五件套 */}
+                {nodeType === 'TRANSFORM_FILTER' && <FilterForm styles={styles} t={t} nodeConfig={nodeConfig} nodeId={node.id} onUpdateNode={onUpdateNode} />}
+                {nodeType === 'TRANSFORM_SELECT' && <SelectForm styles={styles} t={t} nodeConfig={nodeConfig} nodeId={node.id} onUpdateNode={onUpdateNode} />}
+                {nodeType === 'TRANSFORM_AGGREGATE' && <AggregateForm styles={styles} t={t} nodeConfig={nodeConfig} nodeId={node.id} onUpdateNode={onUpdateNode} />}
+                {nodeType === 'TRANSFORM_DISTINCT' && <DistinctForm styles={styles} t={t} nodeConfig={nodeConfig} nodeId={node.id} onUpdateNode={onUpdateNode} availableColumns={availableColumns} />}
+                {nodeType === 'TRANSFORM_SORT' && <SortForm styles={styles} t={t} nodeConfig={nodeConfig} nodeId={node.id} onUpdateNode={onUpdateNode} availableColumns={availableColumns} />}
 
                 {/* JOIN (Wave 5) — joinType + joinKeys */}
                 {nodeType === 'JOIN' && <JoinForm styles={styles} t={t} nodeConfig={nodeConfig} nodeId={node.id} onUpdateNode={onUpdateNode} />}
@@ -610,8 +623,8 @@ const PropertyPanel: React.FC<PropertyPanelProps> = React.memo(
                   <>
                     <div>
                       <FieldLabel styles={styles}>{t('dw.pipeline.prop.sinkDatasourceId')}</FieldLabel>
-                      <select value={nodeConfig.targetDatasourceId || nodeConfig.datasourceId || ''}
-                        onChange={(e) => setConfigField('targetDatasourceId', e.target.value)}
+                      <select value={nodeConfig.datasourceId || nodeConfig.targetDatasourceId || ''}
+                        onChange={(e) => setConfigField('datasourceId', e.target.value)}
                         className={inputCls(styles)}
                       >
                         <option value="">{t('dw.pipeline.prop.selectConnection')}</option>
@@ -622,8 +635,8 @@ const PropertyPanel: React.FC<PropertyPanelProps> = React.memo(
                     </div>
                     <div>
                       <FieldLabel styles={styles}>{t('dw.pipeline.prop.sinkTable')}</FieldLabel>
-                      <input type="text" value={nodeConfig.targetTable || ''}
-                        onChange={(e) => setConfigField('targetTable', e.target.value)}
+                      <input type="text" value={nodeConfig.table || nodeConfig.targetTable || ''}
+                        onChange={(e) => setConfigField('table', e.target.value)}
                         className={inputCls(styles)}
                         placeholder="stg_orders" />
                     </div>
@@ -716,6 +729,9 @@ const PropertyPanel: React.FC<PropertyPanelProps> = React.memo(
               </div>
             )}
           </div>
+
+          {/* 单节点试跑（Phase 3）：仅纯内存算子显示，输入样例 → 输出预览 */}
+          <NodeTrialPanel nodeType={nodeType} config={nodeConfig as Record<string, unknown>} />
         </div>
       </div>
     );

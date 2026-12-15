@@ -184,3 +184,90 @@ export async function executePipeline(id: string): Promise<{ executionId?: strin
   }
   return r;
 }
+
+/** 单节点试跑（POST /api/v1/pipeline/trial）：纯内存算子「输入样例 → 输出样例」，写节点显式拒绝。 */
+export interface PipelineTrialResult {
+  type: string;
+  outputRows: number;
+  columnsOut: string[];
+  sampleRows: Record<string, unknown>[];
+  elapsedMs: number;
+}
+
+export async function trialPipelineNode(payload: {
+  type: string;
+  config: Record<string, unknown>;
+  inputRows: Record<string, unknown>[];
+}): Promise<PipelineTrialResult> {
+  const raw = await post<Record<string, unknown> | null>(`${API_BASE}/v1/pipeline/trial`, payload);
+  if (!raw) throw new Error('trialPipelineNode: 后端未返回试跑结果');
+  const inner = raw.data && typeof raw.data === 'object' ? (raw.data as Record<string, unknown>) : raw;
+  return {
+    type: String(inner.type ?? payload.type),
+    outputRows: Number(inner.outputRows ?? 0),
+    columnsOut: Array.isArray(inner.columnsOut) ? (inner.columnsOut as string[]) : [],
+    sampleRows: Array.isArray(inner.sampleRows) ? (inner.sampleRows as Record<string, unknown>[]) : [],
+    elapsedMs: Number(inner.elapsedMs ?? 0),
+  };
+}
+
+/** 管道模板（GET /api/v1/pipeline/templates）：静态目录，编辑器「从模板新建」。 */
+export interface PipelineTemplateNode {
+  nodeId: string;
+  type: string;
+  config?: Record<string, unknown>;
+  dependsOn?: string[];
+  positionX?: number;
+  positionY?: number;
+}
+
+export interface PipelineTemplate {
+  id: string;
+  name: string;
+  description?: string;
+  targetLayer?: string;
+  nodes: PipelineTemplateNode[];
+}
+
+export async function fetchPipelineTemplates(): Promise<PipelineTemplate[]> {
+  const raw = await get<unknown>(`${API_BASE}/v1/pipeline/templates`);
+  const payload = raw && typeof raw === 'object' && (raw as Record<string, unknown>).data
+    ? (raw as Record<string, unknown>).data
+    : raw;
+  if (!Array.isArray(payload)) return [];
+  return payload as PipelineTemplate[];
+}
+
+/** runtime-task 任务状态（GET /api/v1/pipeline/tasks/{taskId}/status 的载荷子集）。 */
+export interface PipelineTaskStatus {
+  taskId?: string;
+  status?: string;
+  statusMessage?: string;
+  progress?: number;
+  currentStepId?: string;
+  errorMessage?: string;
+}
+
+/**
+ * 查询一次管道执行的 runtime-task 状态 — 编辑器逐节点进度轮询的数据腿。
+ * 失败向上抛出；轮询方自行决定「单次失败继续轮询」。
+ */
+export async function fetchPipelineTaskStatus(
+  taskId: string
+): Promise<PipelineTaskStatus & { executionId?: string }> {
+  const raw = await get<Record<string, unknown> | null>(
+    `${API_BASE}/v1/pipeline/tasks/${encodeURIComponent(taskId)}/status`
+  );
+  const inner = raw && typeof raw === 'object' && raw.data && typeof raw.data === 'object'
+    ? (raw.data as Record<string, unknown>)
+    : (raw ?? {});
+  return {
+    taskId: (inner.taskId as string) || taskId,
+    status: inner.status as string | undefined,
+    statusMessage: inner.statusMessage as string | undefined,
+    progress: typeof inner.progress === 'number' ? (inner.progress as number) : undefined,
+    currentStepId: inner.currentStepId as string | undefined,
+    errorMessage: inner.errorMessage as string | undefined,
+    executionId: inner.executionId as string | undefined,
+  };
+}
