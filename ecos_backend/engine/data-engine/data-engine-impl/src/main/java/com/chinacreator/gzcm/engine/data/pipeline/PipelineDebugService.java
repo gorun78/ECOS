@@ -416,16 +416,46 @@ public class PipelineDebugService {
                 throw new BusinessException(
                         "SOURCE_CDC 节点尚未实现，请使用 SOURCE_JDBC / SOURCE_CSV / SOURCE_REST");
             }
-            case "TRANSFORM_SQL" -> execTransformSqlCapture(s, config);
+            case "TRANSFORM_SQL" -> execTransformSqlCapture(s, node, config);
             case "TRANSFORM_UDF" -> execUdfTransformCapture(s, node, config);
+            // ETL 算子整理一期：配置化内存帧变换（与主执行器共用 FrameOps 内核）
+            case "TRANSFORM_FILTER", "TRANSFORM_SELECT", "TRANSFORM_AGGREGATE",
+                 "TRANSFORM_DISTINCT", "TRANSFORM_SORT" -> execFrameOpCapture(s, node, config);
             // B6-2：文档解析节点（复用主执行器解析/分块/落 DW 层逻辑）
             case "TRANSFORM_DOC_PARSE" -> execDocParseCapture(s, config);
             case "JOIN" -> execJoinCapture(s, node, config);
             case "SINK" -> execSinkCapture(s, node, config);
             case "SINK_MINIO" -> execSinkMinioCapture(s, node, config);
-            case "OUTPUT_OBJECT" -> execOutputObjectCapture(s, config);
+            case "OUTPUT_OBJECT" -> execOutputObjectCapture(s, node, config);
             default -> throw new ValidationException("type", "不支持的节点类型: " + type);
         };
+    }
+
+    /**
+     * 配置化内存帧变换调试执行（TRANSFORM_FILTER/SELECT/AGGREGATE/DISTINCT/SORT）。
+     * <p>与主执行器共用 {@link FrameOps} 内核；输出行写入 Session.nodeResults 供下游消费。
+     */
+    private NodeResult execFrameOpCapture(Session s, PipelineNode node, Map<String, Object> config) {
+        long start = System.currentTimeMillis();
+        List<Map<String, Object>> input = collectInputs(s, node);
+        String type = node.getType();
+        List<Map<String, Object>> out = switch (type) {
+            case "TRANSFORM_FILTER" -> FrameOps.filter(input,
+                    config.get("condition") == null ? null : String.valueOf(config.get("condition")));
+            case "TRANSFORM_SELECT" -> FrameOps.select(input, config.get("columns"));
+            case "TRANSFORM_AGGREGATE" -> FrameOps.aggregate(input, config.get("groupBy"), config.get("aggregates"));
+            case "TRANSFORM_DISTINCT" -> FrameOps.distinct(input, config.get("keys"));
+            case "TRANSFORM_SORT" -> FrameOps.sort(input, config.get("sortBy"), config.get("sortKeys"));
+            default -> throw new ValidationException("type", "不支持的帧变换节点类型: " + type);
+        };
+        ensureNodeResults(s).put(node.getNodeId(), out);
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("inputRows", input.size());
+        snapshot.put("outputRows", out.size());
+        snapshot.put("rowsProcessed", s.totalRows + out.size());
+        long nodeMs = System.currentTimeMillis() - start;
+        List<String> cols = out.isEmpty() ? Collections.emptyList() : new ArrayList<>(out.get(0).keySet());
+        return new NodeResult((long) out.size(), cols, cols, snapshot, nowIso(), nodeMs, copySample(out));
     }
 
     private NodeResult execSourceJdbcCapture(Session s, PipelineNode node, Map<String, Object> config) throws Exception {
@@ -511,8 +541,10 @@ public class PipelineDebugService {
                 copySample(produced));
     }
 
-    private NodeResult execTransformSqlCapture(Session s, Map<String, Object> config) {
-        String sql = (String) config.get("sql");
+    private NodeResult execTransformSqlCapture(Session s, PipelineNode node, Map<String, Object> config) {
+        // 配置键兼容：sql（目录口径）优先，回退 transformSql（前端历史键）
+        Object sqlObj = configFirst(config, "sql", "transformSql");
+        String sql = sqlObj == null ? null : String.valueOf(sqlObj);
         if (sql == null || sql.isEmpty()) {
             throw new ValidationException("sql", "TRANSFORM_SQL: sql 必填");
         }
@@ -521,19 +553,24 @@ public class PipelineDebugService {
         // 按 SQL 首 token 白名单分流（对齐 PipelineExecutionService.executeTransformSql）：
         // SELECT/SHOW/DESCRIBE/WITH → queryForList（查询）；其余 DML/DDL → update
         String firstToken = trimmed.split("\\s+")[0].toUpperCase(Locale.ROOT);
+        List<Map<String, Object>> inputRows = collectInputs(s, node);
         long updated;
         Map<String, Object> snapshot = new LinkedHashMap<>();
         switch (firstToken) {
             case "SELECT", "SHOW", "DESCRIBE", "WITH" -> {
                 List<Map<String, Object>> rows = debugDao.queryForListRaw(trimmed);
                 updated = rows.size();
+                // 查询结果写入会话行集，下游 JOIN/SINK/OUTPUT_OBJECT 可消费
+                ensureNodeResults(s).put(node.getNodeId(), rows);
                 snapshot.put("queryRows", updated);
+                snapshot.put("inputRows", inputRows.size());
                 snapshot.put("rowsProcessed", s.totalRows + updated);
                 snapshot.put("sqlPreview", sql.length() > 120 ? sql.substring(0, 120) + "..." : sql);
             }
             default -> {
                 updated = debugDao.updateRaw(trimmed);
                 snapshot.put("updatedRows", (long) updated);
+                snapshot.put("inputRows", inputRows.size());
                 snapshot.put("rowsProcessed", s.totalRows + updated);
                 snapshot.put("sqlPreview", sql.length() > 120 ? sql.substring(0, 120) + "..." : sql);
             }
@@ -550,18 +587,24 @@ public class PipelineDebugService {
     }
 
     @SuppressWarnings("unchecked")
-    private NodeResult execOutputObjectCapture(Session s, Map<String, Object> config) {
+    private NodeResult execOutputObjectCapture(Session s, PipelineNode node, Map<String, Object> config) {
         String targetTable = (String) config.get("targetTable");
         if (targetTable == null || targetTable.isEmpty()) {
             throw new ValidationException("targetTable", "OUTPUT_OBJECT: targetTable 必填");
         }
+        // 与主执行器同口径的写入分层合规门禁（ST08）
+        WriteLayerCompliance.requireBusinessDomainTarget("OUTPUT_OBJECT", targetTable);
         long start = System.currentTimeMillis();
-        List<Map<String, Object>> rows = (List<Map<String, Object>>) config.get("rows");
+        // 行来源对齐主执行器：config.rows/inlineData 优先，否则消费上游产出行
+        List<Map<String, Object>> rows = configFirst(config, "rows", "inlineData") instanceof List<?> list
+                ? (List<Map<String, Object>>) list
+                : null;
+        if ((rows == null || rows.isEmpty()) && node != null) {
+            rows = collectInputs(s, node);
+        }
         if (rows == null || rows.isEmpty()) {
-            Map<String, Object> snapshot = new LinkedHashMap<>();
-            snapshot.put("rowsProcessed", s.totalRows);
-            snapshot.put("skipped", "no data rows");
-            return new NodeResult(0L, null, null, snapshot, nowIso(), System.currentTimeMillis() - start, null);
+            throw new ValidationException("rows",
+                    "OUTPUT_OBJECT: 无数据可写（config.rows 未提供且上游节点无产出行）: " + targetTable);
         }
         long inserted = 0;
         for (Map<String, Object> row : rows) {
@@ -686,6 +729,22 @@ public class PipelineDebugService {
             s.nodeResults = new LinkedHashMap<>();
         }
         return s.nodeResults;
+    }
+
+    /** 合并节点前驱（dependsOn）产出行 — 与主执行器 collectInputs 同语义。 */
+    private List<Map<String, Object>> collectInputs(Session s, PipelineNode node) {
+        Map<String, List<Map<String, Object>>> results = ensureNodeResults(s);
+        List<Map<String, Object>> merged = new ArrayList<>();
+        if (node == null) {
+            return merged;
+        }
+        for (String dep : PipelineExecutionService.parseDependsOnPublic(node.getDependsOn())) {
+            List<Map<String, Object>> rows = results.get(dep);
+            if (rows != null) {
+                merged.addAll(rows);
+            }
+        }
+        return merged;
     }
 
     /** 首非空配置取值（兼容多别名键）。 */

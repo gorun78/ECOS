@@ -21,8 +21,9 @@ public class PipelineNodeTypesService {
     /**
      * schema 版本（SemVer，与 P2-01 规范联动）。
      * <p>F02-04：条目新增 {@code available}/{@code unavailableReason} 能力位 → 2.1.0 → 2.2.0。
+     * <p>ETL 算子整理一期：新增 TRANSFORM_FILTER/SELECT/AGGREGATE/DISTINCT/SORT 五类 → 2.2.0 → 2.3.0。
      */
-    private static final String SCHEMA_VERSION = "2.2.0";
+    private static final String SCHEMA_VERSION = "2.3.0";
 
     /**
      * 构建全部节点类型目录。
@@ -63,6 +64,22 @@ public class PipelineNodeTypesService {
                 entry("TRANSFORM_UDF", "Transform UDF", "UdfSandbox", "全版本", "Braces",
                         props("udfId", "string", "udfName", "string", "params", "object"),
                         List.of("udfId")),
+                // ETL 算子整理一期：配置化帧变换五件套（FrameOps 内核，零新运行时）
+                entry("TRANSFORM_FILTER", "Transform Filter", "FrameOps(内存帧条件过滤)", "全版本", "Filter",
+                        props("condition", "string"),
+                        List.of("condition")),
+                entry("TRANSFORM_SELECT", "Transform Select", "FrameOps(内存帧投影/别名/常量列)", "全版本", "Columns",
+                        props("columns", "array"),
+                        List.of()),
+                entry("TRANSFORM_AGGREGATE", "Transform Aggregate", "FrameOps(内存帧分组聚合)", "全版本", "Sigma",
+                        props("groupBy", "array", "aggregates", "array"),
+                        List.of("aggregates")),
+                entry("TRANSFORM_DISTINCT", "Transform Distinct", "FrameOps(内存帧去重)", "全版本", "CopyMinus",
+                        props("keys", "array"),
+                        List.of()),
+                entry("TRANSFORM_SORT", "Transform Sort", "FrameOps(内存帧排序)", "全版本", "ArrowUpDown",
+                        props("sortBy", "array"),
+                        List.of("sortBy")),
                 // B6-2：非结构化文档解析节点（A1 目标态）。近源层对象 → 解析 → 分块 → 落 DW 层 doc/doc_chunk，
                 // 解析/切分复用 runtime-access 公共能力。chunkSize 须 ∈ {256,512,1024,2048}（与前端一致），
                 // chunkOverlap < chunkSize，由执行器强制校验；对象名未显式指定时按 source/docId 组前缀取对象。

@@ -163,3 +163,33 @@ test('I POST /pipeline/debug/sessions → sessionId（含断点）', async ({ re
   expect(status).toBe(200);
   expect(String(json?.data?.sessionId ?? ''), '调试会话未返回 sessionId').not.toBe('');
 });
+
+test('J GET /pipeline/templates → 静态模板目录齐备（4 套且覆盖三档目标层）', async ({ request }) => {
+  const { status, json } = await call(request, 'GET', '/api/v1/pipeline/templates', { token });
+  expect(status).toBe(200);
+  const list: Array<{ id: string; targetLayer?: string; nodes?: unknown[] }> = json?.data ?? [];
+  expect(Array.isArray(list) && list.length >= 4, `模板数不足: ${JSON.stringify(list).slice(0, 200)}`).toBe(true);
+  const ids = new Set(list.map((t) => t.id));
+  for (const id of ['raw-daily-ingest', 'curated-cleansing', 'application-aggregate', 'unstructured-parse']) {
+    expect(ids.has(id), `缺少模板 ${id}`).toBe(true);
+  }
+  for (const t of list) expect((t.nodes ?? []).length, `模板 ${t.id} 无节点`).toBeGreaterThan(0);
+});
+
+test('K POST /pipeline/trial → 纯内存算子试跑通过；写节点显式拒绝（副作用）', async ({ request }) => {
+  const okBody = {
+    type: 'TRANSFORM_FILTER',
+    config: { condition: 'amount >= 100' },
+    inputRows: [{ id: 1, amount: 50 }, { id: 2, amount: 150 }],
+  };
+  const ok = await call(request, 'POST', '/api/v1/pipeline/trial', { token, data: okBody });
+  expect(ok.status).toBe(200);
+  expect(ok.json?.data?.outputRows, '试跑输出行数应为 1').toBe(1);
+
+  const bad = await call(request, 'POST', '/api/v1/pipeline/trial', {
+    token,
+    data: { type: 'OUTPUT_OBJECT', config: { targetTable: 'ecos_dw.t' }, inputRows: [{ a: 1 }] },
+  });
+  expect(bad.json?.success, '写节点试跑必须被拒绝（副作用）').toBe(false);
+  expect(String(bad.json?.message ?? '')).toContain('副作用');
+});

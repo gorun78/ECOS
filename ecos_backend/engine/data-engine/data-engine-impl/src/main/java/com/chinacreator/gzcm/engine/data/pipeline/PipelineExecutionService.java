@@ -86,6 +86,15 @@ public class PipelineExecutionService {
     @Value("${dw.pipeline.alert_on_failure:false}")
     private boolean alertOnFailure;
 
+    /**
+     * 管道成功事件发布器（F02-11 血缘派生 producer 端）；可选注入，无 publisher 时跳过发布。
+     * <p>成功后发布 {@link com.chinacreator.gzcm.common.event.PipelineEvent.EventType#COLLECTION_COMPLETED}，
+     * pipelineId 携带 definitionId —— 这是 LineagePipelineEventListener / DqPipelineEventListener
+     * 共同消费的既有代表事件（common-api 枚举无 PIPELINE_EXECUTION_SUCCEEDED 且禁改）。</p>
+     */
+    @Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
     public PipelineExecutionService(PipelineRepository repository,
                                      ConnectorFactory connectorFactory,
                                      PipelineExecutionDao pipelineExecutionDao,
@@ -227,6 +236,9 @@ public class PipelineExecutionService {
 
             logInfo("Pipeline execution completed: executionId={}, totalRows={}", exec.getId(), totalRows);
 
+            // F02-11：发布「管道成功」事件 → 血缘派生 / DQ 调度监听器消费（async，失败不阻塞）
+            publishPipelineSucceeded(def, exec, totalRows);
+
             if (callback != null) {
                 callback.onTaskComplete(cbTaskId, true, exec.getId(), null);
             }
@@ -251,8 +263,37 @@ public class PipelineExecutionService {
         }
     }
 
-    // ==================== 节点执行 ====================
+    /**
+     * F02-11 血缘派生 producer 端：管道执行成功后发布 PipelineEvent。
+     *
+     * <p>事件类型取 {@code COLLECTION_COMPLETED}（采集/管道成功的既有代表事件；监听器白名单内），
+     * {@code pipelineId} 携带 definitionId —— 监听器据此展开 DAG 派生 node/edge 落
+     * {@code ecos_data.ecos_data_lineage_node/edge}。发布失败仅 warn，不影响执行结果上报。</p>
+     */
+    private void publishPipelineSucceeded(PipelineDefinition def, PipelineExecution exec, long totalRows) {
+        if (eventPublisher == null || def == null || def.getId() == null) {
+            return;
+        }
+        try {
+            Map<String, Object> metadata = new java.util.LinkedHashMap<>();
+            metadata.put("executionId", exec.getId());
+            metadata.put("rowsProcessed", totalRows);
+            metadata.put("pipelineName", def.getName());
+            com.chinacreator.gzcm.common.event.PipelineEvent event =
+                    com.chinacreator.gzcm.common.event.PipelineEvent.of(
+                            com.chinacreator.gzcm.common.event.PipelineEvent.EventType.COLLECTION_COMPLETED,
+                            null, def.getName());
+            event.withPipelineId(def.getId())
+                    .withMetadata(metadata)
+                    .fromModule("data-engine/pipeline");
+            eventPublisher.publishEvent(event);
+        } catch (Exception e) {
+            log.warn("PipelineEvent(COLLECTION_COMPLETED) 发布失败（不阻塞主路径）: definitionId={}, err={}",
+                    def.getId(), e.getMessage());
+        }
+    }
 
+    // ==================== 节点执行 ====================
     /**
      * PMO-75 批2-T3：定义内容摘要（SHA-256 前 16 位），作为「本次执行跑的是哪份定义」的快照标识。
      * 定义对象缺失/序列化失败时返回 {@code null}（未知即未知，不伪造占位值）。
@@ -349,11 +390,54 @@ public class PipelineExecutionService {
                 throw new BusinessException(
                         "SOURCE_CDC 节点尚未实现，请使用 SOURCE_JDBC / SOURCE_CSV / SOURCE_REST");
             }
-            case "TRANSFORM_SQL" -> executeTransformSql(config);
+            case "TRANSFORM_SQL" -> {
+                List<Map<String, Object>> out = executeTransformSql(node, config, nodeResults);
+                nodeResults.put(node.getNodeId(), out);
+                yield out.size();
+            }
             case "TRANSFORM_UDF" -> {
                 List<Map<String, Object>> out = runUdfTransform(node, config, nodeResults).rows;
                 nodeResults.put(node.getNodeId(), out);
                 logInfo("TRANSFORM_UDF done: udfId={}, rows={}", config.get("udfId"), out.size());
+                yield out.size();
+            }
+            // ETL 算子整理一期：配置化内存帧变换（前端表单直出，无需 SQL/UDF）
+            case "TRANSFORM_FILTER" -> {
+                Object condRaw = config.get("condition");
+                List<Map<String, Object>> out = FrameOps.filter(
+                        collectInputs(node, nodeResults),
+                        condRaw == null ? null : String.valueOf(condRaw));
+                nodeResults.put(node.getNodeId(), out);
+                logInfo("TRANSFORM_FILTER done: condition={}, rows={}", config.get("condition"), out.size());
+                yield out.size();
+            }
+            case "TRANSFORM_SELECT" -> {
+                List<Map<String, Object>> out = FrameOps.select(
+                        collectInputs(node, nodeResults), config.get("columns"));
+                nodeResults.put(node.getNodeId(), out);
+                logInfo("TRANSFORM_SELECT done: columns={}, rows={}", config.get("columns"), out.size());
+                yield out.size();
+            }
+            case "TRANSFORM_AGGREGATE" -> {
+                List<Map<String, Object>> out = FrameOps.aggregate(
+                        collectInputs(node, nodeResults), config.get("groupBy"), config.get("aggregates"));
+                nodeResults.put(node.getNodeId(), out);
+                logInfo("TRANSFORM_AGGREGATE done: groupBy={}, rows={}", config.get("groupBy"), out.size());
+                yield out.size();
+            }
+            case "TRANSFORM_DISTINCT" -> {
+                List<Map<String, Object>> out = FrameOps.distinct(
+                        collectInputs(node, nodeResults), config.get("keys"));
+                nodeResults.put(node.getNodeId(), out);
+                logInfo("TRANSFORM_DISTINCT done: keys={}, rows={}", config.get("keys"), out.size());
+                yield out.size();
+            }
+            case "TRANSFORM_SORT" -> {
+                List<Map<String, Object>> out = FrameOps.sort(
+                        collectInputs(node, nodeResults), config.get("sortBy"), config.get("sortKeys"));
+                nodeResults.put(node.getNodeId(), out);
+                logInfo("TRANSFORM_SORT done: sortBy={}, rows={}",
+                        config.get("sortBy") != null ? config.get("sortBy") : config.get("sortKeys"), out.size());
                 yield out.size();
             }
             case "JOIN" -> {
@@ -368,7 +452,7 @@ public class PipelineExecutionService {
             case "SINK_MINIO" -> executeSinkMinio(node, config, nodeResults, lakeSource);
             // B6-2：非结构化文档解析节点（近源层对象 → 解析 → 分块 → 落 DW 层 doc/doc_chunk）
             case "TRANSFORM_DOC_PARSE" -> executeDocParse(config, lakeSource);
-            case "OUTPUT_OBJECT" -> executeOutputObject(config);
+            case "OUTPUT_OBJECT" -> executeOutputObject(node, config, nodeResults);
             default -> throw new ValidationException("type", "不支持的节点类型: " + type);
         };
     }
@@ -887,35 +971,50 @@ public class PipelineExecutionService {
     }
 
     /**
-     * TRANSFORM_SQL: 用系统 JdbcTemplate 执行 config.sql（转换在系统库内，允许）。
-     * <p>按 SQL 首 token 分流：SELECT/SHOW/DESCRIBE/WITH 走 queryForList 返回行数；
+     * TRANSFORM_SQL: 用系统 JdbcTemplate 执行 SQL（转换在系统库内，允许）。
+     * <p>配置键兼容：{@code sql}（后端目录口径）优先，回退 {@code transformSql}
+     * （前端历史键；P0 修复前前端只写该键，执行器只读 sql 导致「填了 SQL 仍报必填」）。
+     * <p>按 SQL 首 token 分流：SELECT/SHOW/DESCRIBE/WITH 走 queryForList 返回结果行；
      * INSERT/UPDATE/DELETE/REPLACE/CREATE/ALTER/DROP/TRUNCATE 走 update 返回受影响行数。
-     * 返回真实影响行数。
+     * <p>上游消费（P0 修复）：SQL 含 {@code ${input}} 时，上游行集装载进会话临时表并替换占位符，
+     * 查询类结果写入 nodeResults 供下游 JOIN/SINK/OUTPUT_OBJECT 消费。
      */
-    private long executeTransformSql(Map<String, Object> config) {
-        String sql = (String) config.get("sql");
+    private List<Map<String, Object>> executeTransformSql(PipelineNode node, Map<String, Object> config,
+                                                          Map<String, List<Map<String, Object>>> nodeResults) {
+        Object sqlObj = configFirst(config, "sql", "transformSql");
+        String sql = sqlObj == null ? null : String.valueOf(sqlObj);
         if (sql == null || sql.isEmpty()) {
             throw new ValidationException("sql", "TRANSFORM_SQL: sql 必填");
         }
         String trimmed = sql.trim();
-        // 提取首 token（大写归一化），按白名单判断是否为查询语句
+        List<Map<String, Object>> inputRows = node == null ? List.of() : collectInputs(node, nodeResults);
+        boolean usesInput = trimmed.contains(PipelineExecutionDao.INPUT_PLACEHOLDER);
         String firstToken = trimmed.split("[\\s]+")[0].toUpperCase();
         return switch (firstToken) {
-            // 查询类 → queryForList，返回行数
             case "SELECT", "SHOW", "DESCRIBE", "WITH" -> {
-                List<Map<String, Object>> rows = pipelineExecutionDao.transformQuery(trimmed);
-                logInfo("TRANSFORM_SQL query: rows={}", rows.size());
-                yield rows.size();
+                List<Map<String, Object>> rows = usesInput
+                        ? pipelineExecutionDao.transformQueryOnRows(trimmed, inputRows)
+                        : pipelineExecutionDao.transformQuery(trimmed);
+                logInfo("TRANSFORM_SQL query: rows={}, inputs={}", rows.size(), inputRows.size());
+                yield rows;
             }
-            // DML/DDL 类 → update，返回受影响行数
             case "INSERT", "UPDATE", "DELETE", "REPLACE", "CREATE", "ALTER", "DROP", "TRUNCATE" -> {
-                long affected = pipelineExecutionDao.transformUpdate(trimmed);
-                logInfo("TRANSFORM_SQL update: affected={}", affected);
-                yield affected;
+                long affected = usesInput
+                        ? pipelineExecutionDao.transformUpdateOnRows(trimmed, inputRows)
+                        : pipelineExecutionDao.transformUpdate(trimmed);
+                logInfo("TRANSFORM_SQL update: affected={}, inputs={}", affected, inputRows.size());
+                yield inputRows.isEmpty()
+                        ? List.<Map<String, Object>>of()
+                        : inputRows; // DML 不改行集形状，上游行原样透传给下游
             }
             default -> {
                 log.warn("TRANSFORM_SQL 未知首 token: {}, 按 update 处理", firstToken);
-                yield pipelineExecutionDao.transformUpdate(trimmed);
+                long affected = usesInput
+                        ? pipelineExecutionDao.transformUpdateOnRows(trimmed, inputRows)
+                        : pipelineExecutionDao.transformUpdate(trimmed);
+                yield inputRows.isEmpty()
+                        ? List.<Map<String, Object>>of()
+                        : inputRows;
             }
         };
     }
@@ -1151,6 +1250,8 @@ public class PipelineExecutionService {
             throw new ValidationException("table", "SINK: table 必填");
         }
         String table = tableObj.toString();
+        // 分层合规门禁（ST08）：业务域写通道不得写入控制域/遗留服务 schema
+        WriteLayerCompliance.requireBusinessDomainTarget("SINK", table);
 
         DataSourceEntity ds = resolveDatasource(configFirst(config, "datasourceId", "targetDatasourceId"),
                 "SINK: datasourceId 必填");
@@ -1292,6 +1393,8 @@ public class PipelineExecutionService {
             objectName = LakeObjectKeys.structuredObjectKey(lakeSource, table, lakePartitionField(), "csv", null);
         } else {
             objectName = LakeObjectKeys.requireExplicitObjectKey(objectName);
+            // 分层合规门禁（§三）：显式对象名必须落在 raw/{zone}/ 之下，旧前缀禁新写
+            WriteLayerCompliance.requireRawPrefix(objectName);
         }
 
         byte[] csvBytes = toCsv(rows, columns);
@@ -1564,9 +1667,15 @@ public class PipelineExecutionService {
         return normalizeJoinKeysStatic(raw);
     }
 
+    /**
+     * 供 PipelineDebugService 复用：解析节点 dependsOn JSON 数组。
+     */
+    public static List<String> parseDependsOnPublic(String dependsOn) {
+        return parseDependsOnStatic(dependsOn);
+    }
+
     /** 静态版：解析 dependsOn。 */
-    private static List<String> parseDependsOnStatic(String dependsOn) {
-        if (dependsOn == null || dependsOn.isBlank() || "[]".equals(dependsOn)) {
+    private static List<String> parseDependsOnStatic(String dependsOn) {        if (dependsOn == null || dependsOn.isBlank() || "[]".equals(dependsOn)) {
             return Collections.emptyList();
         }
         try {
@@ -1683,19 +1792,29 @@ public class PipelineExecutionService {
     // ==================== 既有私有方法 ====================
 
     /**
-     * OUTPUT_OBJECT: 插入结果到目标表。
+     * OUTPUT_OBJECT: 将行集写入系统库目标表（DW 层写通道）。
+     *
+     * <p>行来源（P0 修复）：节点 config.inlineData/rows 优先（内联调试数据），
+     * 否则取上游前驱节点产出行；两者皆空时显式失败——改前只读 config.rows，
+     * 连线到上游后仍 skip 0 行并报 COMPLETED（假成功）。
      */
     @SuppressWarnings("unchecked")
-    private long executeOutputObject(Map<String, Object> config) {
+    private long executeOutputObject(PipelineNode node, Map<String, Object> config,
+                                     Map<String, List<Map<String, Object>>> nodeResults) {
         String targetTable = (String) config.get("targetTable");
         if (targetTable == null || targetTable.isEmpty()) {
             throw new ValidationException("targetTable", "OUTPUT_OBJECT: targetTable 必填");
         }
+        // 分层合规门禁（ST08）：业务域写通道不得写入控制域/遗留服务 schema
+        WriteLayerCompliance.requireBusinessDomainTarget("OUTPUT_OBJECT", targetTable);
 
-        List<Map<String, Object>> rows = (List<Map<String, Object>>) config.get("rows");
+        List<Map<String, Object>> rows = readInlineRows(configFirst(config, "rows", "inlineData"));
+        if (rows.isEmpty() && node != null) {
+            rows = collectInputs(node, nodeResults);
+        }
         if (rows == null || rows.isEmpty()) {
-            log.warn("OUTPUT_OBJECT: no data rows, skip insert targetTable={}", targetTable);
-            return 0;
+            throw new ValidationException("rows",
+                    "OUTPUT_OBJECT: 无数据可写（config.rows 未提供且上游节点无产出行）: " + targetTable);
         }
 
         long count = pipelineExecutionDao.insertRows(targetTable, rows);

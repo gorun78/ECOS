@@ -222,7 +222,9 @@ class PipelineSecurityIntegrationTest {
                 mockSecurityDeny(), mock(PipelineRepository.class),
                 mock(ITaskManagementService.class),
                 security,
-                org.mockito.Mockito.mock(PipelineNodeTypesService.class));
+                org.mockito.Mockito.mock(PipelineNodeTypesService.class),
+                org.mockito.Mockito.mock(PipelineTrialService.class),
+                org.mockito.Mockito.mock(PipelineTemplateService.class));
 
         SecurityDenyException ex = assertThrows(SecurityDenyException.class,
                 () -> controller.executeDefinition("p-deny"));
@@ -257,7 +259,9 @@ class PipelineSecurityIntegrationTest {
                 mock(PipelineRepository.class),
                 mock(ITaskManagementService.class),
                 security,
-                org.mockito.Mockito.mock(PipelineNodeTypesService.class));
+                org.mockito.Mockito.mock(PipelineNodeTypesService.class),
+                org.mockito.Mockito.mock(PipelineTrialService.class),
+                org.mockito.Mockito.mock(PipelineTemplateService.class));
 
         PipelineDefinition archived = new PipelineDefinition();
         archived.setId("p-arch");

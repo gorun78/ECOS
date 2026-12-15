@@ -26,12 +26,15 @@ public final class PipelineNodeTypesCatalog {
      * + PMO-36 新增 4（SOURCE_CDC/TRANSFORM_UDF/JOIN/SINK，Wave 2 交付）
      * + 数据采集 1（SINK_MINIO，数据湖近源库写入，Wave 新增）
      * + 近源层读取 1（SOURCE_MINIO，B6-1 新增，让「管道基于近源层处理」成立）
-     * + 文档解析 1（TRANSFORM_DOC_PARSE，B6-2 新增，A1 目标态「非结构化 → DW 表」）。
+     * + 文档解析 1（TRANSFORM_DOC_PARSE，B6-2 新增，A1 目标态「非结构化 → DW 表」）
+     * + 配置化帧变换 5（TRANSFORM_FILTER/SELECT/AGGREGATE/DISTINCT/SORT，ETL 算子整理一期，
+     *   覆盖过滤/投影/聚合/去重/排序 —— 格物（D→I）最常用路径免写 SQL）。
      */
     public static final Set<String> SUPPORTED = Set.of(
             "SOURCE_JDBC", "SOURCE_CSV", "SOURCE_REST", "SOURCE_CDC", "SOURCE_MINIO",
-            "TRANSFORM_SQL", "TRANSFORM_UDF", "TRANSFORM_DOC_PARSE", "JOIN", "SINK",
-            "SINK_MINIO", "OUTPUT_OBJECT"
+            "TRANSFORM_SQL", "TRANSFORM_UDF", "TRANSFORM_DOC_PARSE",
+            "TRANSFORM_FILTER", "TRANSFORM_SELECT", "TRANSFORM_AGGREGATE", "TRANSFORM_DISTINCT", "TRANSFORM_SORT",
+            "JOIN", "SINK", "SINK_MINIO", "OUTPUT_OBJECT"
     );
 
     /**
@@ -44,8 +47,9 @@ public final class PipelineNodeTypesCatalog {
      */
     public static final Set<String> IMPLEMENTED = Set.of(
             "SOURCE_JDBC", "SOURCE_CSV", "SOURCE_REST", "SOURCE_MINIO",
-            "TRANSFORM_SQL", "TRANSFORM_UDF", "TRANSFORM_DOC_PARSE", "JOIN", "SINK",
-            "SINK_MINIO", "OUTPUT_OBJECT"
+            "TRANSFORM_SQL", "TRANSFORM_UDF", "TRANSFORM_DOC_PARSE",
+            "TRANSFORM_FILTER", "TRANSFORM_SELECT", "TRANSFORM_AGGREGATE", "TRANSFORM_DISTINCT", "TRANSFORM_SORT",
+            "JOIN", "SINK", "SINK_MINIO", "OUTPUT_OBJECT"
     );
 
     /**

@@ -34,17 +34,45 @@ public class PipelineController {
     private final ITaskManagementService taskManagementService;
     private final PipelineSecurityService securityService;
     private final PipelineNodeTypesService nodeTypesService;
+    private final PipelineTrialService trialService;
+    private final PipelineTemplateService templateService;
 
     public PipelineController(PipelineService pipelineService,
                               PipelineRepository repository,
                               ITaskManagementService taskManagementService,
                               PipelineSecurityService securityService,
-                              PipelineNodeTypesService nodeTypesService) {
+                              PipelineNodeTypesService nodeTypesService,
+                              PipelineTrialService trialService,
+                              PipelineTemplateService templateService) {
         this.pipelineService = pipelineService;
         this.repository = repository;
         this.taskManagementService = taskManagementService;
         this.securityService = securityService;
         this.nodeTypesService = nodeTypesService;
+        this.trialService = trialService;
+        this.templateService = templateService;
+    }
+
+    // ── 0a. 单节点试跑（编辑器内算子级验证，纯内存、无写入副作用） ──
+
+    /**
+     * POST /api/v1/pipeline/trial
+     * 对单个纯内存算子做「输入样例 → 输出样例」验证；写节点/源节点显式拒绝。
+     */
+    @PostMapping("/trial")
+    public ApiResponse<PipelineTrialVO> trialNode(@RequestBody PipelineTrialDTO dto) {
+        return ApiResponse.success("试跑完成", trialService.trial(dto));
+    }
+
+    // ── 0b. 管道模板目录（静态单源，前端「从模板新建」） ──
+
+    /**
+     * GET /api/v1/pipeline/templates
+     * 返回预置模板（RAW 采集 / CURATED 清洗 / APPLICATION 聚合 / 非结构化解析）。
+     */
+    @GetMapping("/templates")
+    public ApiResponse<List<PipelineTemplateVO>> listTemplates() {
+        return ApiResponse.success("查询成功", templateService.listTemplates());
     }
 
     // ── 0. 节点类型目录（元数据，强类型 VO） ──────────────

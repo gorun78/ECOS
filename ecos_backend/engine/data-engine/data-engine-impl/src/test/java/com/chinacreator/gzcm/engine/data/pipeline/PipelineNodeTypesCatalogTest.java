@@ -51,6 +51,7 @@ class PipelineNodeTypesCatalogTest {
     @Test
     @DisplayName("目录总量锁定为 12（与前端枚举下边界对齐）")
     void catalogSizeLocked() {
-        assertEquals(12, PipelineNodeTypesCatalog.SUPPORTED.size());
+        // 12 → 17：ETL 算子整理一期新增 TRANSFORM_FILTER/SELECT/AGGREGATE/DISTINCT/SORT
+        assertEquals(17, PipelineNodeTypesCatalog.SUPPORTED.size());
     }
 }
