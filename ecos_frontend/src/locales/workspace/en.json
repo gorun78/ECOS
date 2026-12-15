@@ -909,8 +909,6 @@
   "workspace.new.kb.hint": "Pick knowledge definitions from the knowledge workbench. You can save without selecting; runs will mark missing sources truthfully.",
   "workspace.new.kb.graph": "Knowledge graph (via ontology)",
   "workspace.new.kb.graphHint": "Pick ontology object types; object data sources are derived at run time",
-  "workspace.new.kb.vector": "Vector store (document knowledge bases)",
-  "workspace.new.kb.vectorHint": "Knowledge bases aggregated from documents by domain",
   "workspace.new.kb.articles": "Document entries (optional)",
   "workspace.new.kb.articlesHint": "Specific knowledge assets at article granularity",
   "workspace.new.kb.rules": "Rule library",

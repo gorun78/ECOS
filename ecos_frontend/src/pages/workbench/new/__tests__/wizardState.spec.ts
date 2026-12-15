@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { initialDraft } from '../useScenarioDraft';
 import { ALL_GROUP_KEYS, BINDING_TYPE_BY_GROUP, emptyBindingState } from '../../[scenarioId]/definition/bindingOptions';
@@ -36,5 +37,11 @@ describe('workbench/new 向导状态契约', () => {
   it('空绑定状态：十个键齐全（保存时全量替换语义的前提）', () => {
     const b = emptyBindingState();
     expect(Object.keys(b).sort()).toEqual([...ALL_GROUP_KEYS].sort());
+  });
+
+  it('向量库类别已退出 UI 入口，但绑定键仍在全量回传键集内（删 UI 不删数据）', () => {
+    const src = readFileSync(new URL('../StepKnowledge.tsx', import.meta.url), 'utf8');
+    expect(src.includes("key: 'knowledgeBases'")).toBe(false);
+    expect(ALL_GROUP_KEYS).toContain('knowledgeBases');
   });
 });

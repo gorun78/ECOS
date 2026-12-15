@@ -909,8 +909,6 @@
   "workspace.new.kb.hint": "从知识工作台选择本场景要使用的知识定义。未选也能保存，运行时会如实标注缺失。",
   "workspace.new.kb.graph": "知识图谱（经本体）",
   "workspace.new.kb.graphHint": "选择本体对象类型；运行时会同时派生对象数据源",
-  "workspace.new.kb.vector": "向量库（文档知识库）",
-  "workspace.new.kb.vectorHint": "基于文档构建的知识库（按文档域聚合）",
   "workspace.new.kb.articles": "文档条目（可选）",
   "workspace.new.kb.articlesHint": "指定到条目的知识资产（ARTICLE）",
   "workspace.new.kb.rules": "规则库",

@@ -59,7 +59,7 @@ test.describe('workbench 新建场景四步向导', () => {
     await expect(next).toBeEnabled();
   });
 
-  test('第 1 步创建 DRAFT 后进入知识库步骤：四类知识区全部渲染', async ({ page, request, context }) => {
+  test('第 1 步创建 DRAFT 后进入知识库步骤：四类知识区全部渲染（文档条目在、向量库入口已下线）', async ({ page, request, context }) => {
     const token = await loginAsAdmin(request);
     await injectAuth(context, token);
     await page.goto('/#/workbench/new');
@@ -70,9 +70,11 @@ test.describe('workbench 新建场景四步向导', () => {
     // 创建走真实 POST 后进入第 2 步
     await expect(page.getByTestId('wizard-step-knowledge')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('wizard-kb-objectTypes')).toBeVisible();
-    await expect(page.getByTestId('wizard-kb-knowledgeBases')).toBeVisible();
+    await expect(page.getByTestId('wizard-kb-knowledgeArticles')).toBeVisible();
     await expect(page.getByTestId('wizard-kb-ruleSets')).toBeVisible();
     await expect(page.getByTestId('wizard-kb-cognitiveAssets')).toBeVisible();
+    // 向量库（文档知识库）是文档知识的呈现形态，用户入口只有文档条目 ⇒ 该卡已下线，反向锁定
+    await expect(page.getByTestId('wizard-kb-knowledgeBases')).toHaveCount(0);
     await expectNoErrorBoundary(page);
   });
 

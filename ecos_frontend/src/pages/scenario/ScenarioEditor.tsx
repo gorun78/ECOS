@@ -1,7 +1,12 @@
 /**
  * @license SPDX-License-Identifier: Apache-2.0
  *
- * ScenarioEditor — 场景创建/编辑七步向导模态（挂在高级视图）。
+ * ScenarioEditor — 场景创建/编辑六步向导模态（挂在高级视图）。
+ *
+ * <p>2026-12-14：删除原第 4 步「合规知识库」（用户裁决：向量库是文档知识的呈现形态，
+ * 用户入口只有文档条目；高级视图无真实文档条目候选源，故删步而非替换，7 步→6 步）。
+ * 历史 KNOWLEDGE_BASE 绑定仍由 ScenarioManagementView 的 state 回填并随保存全量回传，
+ * UI 不显示但不清空。</p>
  *
  * <p>行275 订正：① 模态补 role=dialog / aria-modal / aria-labelledby、Esc 关闭、
  * 打开即聚焦面板容器；② 步骤条移动端不再依赖 760px 固定宽溢出——(<768px) 收为
@@ -15,21 +20,21 @@ import { Icon } from '../../components/LucideIcon';
 import type { ThemeStyles } from '../../components/ThemeContext';
 import { useLanguage } from '../../components/LanguageContext';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
-import { AVAILABLE_DATASETS,AVAILABLE_OBJECTS,AVAILABLE_KNOWLEDGE,AVAILABLE_AGENTS,AVAILABLE_INTERFACES,AVAILABLE_SECURITY } from '../project-workbench/data';
+import { AVAILABLE_DATASETS,AVAILABLE_OBJECTS,AVAILABLE_AGENTS,AVAILABLE_INTERFACES,AVAILABLE_SECURITY } from '../project-workbench/data';
 
-export interface WizardState { showWizardModal:boolean; wizardScenarioId:string|null; wizardStep:number; wName:string; wGoal:string; wDesc:string; wDept:string; wPriority:'CRITICAL'|'HIGH'|'MEDIUM'|'LOW'; wBudget:string; wStatus:'ACTIVE'|'DRAFT'|'COMPLETED'|'SUSPENDED'; wSafetyIndex:string; wDatasets:string[]; wObjectTypes:string[]; wKnowledgeBases:string[]; wAiAgents:string[]; wInterfaces:string[]; wSecurityPolicies:string[]; }
+export interface WizardState { showWizardModal:boolean; wizardScenarioId:string|null; wizardStep:number; wName:string; wGoal:string; wDesc:string; wDept:string; wPriority:'CRITICAL'|'HIGH'|'MEDIUM'|'LOW'; wBudget:string; wStatus:'ACTIVE'|'DRAFT'|'COMPLETED'|'SUSPENDED'; wSafetyIndex:string; wDatasets:string[]; wObjectTypes:string[]; wAiAgents:string[]; wInterfaces:string[]; wSecurityPolicies:string[]; }
 
 export interface ScenarioEditorProps {
   wizard:WizardState; onClose:()=>void; onStepChange:(s:number)=>void; onSave:()=>void;
   setWName:(v:string)=>void; setWGoal:(v:string)=>void; setWDesc:(v:string)=>void; setWDept:(v:string)=>void;
   setWPriority:(v:'CRITICAL'|'HIGH'|'MEDIUM'|'LOW')=>void; setWBudget:(v:string)=>void;
   setWStatus:(v:'ACTIVE'|'DRAFT'|'COMPLETED'|'SUSPENDED')=>void; setWSafetyIndex:(v:string)=>void;
-  setWDatasets:(v:string[])=>void; setWObjectTypes:(v:string[])=>void; setWKnowledgeBases:(v:string[])=>void;
+  setWDatasets:(v:string[])=>void; setWObjectTypes:(v:string[])=>void;
   setWAiAgents:(v:string[])=>void; setWInterfaces:(v:string[])=>void; setWSecurityPolicies:(v:string[])=>void;
   styles:ThemeStyles; toast:(t:string,m:string)=>void;
 }
 
-const STEPS=[{s:1,ak:'scenario.step.1',i:'Briefcase'},{s:2,ak:'scenario.step.2',i:'Database'},{s:3,ak:'scenario.step.3',i:'Network'},{s:4,ak:'scenario.step.4',i:'BookOpen'},{s:5,ak:'scenario.step.5',i:'Cpu'},{s:6,ak:'scenario.step.6',i:'Layout'},{s:7,ak:'scenario.step.7',i:'ShieldCheck'}]as const;
+const STEPS=[{s:1,ak:'scenario.step.1',i:'Briefcase'},{s:2,ak:'scenario.step.2',i:'Database'},{s:3,ak:'scenario.step.3',i:'Network'},{s:4,ak:'scenario.step.4',i:'Cpu'},{s:5,ak:'scenario.step.5',i:'Layout'},{s:6,ak:'scenario.step.6',i:'ShieldCheck'}]as const;
 
 type Priority = 'CRITICAL'|'HIGH'|'MEDIUM'|'LOW';
 type WizardStatus = 'ACTIVE'|'DRAFT'|'COMPLETED'|'SUSPENDED';
@@ -40,11 +45,11 @@ function CbList({items,selected,onChange,styles}:{items:{id:string;label:string;
   </div>;
 }
 
-export default function ScenarioEditor({wizard,onClose,onStepChange,onSave,setWName,setWGoal,setWDesc,setWDept,setWPriority,setWBudget,setWStatus,setWSafetyIndex,setWDatasets,setWObjectTypes,setWKnowledgeBases,setWAiAgents,setWInterfaces,setWSecurityPolicies,styles,toast}:ScenarioEditorProps){
+export default function ScenarioEditor({wizard,onClose,onStepChange,onSave,setWName,setWGoal,setWDesc,setWDept,setWPriority,setWBudget,setWStatus,setWSafetyIndex,setWDatasets,setWObjectTypes,setWAiAgents,setWInterfaces,setWSecurityPolicies,styles,toast}:ScenarioEditorProps){
   const {t}=useLanguage();
   const isMobile = useMediaQuery('(max-width: 767px)');
   const panelRef = useRef<HTMLDivElement>(null);
-  const {showWizardModal,wizardScenarioId,wizardStep,wName,wGoal,wDesc,wDept,wPriority,wBudget,wStatus,wSafetyIndex,wDatasets,wObjectTypes,wKnowledgeBases,wAiAgents,wInterfaces,wSecurityPolicies}=wizard;
+  const {showWizardModal,wizardScenarioId,wizardStep,wName,wGoal,wDesc,wDept,wPriority,wBudget,wStatus,wSafetyIndex,wDatasets,wObjectTypes,wAiAgents,wInterfaces,wSecurityPolicies}=wizard;
 
   // 模态无障碍：Esc 关闭 + 打开聚焦面板容器（焦点不散落在背景页面上）
   useEffect(()=>{
@@ -121,23 +126,18 @@ export default function ScenarioEditor({wizard,onClose,onStepChange,onSave,setWN
         </div>}
 
         {wizardStep===4&&<div className="space-y-4">
-          <div className={infoCls}><span className={`text-[11px] font-bold ${styles.accentText} flex items-center gap-1`}>{Ic('BookOpen',12)}{t('scenario.wizard.s4.header')}</span><p className={`text-[10px] ${styles.cardTextMuted} leading-relaxed`}>{t('scenario.wizard.s4.desc')}</p></div>
-          <div className="space-y-2"><div className="flex items-center justify-between"><label className={`${styles.cardText} font-bold block`}>{t('scenario.wizard.s4.label')}</label><span className={`text-[10px] ${styles.accentText} font-mono`}>{t('scenario.wizard.selected',{n:String(wKnowledgeBases.length)})}</span></div><CbList items={AVAILABLE_KNOWLEDGE} selected={wKnowledgeBases} onChange={setWKnowledgeBases} styles={styles}/></div>
+          <div className={infoCls}><span className={`text-[11px] font-bold ${styles.accentText} flex items-center gap-1`}>{Ic('Cpu',12)}{t('scenario.wizard.s4.header')}</span><p className={`text-[10px] ${styles.cardTextMuted} leading-relaxed`}>{t('scenario.wizard.s4.desc')}</p></div>
+          <div className="space-y-2"><div className="flex items-center justify-between"><label className={`${styles.cardText} font-bold block`}>{t('scenario.wizard.s4.label')}</label><span className={`text-[10px] ${styles.accentText} font-mono`}>{t('scenario.wizard.selected',{n:String(wAiAgents.length)})}</span></div><CbList items={AVAILABLE_AGENTS} selected={wAiAgents} onChange={setWAiAgents} styles={styles}/></div>
         </div>}
 
         {wizardStep===5&&<div className="space-y-4">
-          <div className={infoCls}><span className={`text-[11px] font-bold ${styles.accentText} flex items-center gap-1`}>{Ic('Cpu',12)}{t('scenario.wizard.s5.header')}</span><p className={`text-[10px] ${styles.cardTextMuted} leading-relaxed`}>{t('scenario.wizard.s5.desc')}</p></div>
-          <div className="space-y-2"><div className="flex items-center justify-between"><label className={`${styles.cardText} font-bold block`}>{t('scenario.wizard.s5.label')}</label><span className={`text-[10px] ${styles.accentText} font-mono`}>{t('scenario.wizard.selected',{n:String(wAiAgents.length)})}</span></div><CbList items={AVAILABLE_AGENTS} selected={wAiAgents} onChange={setWAiAgents} styles={styles}/></div>
+          <div className={infoCls}><span className={`text-[11px] font-bold ${styles.accentText} flex items-center gap-1`}>{Ic('Layout',12)}{t('scenario.wizard.s5.header')}</span><p className={`text-[10px] ${styles.cardTextMuted} leading-relaxed`}>{t('scenario.wizard.s5.desc')}</p></div>
+          <div className="space-y-2"><div className="flex items-center justify-between"><label className={`${styles.cardText} font-bold block`}>{t('scenario.wizard.s5.label')}</label><span className={`text-[10px] ${styles.accentText} font-mono`}>{t('scenario.wizard.selected',{n:String(wInterfaces.length)})}</span></div><CbList items={AVAILABLE_INTERFACES} selected={wInterfaces} onChange={setWInterfaces} styles={styles}/></div>
         </div>}
 
         {wizardStep===6&&<div className="space-y-4">
-          <div className={infoCls}><span className={`text-[11px] font-bold ${styles.accentText} flex items-center gap-1`}>{Ic('Layout',12)}{t('scenario.wizard.s6.header')}</span><p className={`text-[10px] ${styles.cardTextMuted} leading-relaxed`}>{t('scenario.wizard.s6.desc')}</p></div>
-          <div className="space-y-2"><div className="flex items-center justify-between"><label className={`${styles.cardText} font-bold block`}>{t('scenario.wizard.s6.label')}</label><span className={`text-[10px] ${styles.accentText} font-mono`}>{t('scenario.wizard.selected',{n:String(wInterfaces.length)})}</span></div><CbList items={AVAILABLE_INTERFACES} selected={wInterfaces} onChange={setWInterfaces} styles={styles}/></div>
-        </div>}
-
-        {wizardStep===7&&<div className="space-y-4">
-          <div className={infoCls}><span className={`text-[11px] font-bold ${styles.accentText} flex items-center gap-1`}>{Ic('ShieldCheck',12)}{t('scenario.wizard.s7.header')}</span><p className={`text-[10px] ${styles.cardTextMuted} leading-relaxed`}>{t('scenario.wizard.s7.desc')}</p></div>
-          <div className="space-y-2"><div className="flex items-center justify-between"><label className={`${styles.cardText} font-bold block`}>{t('scenario.wizard.s7.label')}</label><span className={`text-[10px] ${styles.accentText} font-mono`}>{t('scenario.wizard.selected',{n:String(wSecurityPolicies.length)})}</span></div><CbList items={AVAILABLE_SECURITY} selected={wSecurityPolicies} onChange={setWSecurityPolicies} styles={styles}/></div>
+          <div className={infoCls}><span className={`text-[11px] font-bold ${styles.accentText} flex items-center gap-1`}>{Ic('ShieldCheck',12)}{t('scenario.wizard.s6.header')}</span><p className={`text-[10px] ${styles.cardTextMuted} leading-relaxed`}>{t('scenario.wizard.s6.desc')}</p></div>
+          <div className="space-y-2"><div className="flex items-center justify-between"><label className={`${styles.cardText} font-bold block`}>{t('scenario.wizard.s6.label')}</label><span className={`text-[10px] ${styles.accentText} font-mono`}>{t('scenario.wizard.selected',{n:String(wSecurityPolicies.length)})}</span></div><CbList items={AVAILABLE_SECURITY} selected={wSecurityPolicies} onChange={setWSecurityPolicies} styles={styles}/></div>
         </div>}
       </div>
 
@@ -145,7 +145,7 @@ export default function ScenarioEditor({wizard,onClose,onStepChange,onSave,setWN
         <span className={`text-[10px] ${styles.cardTextMuted} font-mono`}>{t('scenario.wizard.progress',{step:String(wizardStep)})}</span>
         <div className="flex gap-2">
           {wizardStep>1&&<button type="button" onClick={prev} className={`px-3.5 py-1.5 ${styles.inputBg} ${styles.cardTextMuted} text-xs font-bold rounded cursor-pointer transition-all flex items-center gap-1`}>{Ic('ChevronLeft',12)}{t('scenario.nav.prev')}</button>}
-          {wizardStep<7?<button type="button" onClick={next} className={`px-4 py-1.5 ${styles.accentSolidText} text-xs font-bold rounded cursor-pointer transition-all flex items-center gap-1 ${styles.accentBg}`}>{t('scenario.nav.next')}{Ic('ChevronRight',12)}</button>:<button type="button" onClick={onSave} className={`px-5 py-1.5 ${styles.successText} text-xs font-bold rounded cursor-pointer transition-all flex items-center gap-1 shadow-lg ${styles.successBg} border ${styles.successBorder}`}>{Ic('Check',12)}{wizardScenarioId?t('scenario.save.allBind'):t('scenario.save.init')}</button>}
+          {wizardStep<6?<button type="button" onClick={next} className={`px-4 py-1.5 ${styles.accentSolidText} text-xs font-bold rounded cursor-pointer transition-all flex items-center gap-1 ${styles.accentBg}`}>{t('scenario.nav.next')}{Ic('ChevronRight',12)}</button>:<button type="button" onClick={onSave} className={`px-5 py-1.5 ${styles.successText} text-xs font-bold rounded cursor-pointer transition-all flex items-center gap-1 shadow-lg ${styles.successBg} border ${styles.successBorder}`}>{Ic('Check',12)}{wizardScenarioId?t('scenario.save.allBind'):t('scenario.save.init')}</button>}
         </div>
       </div>
     </div>

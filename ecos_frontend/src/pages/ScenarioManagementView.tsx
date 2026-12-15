@@ -388,7 +388,8 @@ export default function ScenarioManagementView({
     wSafetyIndex,
     wDatasets,
     wObjectTypes,
-    wKnowledgeBases,
+    // 2026-12-14：知识库入口已从向导模态移除（UI 不显示）；wKnowledgeBases state 仍保留并随
+    // 保存全量回传（见 handleSaveWizard 的 wizardArr），保证历史 KNOWLEDGE_BASE 绑定不被清空。
     wAiAgents,
     wInterfaces,
     wSecurityPolicies,
@@ -589,7 +590,6 @@ export default function ScenarioManagementView({
         setWSafetyIndex={setWSafetyIndex}
         setWDatasets={setWDatasets}
         setWObjectTypes={setWObjectTypes}
-        setWKnowledgeBases={setWKnowledgeBases}
         setWAiAgents={setWAiAgents}
         setWInterfaces={setWInterfaces}
         setWSecurityPolicies={setWSecurityPolicies}

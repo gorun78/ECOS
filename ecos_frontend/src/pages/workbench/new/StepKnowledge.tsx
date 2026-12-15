@@ -1,11 +1,15 @@
 /**
- * StepKnowledge — 向导第 2 步：四类知识来源（2026-12-11 批）。
+ * StepKnowledge — 向导第 2 步：四类知识来源（2026-12-11 批；2026-12-14 去向量库入口）。
  *
  * <p>数据现实（已核实，禁虚造）：知识库表无 VECTOR/GRAPH 类型字段——
  * 「通过本体获取的知识图谱」= 本体对象类型绑定（后端 Context Builder 还会派生
- * ONTOLOGY_DATA）；「基于文档生成的向量库」= 知识库（kb_doc.domain 聚合）+ 文档条目；
- * 规则库 / 认知资产各一组。四类均复用 {@code bindingOptions} 的候选加载单源，
- * 选择器复用 {@code AssetPickerDialog}（含来源徽标/空态深链/搜索）。</p>
+ * ONTOLOGY_DATA）；「基于文档生成的知识」用户可操作入口只有文档条目（向量库是其
+ * 按文档域聚合的呈现形态，不单独可选）；规则库 / 认知资产各一组。四类均复用
+ * {@code bindingOptions} 的候选加载单源，选择器复用 {@code AssetPickerDialog}
+ * （含来源徽标/空态深链/搜索）。</p>
+ *
+ * <p>历史已绑定的知识库（KNOWLEDGE_BASE）不在本步显示，但仍在 {@code ALL_GROUP_KEYS}
+ * 中随保存全量回传——「UI 无入口」不等于「清空旧数据」。</p>
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookOpen, Brain, Link2, Plus, X } from 'lucide-react';
@@ -28,7 +32,6 @@ export const KNOWLEDGE_CATEGORIES: ReadonlyArray<{
   icon: typeof BookOpen;
 }> = [
   { key: 'objectTypes', titleKey: 'workspace.new.kb.graph', hintKey: 'workspace.new.kb.graphHint', icon: Link2 },
-  { key: 'knowledgeBases', titleKey: 'workspace.new.kb.vector', hintKey: 'workspace.new.kb.vectorHint', icon: BookOpen },
   { key: 'knowledgeArticles', titleKey: 'workspace.new.kb.articles', hintKey: 'workspace.new.kb.articlesHint', icon: BookOpen },
   { key: 'ruleSets', titleKey: 'workspace.new.kb.rules', hintKey: 'workspace.new.kb.rulesHint', icon: BookOpen },
   { key: 'cognitiveAssets', titleKey: 'workspace.new.kb.cognitive', hintKey: 'workspace.new.kb.cognitiveHint', icon: Brain },

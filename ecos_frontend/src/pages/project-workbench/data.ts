@@ -22,14 +22,6 @@ export const AVAILABLE_OBJECTS = [
   { id: 'AviationAirport', label: '机场跑道与物理实体 (AviationAirport)', desc: '用于地理测绘、备降降准定位的逻辑地图基座' }
 ];
 
-export const AVAILABLE_KNOWLEDGE = [
-  { id: 'CAAC 121部运行合格审定规则', label: 'CAAC 121部运行合格审定规则', desc: '中国民航运行最严格的标准与飞行时间上限红线' },
-  { id: 'AOC 雷雨天气签派应急改派规范', label: 'AOC 雷雨天气签派应急改派规范', desc: '大面积恶劣气候下的航班改派、放行优先级指南' },
-  { id: '民航飞行员薪资管理条例', label: '民航飞行员薪资管理条例', desc: '指导机长、副驾驶执勤小时费、津贴合规核算对账' },
-  { id: 'GDPR 数据安全保护白皮书', label: 'GDPR 数据安全保护白皮书', desc: '用于跨境航线和外籍飞行员薪资SSN合规审计的安全红线' },
-  { id: 'eVTOL城市空中交通试行条例', label: 'eVTOL城市空中交通试行条例', desc: '新型低空客运和停机泊位多对多调度的前瞻指南' }
-];
-
 export const AVAILABLE_AGENTS = [
   { id: 'AOC签派大脑智能体 (王凯副本)', label: 'AOC签派大脑智能体 (王凯副本)', desc: '模拟总监决策风格，自动化大面积雷雨航班延误与改派' },
   { id: 'PII数据物理遮蔽卫士', label: 'PII数据物理遮蔽卫士', desc: '在内存计算和RUST沙箱运行中，实时遮蔽 SSN/薪资 等高度敏感隐私' },

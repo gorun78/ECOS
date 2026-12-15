@@ -6,7 +6,8 @@ import path from 'node:path';
 /**
  * 正式演练（2026-11-30）· C 层（木）认知 / W 层（火）场景决策 / A·S 横切
  * C：认知资产（证据→假设→信念）
- * W：新建场景 → 定义页四类绑定并发布 → 场景运行（问句 分析→执行 → 历史运行对比）
+ * W：新建场景 → 定义页四类知识绑定并发布 → 场景运行（问句 分析→执行 → 历史运行对比）
+ *    （2026-12-14 起知识类只绑文档条目：向量库是文档知识的呈现形态，入口已下线）
  *    → 预测 run（L3 预测页/WhatIf）→ 决策页行动表单 → Copilot 真 LLM
  * A/S：经营看板 / 运营看板 / 数据质量 / 监控 / 任务中心 / 系统配置 / 知识监管
  */
@@ -177,7 +178,7 @@ test.describe.serial('正式演练 · W 层（火）场景决策', () => {
     return (href.split('/').pop() || '').split('?')[0];
   }
 
-  test('W2 场景定义：四类绑定 + 发布', async ({ page }) => {
+  test('W2 场景定义：四类知识绑定（本体/文档条目/规则/认知）+ 发布', async ({ page }) => {
     test.setTimeout(8 * 60 * 1000);
     await login(page);
     const id = await resolveDrillId(page);
@@ -202,7 +203,8 @@ test.describe.serial('正式演练 · W 层（火）场景决策', () => {
     await shot(page, 'W2-02-knowledge');
 
     // 四类知识区各绑一项（弹窗选择器：组卡内「选择」按钮 → 候选首条）。
-    const groups = ['objectTypes', 'knowledgeBases', 'cognitiveAssets', 'ruleSets'] as const;
+    // 2026-12-14：知识类只绑文档条目（knowledgeArticles）；向量库入口已下线。
+    const groups = ['objectTypes', 'knowledgeArticles', 'cognitiveAssets', 'ruleSets'] as const;
     const bound: Record<string, string | null> = {};
     for (const g of groups) {
       const card = page.getByTestId(`wizard-kb-${g}`);

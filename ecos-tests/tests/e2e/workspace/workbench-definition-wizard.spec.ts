@@ -53,13 +53,15 @@ test.describe('workbench 定义页四步向导', () => {
       await expect(page.getByTestId('wizard-criteria')).toHaveValue(/标准二/);
       await expectNoErrorBoundary(page);
 
-      // 第 2 步：四类知识区 + 已绑定资产可见
+      // 第 2 步：四类知识区（不含向量库入口）+ 已绑定资产可见
       await page.getByRole('button', { name: /下一步|Next/i }).click();
       await expect(page.getByTestId('wizard-step-knowledge')).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId('wizard-kb-objectTypes')).toBeVisible();
-      await expect(page.getByTestId('wizard-kb-knowledgeBases')).toBeVisible();
+      await expect(page.getByTestId('wizard-kb-knowledgeArticles')).toBeVisible();
       await expect(page.getByTestId('wizard-kb-ruleSets')).toBeVisible();
       await expect(page.getByTestId('wizard-kb-cognitiveAssets')).toBeVisible();
+      // 向量库（文档知识库）入口已下线；历史 KNOWLEDGE_BASE 绑定不显示但保存全量回传
+      await expect(page.getByTestId('wizard-kb-knowledgeBases')).toHaveCount(0);
 
       // 第 3 步：模型已选中（回填 code 命中目录）+ 参数回显
       await page.getByRole('button', { name: /下一步|Next/i }).click();
