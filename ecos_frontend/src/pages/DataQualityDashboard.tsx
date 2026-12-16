@@ -102,7 +102,7 @@ export default function DataQualityDashboard() {
 
       {/* Tab 切换条 */}
       <div className={`${styles.cardBg} border-b ${styles.cardBorder} shrink-0`}>
-        <div className="max-w-7xl mx-auto px-6 flex items-end gap-0.5 pt-3 overflow-x-auto">
+        <div className="px-6 flex items-end gap-0.5 pt-3 overflow-x-auto">
           {TABS.map((tab) => {
             const TabIcon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -126,7 +126,7 @@ export default function DataQualityDashboard() {
 
       {/* 当前 Tab 渲染 */}
       <div className="flex-1 min-h-0 overflow-hidden px-6 py-4 w-full min-w-0">
-        <div className="max-w-7xl mx-auto h-full flex flex-col">
+        <div className="h-full flex flex-col">
           <Suspense fallback={<TabFallback />}>
             {activeTab === "rules" && <RuleCenterTab initialTableFilter={tableFilter} />}
             {activeTab === "dimension" && <DimensionTab />}
