@@ -15,7 +15,6 @@ import React, { useState, useEffect } from 'react';
 import { AlertTriangle, Check, X, Info } from 'lucide-react';
 import { useLanguage } from '../components/LanguageContext';
 import { useTheme } from '../components/ThemeContext';
-import Badge from '../components/common/Badge';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import type {
   ObjectType,
@@ -35,7 +34,9 @@ import LinkTypeDetail from './ontology/LinkTypeDetail';
 import ActionTypeDetail from './ontology/ActionTypeDetail';
 import FunctionTypeDetail from './ontology/FunctionTypeDetail';
 import OntologyExportModal from './ontology/OntologyExportModal';
-import { InterfaceView, SharedPropertyView, DatasetView } from './ontology/OtherViews';
+import { DatasetView } from './ontology/OtherViews';
+import InterfaceView from './ontology/interface/InterfaceView';
+import SharedPropertyView from './ontology/sharedProperty/SharedPropertyView';
 import GlossaryTab from './knowledge/tabs/GlossaryTab';
 import ObjectExplorerView from './ObjectExplorerView';
 import ProposalPanel from './ontology/ProposalPanel';
@@ -44,43 +45,21 @@ import FunctionAuditPage from './ontology/function-audit';
 import EngineConfigView from './ontology/EngineConfigView';
 
 import {
-  createEntity,
-  deleteEntity,
   fetchEntities,
   fetchProperties,
-  createRelationship,
-  deleteRelationship,
-  fetchRelationships,
   mapEntityToObjectType,
-  mapRelationshipToLinkType,
   DEFAULT_ONTOLOGY_ID,
   fetchWorkbenchDomains,
   fetchDwDatasets,
-  fetchActionTypes,
 } from '../services/ontologyApi';
-import {
-  DEMO_FUNCTION_TYPES,
-  DEMO_INTERFACES,
-  DEMO_SHARED_PROPERTIES,
-  applyEnterpriseDemoBindings,
-} from '../data/enterpriseOntologyDemo';
 import { useOntologyData } from '../hooks/useOntologyData';
+import { useOntologyWorkbenchObjects } from '../hooks/useOntologyWorkbenchObjects';
+import { useOntologyElementActions, type ElementActionContext } from '../hooks/useOntologyElementActions';
 import type { Entity } from '../types/workbench';
 
 type ViewCategory = 'overview' | 'explorer' | 'object' | 'link' | 'action' | 'interface' | 'shared_property' | 'dataset' | 'function' | 'glossary' | 'caliber' | 'function_audit' | 'engine_config';
 type CreatableType = 'object' | 'link' | 'action' | 'interface' | 'shared_property' | 'function';
-
-/**
- * 无后端持久化能力的元素类型（架构铁律·无假真理）：
- *   - 新建/删除仅内存操作 → 侧栏「新建」菜单禁用 + 详情页删除按钮禁用，文案如实标注；
- *   - action 虽由真实端点 /api/v1/ontology/action-types 只读加载，但无 DELETE 端点，
- *     此前「删除=本地过滤」属假成功，一并禁用。
- * 后端出现对应 CRUD 端点后，把类型从本数组移除即可恢复。
- */
-const UNSUPPORTED_PERSISTENCE_TYPES: ReadonlyArray<CreatableType> = ['action', 'interface', 'shared_property', 'function'];
-
-/** 三块 demo 面板（逻辑函数/接口规范/共享属性）——单一数据源 data/enterpriseOntologyDemo.ts */
-const DEMO_SOURCE_CATEGORIES: ReadonlyArray<ViewCategory> = ['function', 'interface', 'shared_property'];
+type PendingDeleteCategory = 'object' | 'link' | 'action' | 'interface' | 'shared_property' | 'function';
 
 export default function OntologyWorkbenchLayout() {
   // ── Ontology States ──
@@ -105,7 +84,7 @@ export default function OntologyWorkbenchLayout() {
   const [explorerActiveObjectTypeId, setExplorerActiveObjectTypeId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'info' | 'error'; message: string } | null>(null);
   // 危险操作确认门（替代 window.confirm）：pendingDelete 非空即弹 ConfirmDialog
-  const [pendingDelete, setPendingDelete] = useState<{ category: 'object' | 'link'; id: string; name: string } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ category: PendingDeleteCategory; id: string; name: string } | null>(null);
   const [showExportModal, setShowExportModal] = useState(false);
   // 详情页「发起变更提案」信号：自增后 ProposalPanel 自动展开表单并锁定当前对象类型
   const [proposalFormSignal, setProposalFormSignal] = useState(0);
@@ -117,9 +96,8 @@ export default function OntologyWorkbenchLayout() {
   // useOntologyData 仍负责 objectTypes/linkTypes 种子加载(主逻辑不动)。
   const ontologyData = useOntologyData(({ objectTypes: loadedObjects, linkTypes: loadedLinks }) => {
     setServerObjectTypes(loadedObjects);
-    setObjectTypes(applyEnterpriseDemoBindings(loadedObjects));
+    setObjectTypes(loadedObjects);
     setLinkTypes(loadedLinks);
-    // action/interface/shared-prop/function 见下方专门的数据加载 effect
   }, (failedCount) => {
     // 部分实体属性加载失败 ⇒ 如实提示（数据不完整 ≠ 完整）
     showToast('error', t('ontology.partialPropsLoadFailed').replace('{count}', String(failedCount)));
@@ -129,6 +107,45 @@ export default function OntologyWorkbenchLayout() {
   const showToast = (type: 'success' | 'info' | 'error', message: string) => {
     setToast({ type, message });
     setTimeout(() => setToast(null), 4000);
+  };
+
+  // ── 四类元素持久化编排（action 专用 CRUD + 三类通用 CRUD，逻辑在 hook 内）──
+  const persist = useOntologyWorkbenchObjects(
+    (message) => showToast('error', t('ow.msg.dataLoadFailed').replace('{error}', message)),
+  );
+
+  // ── 六类新建/删除编排（实现全在 hook；此处仅注入已翻译文案）──
+  const elementActions = useOntologyElementActions(persist, {
+    objectDefaultName: t('ow.obj.defaultName'),
+    objectDefaultDescription: t('ow.obj.defaultDescription'),
+    objectCreated: t('ow.msg.objectCreated'),
+    linkDefaultName: t('ow.link.defaultName'),
+    linkCreated: t('ow.msg.linkCreated'),
+    actionDefaultName: t('ow.action.defaultName'),
+    interfaceDefaultName: t('ow.btn.newInterface'),
+    sharedPropertyDefaultName: t('ow.btn.newSharedProperty'),
+    functionDefaultName: t('ow.func.defaultName'),
+    elementCreated: t('ow.msg.elementCreated'),
+    elementDeleted: t('ow.msg.elementDeleted'),
+    createFailed: t('ow.msg.createFailed'),
+    linkCreateFailed: t('ow.msg.linkCreateFailed'),
+    deleteFailed: t('ow.msg.deleteFailed'),
+    dataLoadFailed: t('ow.msg.dataLoadFailed'),
+    needTwoObjectTypes: t('ow.msg.needTwoObjectTypes'),
+  });
+
+  /** 拉取并合并四类列表（首次与增删改后复用） */
+  const reloadPersistableLists = async () => {
+    const [acts, intfs, sps, fns] = await Promise.all([
+      persist.reloadActionTypes(),
+      persist.reloadInterfaces(),
+      persist.reloadSharedProperties(),
+      persist.reloadFunctions(),
+    ]);
+    if (acts) setActionTypes(acts);
+    if (intfs) setInterfaces(intfs);
+    if (sps) setSharedProperties(sps);
+    if (fns) setFunctionTypes(fns);
   };
 
   // ── Mutation Helpers ──
@@ -193,35 +210,13 @@ export default function OntologyWorkbenchLayout() {
   }, []);
 
   /**
-   * 加载操作类型 —— 真实后端 /api/v1/ontology/action-types（表 ecos_action_type）。
+   * 加载四类可写元素 —— action 走 /api/v1/ontology/action-types（专用 CRUD），
+   * interface / shared_property / function 走 workbench objects 通用 CRUD。
+   * 失败经 hook 内 onError 显式提示，保留 last-good 列表（不静默清空）。
    */
   useEffect(() => {
-    let cancelled = false;
-    fetchActionTypes()
-      .then(list => {
-        if (!cancelled) {
-          setActionTypes(list);
-        }
-      })
-      .catch((e: any) => {
-        if (!cancelled) {
-          showToast('error', t('ow.msg.actionTypesLoadFailed').replace('{error}', String(e?.message || e)));
-        }
-      });
-    return () => { cancelled = true; };
+    void reloadPersistableLists();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  /**
-   * 加载逻辑函数 / 接口规范 / 共享属性 —— 后端暂无数据源，使用企业 demo 数据集
-   * （单一来源 data/enterpriseOntologyDemo.ts）。
-   * 无假真理：这三块内容全部是演示资产 —— 侧栏分节挂 DEMO 徽标、进入对应面板时
-   * 主区顶部渲染降级横幅（见 demoBanner），且 demo 绑定不进入提案 changeSet。
-   */
-  useEffect(() => {
-    setFunctionTypes(DEMO_FUNCTION_TYPES);
-    setInterfaces(DEMO_INTERFACES);
-    setSharedProperties(DEMO_SHARED_PROPERTIES);
   }, []);
 
   /**
@@ -247,78 +242,47 @@ export default function OntologyWorkbenchLayout() {
         mapEntityToObjectType(entity, propsResponses[idx] || []),
       );
       setServerObjectTypes(list);
-      setObjectTypes(applyEnterpriseDemoBindings(list));
+      setObjectTypes(list);
     } catch (e: any) {
       showToast('error', t('ow.msg.dataLoadFailed').replace('{error}', String(e?.message || e)));
     }
   };
 
-  // ── CREATE ──
+  // ── CREATE / DELETE（实现全在 useOntologyElementActions；布局只组装上下文）──
+  const buildActionContext = (): ElementActionContext => ({
+    objectTypes,
+    linkTypes,
+    serverObjectTypes,
+    actionTypes,
+    interfaces,
+    sharedProperties,
+    functionTypes,
+    onCreated: (type, id) => {
+      setSelectedCategory(type);
+      setSelectedId(id);
+    },
+    onObjectReload: reloadObjects,
+    onLinksChanged: updateLinkTypes,
+    onObjectsChanged: updateObjectTypes,
+    onServerObjectsChanged: setServerObjectTypes,
+    onLinksRemoved: (ids) => updateLinkTypes(linkTypes.filter(lt => !ids.includes(lt.id))),
+    onActionTypesChanged: updateActionTypes,
+    onInterfacesChanged: updateInterfaces,
+    onSharedPropertiesChanged: updateSharedProperties,
+    onFunctionTypesChanged: updateFunctionTypes,
+    toast: showToast,
+  });
+
   const handleCreateNewElement = async (type: CreatableType) => {
-    const defaultNum = Date.now().toString().slice(-4);
-
-    if (type === 'object') {
-      try {
-        const created = await createEntity({
-          name: t('ow.obj.defaultName').replace('{n}', defaultNum),
-          code: `custom_obj_${defaultNum}`,
-          description: t('ow.obj.defaultDescription'),
-          entityType: 'MASTER',
-        });
-        showToast('success', t('ow.msg.objectCreated').replace('{name}', created.name));
-        // OW-008：创建后重拉失败必须显式提示并保留 last-good 列表（此前 .catch(()=>[]) 静默清空）
-        await reloadObjects();
-      } catch (e: any) {
-        showToast('error', t('ow.msg.createFailed').replace('{error}', String(e.message)));
-      }
-      return;
-    }
-    if (type === 'link') {
-      if (objectTypes.length < 2) {
-        showToast('error', t('ow.msg.needTwoObjectTypes'));
-        return;
-      }
-      try {
-        await createRelationship({
-          sourceEntityId: objectTypes[0].id,
-          targetEntityId: objectTypes[1].id,
-          name: t('ow.link.defaultName').replace('{n}', defaultNum),
-          code: `custom_link_${defaultNum}`,
-          relationshipType: 'ONE_TO_MANY',
-        });
-        showToast('success', t('ow.msg.linkCreated'));
-        // OW-008：重拉失败显式提示，保留 last-good（此前静默清空链接列表）
-        try {
-          const rels = await fetchRelationships();
-          updateLinkTypes((rels || []).map(mapRelationshipToLinkType));
-        } catch (reloadErr: any) {
-          showToast('error', t('ow.msg.dataLoadFailed'));
-          void reloadErr;
-        }
-      } catch (e: any) {
-        showToast('error', t('ow.msg.linkCreateFailed').replace('{error}', String(e.message)));
-      }
-      return;
-    }
-
-    // 无假真理：action/interface/shared_property/function 均无后端创建端点（已核实
-    // services/ontology/* 全表面：action-types 仅 GET，interfaces/shared-properties/functions
-    // 无任何端点）。侧栏按钮已禁用，此处为双保险 —— 不落内存假数据、不弹成功 toast。
-    if ((UNSUPPORTED_PERSISTENCE_TYPES as ReadonlyArray<string>).includes(type)) {
-      showToast('error', t('ontology.create_unsupported'));
-    }
+    await elementActions.create(type, buildActionContext());
   };
 
   // ── DELETE ──
-  /** 请求删除：object/link 走 ConfirmDialog 确认门后写真后端；其余类型无端点一律拒绝 */
+  /** 请求删除：六类均走 ConfirmDialog 确认门后写真后端（action/三类走各自 DELETE 端点） */
   const handleDeleteElement = (category: string, id: string, name?: string) => {
-    if (category === 'object' || category === 'link') {
-      setPendingDelete({ category, id, name: name || '' });
-      return;
+    if (['object', 'link', 'action', 'interface', 'shared_property', 'function'].includes(category)) {
+      setPendingDelete({ category: category as PendingDeleteCategory, id, name: name || '' });
     }
-    // action（后端只读加载）/ interface / shared_property / function（demo 数据）：
-    // 无 DELETE 端点 ⇒ 不执行本地过滤假删除、不弹「已移除」假 toast
-    showToast('error', t('ontology.delete_unsupported'));
   };
 
   /** ConfirmDialog 确认后真正执行删除 */
@@ -326,27 +290,7 @@ export default function OntologyWorkbenchLayout() {
     if (!pendingDelete) return;
     const { category, id } = pendingDelete;
     setPendingDelete(null);
-
-    if (category === 'object') {
-      try {
-        await deleteEntity(id, DEFAULT_ONTOLOGY_ID);
-        showToast('success', t('ow.msg.entityDeleted'));
-        updateObjectTypes(objectTypes.filter(ot => ot.id !== id));
-        setServerObjectTypes(serverObjectTypes.filter(ot => ot.id !== id));
-        updateLinkTypes(linkTypes.filter(lt => lt.sourceObjectType !== id && lt.targetObjectType !== id));
-      } catch (e: any) {
-        showToast('error', t('ow.msg.deleteFailed').replace('{error}', String(e.message)));
-      }
-    } else if (category === 'link') {
-      try {
-        await deleteRelationship(id);
-        showToast('success', t('ow.msg.linkDeleted'));
-        updateLinkTypes(linkTypes.filter(lt => lt.id !== id));
-      } catch (e: any) {
-        showToast('error', t('ow.msg.deleteFailed').replace('{error}', String(e.message)));
-      }
-    }
-
+    await elementActions.remove(category, id, buildActionContext());
     setSelectedCategory('overview');
     setSelectedId(null);
   };
@@ -388,8 +332,6 @@ export default function OntologyWorkbenchLayout() {
             setSelectedId(id);
           }}
           onCreateNew={handleCreateNewElement}
-          unsupportedCreateTypes={UNSUPPORTED_PERSISTENCE_TYPES}
-          demoSectionKeys={DEMO_SOURCE_CATEGORIES}
         />
       </div>
 
@@ -413,9 +355,6 @@ export default function OntologyWorkbenchLayout() {
              selectedCategory === 'function_audit' ? t('ow.nav.functionAudit') :
              selectedCategory === 'engine_config' ? t('ow.nav.engineConfig') : ''}
             </span>
-            {DEMO_SOURCE_CATEGORIES.includes(selectedCategory) && (
-              <Badge variant="warning">{t('ontology.demo_data_badge')}</Badge>
-            )}
           </span>
           <div className="flex items-center gap-1.5">
             <button
@@ -450,19 +389,6 @@ export default function OntologyWorkbenchLayout() {
         {ontologyData.loading && objectTypes.length === 0 && (
           <div className={`m-3 rounded-lg border px-3 py-2 text-xs ${styles.infoBg} ${styles.infoText} ${styles.infoBorder}`}>
             {t('ontology.data_loading')}
-          </div>
-        )}
-        {/* 无假真理·降级横幅：demo 面板与只读面板的显式标识 */}
-        {DEMO_SOURCE_CATEGORIES.includes(selectedCategory) && (
-          <div className={`m-3 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${styles.warningBg} ${styles.warningText} ${styles.warningBorder}`}>
-            <AlertTriangle size={13} className="shrink-0" />
-            <span>{t('ontology.demo_data_banner')}</span>
-          </div>
-        )}
-        {selectedCategory === 'action' && (
-          <div className={`m-3 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${styles.infoBg} ${styles.infoText} ${styles.infoBorder}`}>
-            <Info size={13} className="shrink-0" />
-            <span>{t('ontology.action_readonly_banner')}</span>
           </div>
         )}
         {selectedCategory === 'overview' && (
@@ -570,12 +496,20 @@ export default function OntologyWorkbenchLayout() {
             <ActionTypeDetail
               actionType={at}
               objectTypes={objectTypes}
-              deleteUnsupported
-              deleteUnsupportedReason={t('ontology.delete_unsupported')}
               onUpdate={(updated: ActionType) => {
                 updateActionTypes(actionTypes.map(a => a.id === selectedId ? updated : a));
               }}
-              onDelete={(id: string) => handleDeleteElement('action', id)}
+              onSave={async (draft: ActionType) => {
+                try {
+                  const saved = await persist.saveAction(draft.id, draft);
+                  updateActionTypes(actionTypes.map(a => a.id === draft.id ? saved : a));
+                  showToast('success', t('ow.msg.elementSaved').replace('{name}', saved.displayName));
+                } catch (e: any) {
+                  showToast('error', t('ow.msg.saveFailed').replace('{error}', String(e.message)));
+                  throw e;
+                }
+              }}
+              onDelete={(id: string) => handleDeleteElement('action', id, at.displayName)}
               onNavigateToObject={(objId: string) => {
                 setSelectedCategory('object');
                 setSelectedId(objId);
@@ -591,12 +525,19 @@ export default function OntologyWorkbenchLayout() {
             <FunctionTypeDetail
               func={fn}
               objectTypes={objectTypes}
-              deleteUnsupported
-              deleteUnsupportedReason={t('ontology.demo_data_badge')}
               onUpdate={(updated: FunctionType) => {
                 updateFunctionTypes(functionTypes.map(f => f.id === selectedId ? updated : f));
               }}
-              onDelete={(id: string) => handleDeleteElement('function', id)}
+              onSave={async (draft: FunctionType) => {
+                try {
+                  await persist.saveFunction(draft.id, draft);
+                  showToast('success', t('ow.msg.elementSaved').replace('{name}', draft.displayName));
+                } catch (e: any) {
+                  showToast('error', t('ow.msg.saveFailed').replace('{error}', String(e.message)));
+                  throw e;
+                }
+              }}
+              onDelete={(id: string) => handleDeleteElement('function', id, fn.displayName)}
             />
           );
         })()}
@@ -608,9 +549,17 @@ export default function OntologyWorkbenchLayout() {
             <InterfaceView
               intf={it}
               objectTypes={objectTypes}
-              deleteUnsupported
-              deleteUnsupportedReason={t('ontology.demo_data_badge')}
-              onDelete={(id: string) => handleDeleteElement('interface', id)}
+              onSave={async (draft: InterfaceType) => {
+                try {
+                  await persist.saveInterface(draft.id, draft);
+                  updateInterfaces(interfaces.map(i => i.id === draft.id ? draft : i));
+                  showToast('success', t('ow.msg.elementSaved').replace('{name}', draft.displayName));
+                } catch (e: any) {
+                  showToast('error', t('ow.msg.saveFailed').replace('{error}', String(e.message)));
+                  throw e;
+                }
+              }}
+              onDelete={(id: string) => handleDeleteElement('interface', id, it.displayName)}
               onNavigateToObject={(objId: string) => {
                 setSelectedCategory('object');
                 setSelectedId(objId);
@@ -626,9 +575,17 @@ export default function OntologyWorkbenchLayout() {
             <SharedPropertyView
               sp={sp}
               objectTypes={objectTypes}
-              deleteUnsupported
-              deleteUnsupportedReason={t('ontology.demo_data_badge')}
-              onDelete={(id: string) => handleDeleteElement('shared_property', id)}
+              onSave={async (draft: SharedProperty) => {
+                try {
+                  await persist.saveSharedProperty(draft.id, draft);
+                  updateSharedProperties(sharedProperties.map(s => s.id === draft.id ? draft : s));
+                  showToast('success', t('ow.msg.elementSaved').replace('{name}', draft.displayName));
+                } catch (e: any) {
+                  showToast('error', t('ow.msg.saveFailed').replace('{error}', String(e.message)));
+                  throw e;
+                }
+              }}
+              onDelete={(id: string) => handleDeleteElement('shared_property', id, sp.displayName)}
               onNavigateToObject={(objId: string) => {
                 setSelectedCategory('object');
                 setSelectedId(objId);
@@ -726,9 +683,15 @@ export default function OntologyWorkbenchLayout() {
         visible={!!pendingDelete}
         danger
         title={t('ontology.confirm_delete_element')}
-        message={pendingDelete?.category === 'link'
-          ? t('ontology.confirm_delete_link').replace('{name}', pendingDelete?.name || '')
-          : t('ontology.confirm_delete_object').replace('{name}', pendingDelete?.name || '')}
+        message={
+          !pendingDelete
+            ? ''
+            : pendingDelete.category === 'link'
+              ? t('ontology.confirm_delete_link').replace('{name}', pendingDelete.name)
+              : pendingDelete.category === 'object'
+                ? t('ontology.confirm_delete_object').replace('{name}', pendingDelete.name)
+                : t('ontology.confirm_delete_element').replace('{name}', pendingDelete.name)
+        }
         confirmText={t('ontology.btn_confirm_delete')}
         cancelText={t('ow.btn.cancel')}
         onConfirm={executePendingDelete}

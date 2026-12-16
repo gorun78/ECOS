@@ -46,10 +46,6 @@ interface SidebarProps {
   onCreateNew: (type: 'object' | 'link' | 'action' | 'interface' | 'shared_property' | 'function') => void;
   /** T8: 域 CRUD/workflow 结果 toast（由 Layout 提供 showToast） */
   onToast?: (type: 'success' | 'info' | 'error', message: string) => void;
-  /** 无假真理：无后端持久化端点的类型 ⇒ 新建菜单禁用并标注能力未上线 */
-  unsupportedCreateTypes?: ReadonlyArray<'object' | 'link' | 'action' | 'interface' | 'shared_property' | 'function'>;
-  /** 单一来源 demo 数据的分节（function/interface/shared_property）⇒ 挂 DEMO 徽标 */
-  demoSectionKeys?: ReadonlyArray<string>;
 }
 
 export default function Sidebar({
@@ -70,9 +66,7 @@ export default function Sidebar({
   selectedId,
   onSelectCategory,
   onCreateNew,
-  onToast,
-  unsupportedCreateTypes,
-  demoSectionKeys
+  onToast
 }: SidebarProps) {
   const { t } = useLanguage();
   const { styles } = useTheme();
@@ -190,7 +184,6 @@ export default function Sidebar({
         onSelectCategory={onSelectCategory}
         expanded={expanded}
         toggleExpand={toggleExpand}
-        demoSectionKeys={demoSectionKeys}
       />
 
       {/* Bottom Action bar — T4: 替换原来的 白底/黑底 硬编码 → theme tokens */}
@@ -198,7 +191,6 @@ export default function Sidebar({
         showCreateDropdown={showCreateDropdown}
         setShowCreateDropdown={setShowCreateDropdown}
         onCreateNew={onCreateNew}
-        unsupportedCreateTypes={unsupportedCreateTypes}
       />
 
       {/* 业务划分域模态对话框 — T8: CRUD 已接后端 (OntologyDomainApiController) */}

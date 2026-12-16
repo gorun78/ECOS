@@ -119,9 +119,10 @@ describe('services/ontology 域基址单源 — 私设基址清零 (#143/B5-17)'
     expect(API_BASE).toBe('/api');
   });
 
-  it('整域九文件代码行零私设基址（含已派生的 exportApi），注释里的端点说明不计', () => {
+  it('整域十文件代码行零私设基址（含已派生的 exportApi / workbenchObjectApi），注释里的端点说明不计', () => {
     const tsFiles = readdirSync(DOMAIN_ROOT).filter((f) => f.endsWith('.ts'));
-    expect(tsFiles.length).toBe(9);
+    // 2026-12-16：本体四类元素上线新增 ontologyWorkbenchObjectApi.ts（复用 ECOS_ONTOLOGIES_BASE，零 "/api 字面量）⇒ 9 → 10
+    expect(tsFiles.length).toBe(10);
     for (const rel of tsFiles) {
       const hits = codeLines(read(rel)).filter((l) => HARDCODED_RE.test(l));
       expect(hits, `${rel} 仍有 ${hits.length} 处代码行 "/api 字面量`).toEqual([]);

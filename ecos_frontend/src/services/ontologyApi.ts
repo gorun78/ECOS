@@ -31,6 +31,7 @@ export * from "./ontology/ontologyVersionApi";
 export * from "./ontology/ontologyDomainApi";
 export * from "./ontology/ontologyExportApi";
 export * from "./ontology/ontologyDataApi";
+export * from "./ontology/ontologyWorkbenchObjectApi";
 
 import {
   fetchKnowledgeGraph,

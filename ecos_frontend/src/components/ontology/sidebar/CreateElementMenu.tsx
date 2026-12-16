@@ -1,15 +1,16 @@
 /**
  * CreateElementMenu — 侧栏底部「新建元素」动作条 + 元素类型下拉
  *
- * 从 `components/ontology/Sidebar.tsx` 机械抽取（H6-T4 组件行数治理）：
- * 按钮顺序、图标配色与下拉定位 className 与原实现逐字一致。
+ * 从 `components/ontology/Sidebar.tsx` 机械抽取（H6-T4 组件行数治理）。
+ * 2026-12-16：四类元素（action/interface/shared_property/function）持久化上线，
+ * 移除「能力未上线」禁用分支，六项全部可点。
  *
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
 
 import React from 'react';
-import { Box, Code, GitMerge, Layers, PlusCircle, ShieldOff, Tag, Zap } from 'lucide-react';
+import { Box, Code, GitMerge, Layers, PlusCircle, Tag, Zap } from 'lucide-react';
 import { useLanguage } from '../../LanguageContext';
 import { useTheme } from '../../ThemeContext';
 import DynamicIcon from './SidebarDynamicIcon';
@@ -20,19 +21,12 @@ interface CreateElementMenuProps {
   showCreateDropdown: boolean;
   setShowCreateDropdown: (open: boolean) => void;
   onCreateNew: (type: CreateType) => void;
-  /**
-   * 无假真理：这些类型没有后端创建端点（已核实 services/ontology/*：
-   * action-types 仅 GET；interfaces / shared-properties / functions 无任何端点）。
-   * 出现在此数组的项 ⇒ 按钮禁用 + 「能力未上线」标注，而不是内存假创建。
-   */
-  unsupportedCreateTypes?: ReadonlyArray<CreateType>;
 }
 
 export default function CreateElementMenu({
   showCreateDropdown,
   setShowCreateDropdown,
   onCreateNew,
-  unsupportedCreateTypes,
 }: CreateElementMenuProps) {
   const { t } = useLanguage();
   const { styles } = useTheme();
@@ -58,40 +52,23 @@ export default function CreateElementMenu({
         <DynamicIcon name={showCreateDropdown ? "ChevronDown" : "ChevronUp"} size={12} />
       </button>
 
-      {/* Create Dropdown — 无持久化端点的类型禁用并如实标注（不弹假成功） */}
+      {/* Create Dropdown — 六类均有真实持久化端点（2026-12-16 上线） */}
       {showCreateDropdown && (
         <div className={`absolute bottom-14 left-3 right-3 ${styles.cardBg} border ${styles.appBorder} rounded-lg shadow-lg py-1 z-30 divide-y ${styles.divider}`}>
-          {items.map(item => {
-            const unsupported = (unsupportedCreateTypes ?? []).includes(item.type);
-            return (
-              <button
-                key={item.type}
-                type="button"
-                disabled={unsupported}
-                title={unsupported ? t('ontology.create_unsupported') : undefined}
-                onClick={() => {
-                  if (unsupported) return;
-                  onCreateNew(item.type);
-                  setShowCreateDropdown(false);
-                }}
-                className={`w-full text-left px-3 py-2 flex items-start gap-2 transition-colors ${
-                  unsupported
-                    ? `${styles.muted} cursor-not-allowed opacity-60`
-                    : `${styles.cardText} ${styles.sidebarHoverBg}`
-                }`}
-              >
-                <span className="mt-0.5 shrink-0">{item.icon}</span>
-                <span className="min-w-0">
-                  <span className="block">{item.label}</span>
-                  {unsupported && (
-                    <span className={`flex items-center gap-1 ${styles.warningText} text-[10px] font-semibold`}>
-                      <ShieldOff size={10} /> {t('ontology.capability_not_online')}
-                    </span>
-                  )}
-                </span>
-              </button>
-            );
-          })}
+          {items.map(item => (
+            <button
+              key={item.type}
+              type="button"
+              onClick={() => {
+                onCreateNew(item.type);
+                setShowCreateDropdown(false);
+              }}
+              className={`w-full text-left px-3 py-2 flex items-start gap-2 transition-colors ${styles.cardText} ${styles.sidebarHoverBg}`}
+            >
+              <span className="mt-0.5 shrink-0">{item.icon}</span>
+              <span className="block">{item.label}</span>
+            </button>
+          ))}
         </div>
       )}
     </div>

@@ -14,7 +14,7 @@
  */
 import React, { useState } from 'react';
 import { Play, Terminal, CheckCircle } from 'lucide-react';
-import type { FunctionType, ObjectType } from '../../../types/ontology';
+import type { FunctionType } from '../../../types/ontology';
 import type { FunctionTestResultVO } from '../../../services/ontologyApi';
 import { testFunction } from '../../../services/ontologyApi';
 import { useLanguage } from '../../../components/LanguageContext';
@@ -23,16 +23,6 @@ import { showToastGlobal } from '../../../components/common/Toast';
 
 interface TestTabProps {
   func: FunctionType;
-  objectTypes: ObjectType[];
-  // ── 以下字段由父组件 FunctionTypeDetail 传入 ──
-  // T9 起 TestTab 自管真实执行态（不再消费父级 mock 的 handleRunTest/testLogs/testResult），
-  // 保留接口声明仅为不改动父组件而维持 JSX props 兼容。
-  testInputs: Record<string, unknown>;
-  setTestInputs: React.Dispatch<React.SetStateAction<Record<string, unknown>>>;
-  isTesting: boolean;
-  handleRunTest: () => void;
-  testLogs: string[];
-  testResult: unknown;
 }
 
 /** 日志行语义（映射到主题感知语义色，避免硬编码 Tailwind 颜色） */

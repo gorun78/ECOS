@@ -60,7 +60,7 @@ test.describe('本体核心只读面（V-ONTO-020~024）', () => {
   });
 });
 
-test.describe('无持久化四类（V-ONTO-005/006）— 断言「无假成功」', () => {
+test.describe('四类元素持久化（V-ONTO-025/025b/026）— 新建·编辑·删除闭环', () => {
   const readonlyTypes = [
     { path: '/api/v1/ontology/action-types', name: '动作类型' },
   ];
@@ -72,17 +72,102 @@ test.describe('无持久化四类（V-ONTO-005/006）— 断言「无假成功�
     });
   }
 
-  test('V-ONTO-025b 动作类型写入必须被拒绝（无持久化 ⇒ 不得假成功）', async ({ request }) => {
-    const { status, json } = await call(request, 'POST', '/api/v1/ontology/action-types', {
+  test('V-ONTO-025b 动作类型 POST→GET→PUT→DELETE 全链路往返（2026-12-16 上线）', async ({ request }) => {
+    const probe = 'probe_action_' + Date.now();
+    const created = await call(request, 'POST', '/api/v1/ontology/action-types', {
       token,
-      data: { name: 'probe_action_' + Date.now(), label: 'probe' },
+      data: {
+        name: probe,
+        code: probe,
+        objectTypeId: 'ent001',
+        description: 'E2E 探针',
+        config: JSON.stringify({ objectTypeId: 'ent001', description: 'E2E 探针', parameters: [], rules: [], validationRules: [] }),
+      },
     });
-    // 无持久化的类型：写端点应不存在(404/405)或被明确拒绝(4xx)，绝不可 code=0 假成功
-    expect(
-      status === 404 || status === 405 || status >= 400,
-      `无持久化类型的写操作必须被拒，实得 HTTP=${status} code=${json?.code}`
-    ).toBe(true);
+    expect(created.status, `创建动作类型应 2xx，实得 ${created.status}`).toBeLessThan(300);
+    const id = String(created.json?.data?.id ?? '');
+    expect(id, '创建响应必须回传 id').toBeTruthy();
+
+    try {
+      const listed = await okArray(request, '/api/v1/ontology/action-types', '动作类型列表');
+      const row = (listed || []).find((r: any) => String(r.id) === id);
+      expect(row, '创建后列表必须回显新行').toBeTruthy();
+      expect(String(row?.name), 'name 保真').toBe(probe);
+      expect(String(row?.code), 'code 保真（不得被 description 顶替）').toBe(probe);
+      expect(String(row?.objectTypeId ?? ''), 'objectTypeId 由 config 还原').toBe('ent001');
+
+      const updated = await call(request, 'PUT', `/api/v1/ontology/action-types/${id}`, {
+        token,
+        data: {
+          name: probe + '_upd',
+          code: probe,
+          objectTypeId: 'ent001',
+          config: JSON.stringify({ objectTypeId: 'ent001', description: 'E2E 已编辑', parameters: [], rules: [], validationRules: [] }),
+        },
+      });
+      expect(updated.status, `更新应 2xx，实得 ${updated.status}`).toBeLessThan(300);
+      expect(String(updated.json?.data?.name), '更新后 name 生效').toBe(probe + '_upd');
+    } finally {
+      const deleted = await call(request, 'DELETE', `/api/v1/ontology/action-types/${id}`, { token });
+      expect(deleted.status, `清理删除应 2xx，实得 ${deleted.status}`).toBeLessThan(300);
+    }
+
+    // 负向：不存在的 id 删除必须 404 语义（不得假成功）
+    const ghost = await call(request, 'DELETE', `/api/v1/ontology/action-types/ghost_${Date.now()}`, { token });
+    expect(ghost.status, '不存在 id 的删除不得 2xx').toBeGreaterThanOrEqual(400);
   });
+
+  // interface / shared_property / function：workbench objects 通用 CRUD 往返
+  const workbenchTypes = ['interface', 'shared_property', 'function'] as const;
+  for (const type of workbenchTypes) {
+    test(`V-ONTO-026 ${type} POST→GET?type=→PUT→DELETE 往返`, async ({ request }) => {
+      const code = `probe_${type}_${Date.now()}`;
+      const base = '/api/v1/ecos/ontologies/ont001/objects';
+      const created = await call(request, 'POST', base, {
+        token,
+        data: {
+          objectType: type,
+          code,
+          name: `探针_${type}`,
+          description: 'E2E 探针',
+          definition: type === 'shared_property' ? { dataType: 'string' } : type === 'interface' ? { properties: [] } : { returnType: 'string', parameters: [], code: '' },
+        },
+      });
+      expect(created.status, `创建 ${type} 应 2xx，实得 ${created.status}`).toBeLessThan(300);
+      const id = String(created.json?.data?.id ?? '');
+      expect(id, '创建响应必须回传 id').toBeTruthy();
+
+      try {
+        const listed = await okArray(request, `${base}?type=${type}`, `${type} 列表`);
+        const row = (listed || []).find((r: any) => String(r.id) === id);
+        expect(row, `${type} 创建后列表必须回显`).toBeTruthy();
+        expect(String(row?.code), 'code 保真').toBe(code);
+
+        const updated = await call(request, 'PUT', `${base}/${id}`, {
+          token,
+          data: {
+            objectType: type,
+            code,
+            name: `探针_${type}_upd`,
+            definition: type === 'shared_property' ? { dataType: 'integer' } : type === 'interface' ? { properties: [] } : { returnType: 'integer', parameters: [], code: '' },
+          },
+        });
+        expect(updated.status, `更新 ${type} 应 2xx，实得 ${updated.status}`).toBeLessThan(300);
+        expect(String(updated.json?.data?.name), '更新后 name 生效').toBe(`探针_${type}_upd`);
+
+        const detail = await call(request, 'GET', `${base}/${id}`, { token });
+        expect(detail.status, `详情应 200，实得 ${detail.status}`).toBe(200);
+        expect(String(detail.json?.data?.name), '详情回显更新后名称').toBe(`探针_${type}_upd`);
+      } finally {
+        const deleted = await call(request, 'DELETE', `${base}/${id}`, { token });
+        expect(deleted.status, `清理删除应 2xx，实得 ${deleted.status}`).toBeLessThan(300);
+      }
+
+      // 负向：删除后详情必须 404 语义（逻辑删除不可再查）
+      const gone = await call(request, 'GET', `${base}/${id}`, { token });
+      expect(gone.status, '逻辑删除后详情不得 200').toBeGreaterThanOrEqual(400);
+    });
+  }
 
   test('V-ONTO-006 函数白名单只读（39 条内置）', async ({ request }) => {
     const list = await okArray(request, '/api/v1/ontology/functions/whitelist', '函数白名单');

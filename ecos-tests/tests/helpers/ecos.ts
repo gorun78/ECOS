@@ -38,7 +38,7 @@ export function bearer(token: string): Record<string, string> {
 
 export async function call(
   api: APIRequestContext,
-  method: 'GET' | 'POST' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   options: { token?: string; data?: unknown } = {}
 ): Promise<ApiResult> {

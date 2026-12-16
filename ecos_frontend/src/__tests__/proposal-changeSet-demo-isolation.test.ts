@@ -1,20 +1,19 @@
 /**
- * proposal-changeSet-demo-isolation.test.ts — V-ONTO-007「demo 注入绑定不得进入 changeSet 提交」门禁
+ * proposal-changeSet-demo-isolation.test.ts — 「demo 注入绑定不得进入 changeSet 提交」门禁
  * （逐功能验证矩阵 05-本体引擎 V-ONTO-007；缺陷台账 D140）
  *
- * 背景：本体工作台为了在「接口规范 / 共享属性」菜单无后端数据源时给出可浏览占位，
+ * 背景（2026-12-16 口径更新）：此前本体工作台的「接口规范 / 共享属性 / 逻辑函数」无后端数据源，
  * 运行期用 applyEnterpriseDemoBindings() 给对象类型补 interfaces / properties[].sharedPropertyId
- * （src/data/enterpriseOntologyDemo.ts，文件头自述「演示数据，非平台事实源，不得作为任何验收证据」）。
- * 而提案面板 ProposalPanel 的 changeSet 是「本地草稿属性 − 后端现存属性」的差集，
- * 直接作为 payload.propertiesAdded/Updated 提交回后端并落库（见 ProposalPanel handleCreate）。
+ * （src/data/enterpriseOntologyDemo.ts）。而提案面板 ProposalPanel 的 changeSet 是
+ * 「本地草稿属性 − 后端现存属性」的差集，直接作为 payload 提交回后端并落库。
  * 两条链路若接线错误，demo 注入的假绑定会被 diff 进提案 → 假数据落库 = 假真理 P0。
  *
- * 本门禁三腿（前两腿纯静态扫描，第三腿实调函数、不 mock）：
- *   ① 工作台 JSX 必须给 ProposalPanel 传 serverObjectTypes（后端权威、未叠加 demo），
- *      且 serverObjectTypes 的赋值源必须是 useOntologyData 的原始 loadedObjects；
+ * 2026-12-16 demo 数据源已整体移除（四类元素持久化上线，列表改读真实后端）。
+ * 本门禁保留原来的两道防线并以新口径收口：
+ *   ① 工作台 JSX 必须给 ProposalPanel 传 serverObjectTypes（后端权威数据）；
  *   ② ProposalPanel 把草稿属性转成提交体的 toPropertyBody() 不得携带 sharedPropertyId / interfaces；
- *   ③ 函数级实证：applyEnterpriseDemoBindings 确实会给 Customer 补 interfaces + sharedPropertyId，
- *      因此①②不是"防一个不存在的问题"——注入是真的，隔离才必须是真的。
+ *   ③ demo 数据源模块已彻底删除，全仓不得再出现 applyEnterpriseDemoBindings 引用
+ *      （防止后续把 demo 注入重新引回、绕过 ①②的隔离）。
  *
  * 判据为「正向必需 + 反向禁止」双面：只断言"存在 serverObjectTypes"会放过
  * `objectTypes={serverObjectTypes}` 与 `objectTypes={applyEnterpriseDemoBindings(...)}` 并存的情形，
@@ -24,10 +23,9 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
 vi.setConfig({ testTimeout: 30_000 });
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyEnterpriseDemoBindings } from '../data/enterpriseOntologyDemo';
-import type { ObjectType } from '../types/ontology';
 
 const SRC_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const LAYOUT_REL = 'pages/OntologyWorkbenchLayout.tsx';
@@ -76,6 +74,17 @@ function extractProposalPanelProps(text: string): string {
   return end < 0 ? '' : text.slice(start, end);
 }
 
+/** 递归收集 src 下全部 .ts/.tsx（跳过 node_modules/隐藏目录）。 */
+function walkSources(dir: string, out: string[] = []): string[] {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) walkSources(p, out);
+    else if (/\.(ts|tsx)$/.test(e.name)) out.push(p);
+  }
+  return out;
+}
+
 describe('V-ONTO-007 demo 注入绑定不得进入 changeSet 提交', () => {
   it('工作台把后端权威数据（serverObjectTypes）交给 ProposalPanel', () => {
     const jsx = extractProposalPanelProps(stripComments(read(LAYOUT_REL)));
@@ -110,33 +119,21 @@ describe('V-ONTO-007 demo 注入绑定不得进入 changeSet 提交', () => {
     expect(body).not.toMatch(/interfaces/);
   });
 
-  it('⑧ 实证：applyEnterpriseDemoBindings 确实注入 interfaces / sharedPropertyId（隔离有意义）', () => {
-    const base: ObjectType = {
-      id: 'ent_probe',
-      displayName: '客户',
-      apiName: 'Customer',
-      description: '',
-      icon: 'Users',
-      color: 'bg-blue-500',
-      primaryKey: 'p1',
-      titleProperty: 'p1',
-      properties: [
-        {
-          id: 'p1',
-          displayName: '联系人',
-          apiName: 'contact_name',
-          dataType: 'string',
-          isPrimaryKey: false,
-          description: '',
-        },
-      ],
-      status: 'ACTIVE',
-    };
-    const out = applyEnterpriseDemoBindings([base]);
-    expect(out[0].interfaces).toContain('intf_contactable');
-    expect(out[0].properties[0].sharedPropertyId).toBe('sp_contact_person');
-    // 不修改入参：原始对象仍干净（否则隔离测试自身会被污染）
-    expect(base.interfaces).toBeUndefined();
-    expect(base.properties[0].sharedPropertyId).toBeUndefined();
+  it('⑧ demo 数据源已整体移除：模块不存在且全仓零引用（防回归）', () => {
+    expect(
+      existsSync(`${SRC_ROOT}data/enterpriseOntologyDemo.ts`),
+      'data/enterpriseOntologyDemo.ts 必须已删除（四类元素改读真实后端）',
+    ).toBe(false);
+
+    const offenders: string[] = [];
+    const self = fileURLToPath(import.meta.url);
+    for (const f of walkSources(SRC_ROOT)) {
+      if (f === self) continue; // 本门禁自身即含被禁标识符的正则，不能自己命中自己
+      const text = stripComments(readFileSync(f, 'utf8'));
+      if (/applyEnterpriseDemoBindings|DEMO_FUNCTION_TYPES|DEMO_INTERFACES|DEMO_SHARED_PROPERTIES/.test(text)) {
+        offenders.push(f.slice(SRC_ROOT.length));
+      }
+    }
+    expect(offenders, `demo 引用已回潮：\n${offenders.join('\n')}`).toEqual([]);
   });
 });

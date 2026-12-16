@@ -151,14 +151,27 @@ export async function fetchDwDatasetColumns(resourceId: string): Promise<Dataset
 // ================================================================
 // 操作类型 (Action Types) — 真实后端 /api/v1/ontology/action-types
 //
-// 后端载体：ecos_action_type（id/name/description/object_type_id/preconditions/post_actions/
-// audit_required/enabled）。前端 ActionType 为富模型（参数/规则/校验），故在此做一次映射：
-//   object_type_id → 注入一个 dataType='object' 的参数（对象详情「操作」Tab 依赖该参数匹配）
-//   preconditions  → validationRules（前置条件即校验规则）
-//   post_actions   → rules（写回动作映射为 modify_object）
+// 后端载体：ecos_ontology.action_definition(id/code/name/type/config jsonb/created_at)，
+// ActionType POJO 富字段（parameters/rules/validationRules/formLayout）整体序列化进
+// config jsonb；name/code 独立成列。旧启发式（objectTypeId 注入参数 / preconditions
+// 映射 validationRules / post_actions 映射 rules）仅用于 legacy 行（config 无富模型键）。
 // ================================================================
 
 const ACTION_TYPE_BASE = `${API_BASE}/v1/ontology/action-types`;
+
+/** 后端 ActionType POJO（含 2026-12-16 增量字段 code/config） */
+export interface BackendActionType {
+  id?: string;
+  name?: string;
+  description?: string;
+  objectTypeId?: string;
+  preconditions?: string;
+  postActions?: string;
+  auditRequired?: boolean;
+  enabled?: boolean;
+  code?: string;
+  config?: string;
+}
 
 /** 安全解析后端 JSON 数组文本；非法/空值返回空数组（不抛错，避免整页失败） */
 function parseJsonArray(raw: unknown): any[] {
@@ -173,47 +186,160 @@ function parseJsonArray(raw: unknown): any[] {
   }
 }
 
+/** 安全解析后端 config JSON 对象文本；非法/空值返回 null */
+function parseJsonObject(raw: unknown): Record<string, any> | null {
+  if (typeof raw !== "string" || raw.trim() === "") {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 从富模型参数推导 objectTypeId（首个 dataType='object' 的参数目标） */
+function objectTypeIdOf(action: ActionType): string {
+  return action.parameters.find(p => p.dataType === "object" && p.objectTypeId)?.objectTypeId || "";
+}
+
+/**
+ * 后端 ActionType → 前端富模型。
+ * config 内含富模型键（parameters/rules/validationRules/formLayout）时优先整体还原；
+ * 缺失/非法（legacy 行）回落旧启发式映射。
+ */
+export function fromBackendActionType(r: BackendActionType): ActionType {
+  const base: ActionType = {
+    id: String(r.id),
+    displayName: String(r.name || r.id),
+    apiName: String(r.code || r.name || r.id),
+    description: r.description ? String(r.description) : "",
+    parameters: [],
+    rules: [],
+    validationRules: [],
+  };
+  const config = parseJsonObject(r.config);
+  if (config && Array.isArray(config.parameters)) {
+    return {
+      ...base,
+      description: config.description != null ? String(config.description) : base.description,
+      parameters: config.parameters as ActionType["parameters"],
+      rules: Array.isArray(config.rules) ? (config.rules as ActionType["rules"]) : [],
+      validationRules: Array.isArray(config.validationRules)
+        ? (config.validationRules as ActionType["validationRules"])
+        : [],
+      formLayout: config.formLayout && typeof config.formLayout === "object"
+        ? (config.formLayout as ActionType["formLayout"])
+        : undefined,
+    };
+  }
+  // legacy 启发式：object_type_id 注入参数 / preconditions→validationRules / post_actions→rules
+  const objectTypeId = r.objectTypeId ? String(r.objectTypeId) : (config?.objectTypeId ? String(config.objectTypeId) : "");
+  const preconditions = parseJsonArray(r.preconditions);
+  const postActions = parseJsonArray(r.postActions);
+  return {
+    ...base,
+    description: base.description || (config?.description ? String(config.description) : ""),
+    parameters: objectTypeId
+      ? [{
+          id: `${r.id}_target`,
+          displayName: "目标对象",
+          dataType: "object",
+          objectTypeId,
+          isRequired: true,
+          description: "该操作作用的实例对象",
+        }]
+      : [],
+    validationRules: preconditions.map((p: any, idx: number): ActionValidationRule => {
+      const expression = `${p?.field ?? ""} ${p?.op ?? ""} ${p?.value ?? ""}`.trim();
+      return {
+        id: `${r.id}_pre_${idx}`,
+        displayName: expression,
+        expression,
+        errorMessage: expression,
+      };
+    }),
+    rules: postActions.map((a: any, idx: number): ActionRule => ({
+      id: `${r.id}_post_${idx}`,
+      type: "modify_object",
+      targetParameterId: `${r.id}_target`,
+      propertyEdits: a?.field
+        ? [{ propertyId: String(a.field), valueExpression: String(a.value ?? "") }]
+        : [],
+    })),
+  };
+}
+
+/**
+ * 前端富模型 → 后端 ActionType 提交体。
+ * 富模型整体序列化进 config（键：objectTypeId/description/parameters/rules/validationRules/formLayout
+ * + 供 PreconditionEngine 消费的 preconditions/postActions 派生键）。
+ */
+export function toBackendActionTypePayload(action: ActionType): BackendActionType {
+  const objectTypeId = objectTypeIdOf(action);
+  const preconditions = action.validationRules.map(v => ({
+    field: v.displayName,
+    op: "expr",
+    value: v.expression,
+  }));
+  const postActions = action.rules.map(r => ({
+    field: r.propertyEdits?.[0]?.propertyId ?? "",
+    value: r.propertyEdits?.[0]?.valueExpression ?? "",
+    type: r.type,
+  }));
+  const config: Record<string, unknown> = {
+    objectTypeId,
+    description: action.description,
+    parameters: action.parameters,
+    rules: action.rules,
+    validationRules: action.validationRules,
+    auditRequired: true,
+    enabled: true,
+    preconditions,
+    postActions,
+  };
+  if (action.formLayout) {
+    config.formLayout = action.formLayout;
+  }
+  return {
+    name: action.displayName,
+    code: action.apiName,
+    description: action.description,
+    objectTypeId,
+    preconditions: JSON.stringify(preconditions),
+    postActions: JSON.stringify(postActions),
+    config: JSON.stringify(config),
+  };
+}
+
 /**
  * 获取全部操作类型（后端枚举 → 前端富模型）。
  */
 export async function fetchActionTypes(): Promise<ActionType[]> {
-  const raw = await apiFetchData<any[]>(ACTION_TYPE_BASE);
-  return (raw || []).map((r): ActionType => {
-    const objectTypeId = r.objectTypeId ? String(r.objectTypeId) : "";
-    const preconditions = parseJsonArray(r.preconditions);
-    const postActions = parseJsonArray(r.postActions);
-    return {
-      id: String(r.id),
-      displayName: String(r.name || r.id),
-      apiName: String(r.name || r.id),
-      description: r.description ? String(r.description) : "",
-      parameters: objectTypeId
-        ? [{
-            id: `${r.id}_target`,
-            displayName: "目标对象",
-            dataType: "object",
-            objectTypeId,
-            isRequired: true,
-            description: "该操作作用的实例对象",
-          }]
-        : [],
-      validationRules: preconditions.map((p: any, idx: number): ActionValidationRule => {
-        const expression = `${p?.field ?? ""} ${p?.op ?? ""} ${p?.value ?? ""}`.trim();
-        return {
-          id: `${r.id}_pre_${idx}`,
-          displayName: expression,
-          expression,
-          errorMessage: expression,
-        };
-      }),
-      rules: postActions.map((a: any, idx: number): ActionRule => ({
-        id: `${r.id}_post_${idx}`,
-        type: "modify_object",
-        targetParameterId: `${r.id}_target`,
-        propertyEdits: a?.field
-          ? [{ propertyId: String(a.field), valueExpression: String(a.value ?? "") }]
-          : [],
-      })),
-    };
+  const raw = await apiFetchData<BackendActionType[]>(ACTION_TYPE_BASE);
+  return (raw || []).map(fromBackendActionType);
+}
+
+/** 创建操作类型（后端强校验 name + objectTypeId 必填） */
+export async function createActionType(action: ActionType): Promise<ActionType> {
+  const created = await apiFetchData<BackendActionType>(ACTION_TYPE_BASE, {
+    method: "POST",
+    body: JSON.stringify(toBackendActionTypePayload(action)),
   });
+  return fromBackendActionType(created);
+}
+
+/** 更新操作类型（全字段覆盖） */
+export async function updateActionType(id: string, action: ActionType): Promise<ActionType> {
+  const updated = await apiFetchData<BackendActionType>(`${ACTION_TYPE_BASE}/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(toBackendActionTypePayload(action)),
+  });
+  return fromBackendActionType(updated);
+}
+
+/** 删除操作类型 */
+export async function deleteActionType(id: string): Promise<void> {
+  await apiFetchData(`${ACTION_TYPE_BASE}/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
