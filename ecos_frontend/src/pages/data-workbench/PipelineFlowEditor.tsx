@@ -23,7 +23,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
-  Play, Save, GitBranch, Trash2, ArrowLeft, Bolt, LayoutTemplate,
+  Play, Save, GitBranch, Trash2, ArrowLeft, Bolt, LayoutTemplate, Maximize2, Minimize2,
 } from 'lucide-react';
 import { useTheme } from '../../components/ThemeContext';
 import { useLanguage } from '../../components/LanguageContext';
@@ -48,6 +48,7 @@ import TemplatePicker from './pipeline-editor/TemplatePicker';
 import type { LoadedTemplateNode } from './pipeline-editor/TemplatePicker';
 import { usePipelineDebugControls } from './pipeline-editor/usePipelineDebugControls';
 import { usePipelineExecute } from './pipeline-editor/usePipelineExecute';
+import { useFullscreen, FullscreenHost, fullscreenToggleLabel } from './pipeline-editor/useFullscreen';
 
 // ─── Helpers: ReactFlow ↔ backend PipelineNode conversion ──
 import { backendNodeToFlow } from './pipeline-editor/flowMapping';
@@ -474,6 +475,9 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
     showToast: showLocalToast, t,
   });
 
+  // ── 全屏（CSS 级，Esc 退出；面板/画布布局不变，仅扩视口） ──
+  const { fullscreen, toggle: toggleFullscreen } = useFullscreen();
+
   // ── Drag start from palette ──
   const onDragStart = useCallback((event: React.DragEvent<HTMLDivElement>, nodeType: string) => {
     event.dataTransfer.setData('application/pipelinenodetype', nodeType);
@@ -492,7 +496,7 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
 
   // ── Render ──
   return (
-    <div className={`relative h-full flex flex-col ${styles.cardBg}`}>
+    <FullscreenHost fullscreen={fullscreen} className={`flex flex-col ${styles.cardBg}`}>
       {/* ── Top Toolbar ── */}
       <div className={`flex items-center justify-between px-4 py-2 border-b shrink-0 ${styles.appBg} ${styles.appText} ${styles.appBorder}`}>
         <div className="flex items-center gap-3">
@@ -563,6 +567,14 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
           })()}
         </div>
         <div className="flex items-center gap-2">
+          <button type="button" onClick={toggleFullscreen}
+            className={`p-1 rounded transition-colors ${fullscreen ? `${styles.accentBg} ${styles.accentText}` : `${styles.cardTextMuted} hover:opacity-80`}`}
+            title={fullscreenToggleLabel(fullscreen, t('dw.pipeline.editor.fullscreen'), t('dw.pipeline.editor.exitFullscreen'))}
+            aria-label={fullscreenToggleLabel(fullscreen, t('dw.pipeline.editor.fullscreen'), t('dw.pipeline.editor.exitFullscreen'))}
+            aria-pressed={fullscreen}
+          >
+            {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          </button>
           <button type="button" onClick={clearCanvas} className={`flex items-center gap-1 px-2.5 py-1 text-xs transition-colors ${styles.cardTextMuted} hover:opacity-80`} title={t('dw.pipeline.editor.clearCanvas')}>
             <Trash2 size={13} /> {t('dw.pipeline.editor.clear')}
           </button>
@@ -686,7 +698,7 @@ const PipelineFlowEditor: React.FC<PipelineFlowEditorProps> = ({
         onConfirm={doClearCanvas}
         onCancel={() => setClearConfirmOpen(false)}
       />
-    </div>
+    </FullscreenHost>
   );
 };
 

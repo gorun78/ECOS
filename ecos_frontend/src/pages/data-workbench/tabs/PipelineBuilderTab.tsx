@@ -3,12 +3,13 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useLanguage } from '../../../components/LanguageContext';
 import { useTheme } from '../../../components/ThemeContext';
 import ConfirmDialog from '../../../components/common/ConfirmDialog';
-import { Plus, List, Loader2, Play, RefreshCw, Trash2 } from 'lucide-react';
+import { Plus, List, Loader2, Play, RefreshCw, Trash2, Maximize2, Minimize2 } from 'lucide-react';
 import type { DataConnection, DataPipeline, DataSyncTask } from '../types';
 import type { PipelineData } from '../pipeline-editor/types';
 import type { PbOutput } from '../hooks/useDataWorkbench';
 import type { SetStateAction } from 'react';
 import PipelineFlowEditor from '../PipelineFlowEditor';
+import { useFullscreen, FullscreenHost, fullscreenToggleLabel } from '../pipeline-editor/useFullscreen';
 import { getPipelineDefinition } from '../api';
 import { getErrorMessage } from '../helpers';
 
@@ -48,6 +49,8 @@ const PipelineBuilderTab: React.FC<PipelineBuilderTabProps> = ({
   // 删除管道确认（走 ConfirmDialog danger 门，禁 window.confirm）
   const [deleteTarget, setDeleteTarget] = useState<DataPipeline | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // 同步任务详情面板全屏（只读详情的视口级查看）
+  const syncFs = useFullscreen();
 
   // Wave 3 (lower) 缺陷①: list API only returns summaries (always nodes=[]);
   // the editor must fetch the full definition via the detail API and feed
@@ -264,12 +267,26 @@ const PipelineBuilderTab: React.FC<PipelineBuilderTabProps> = ({
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {selectedSyncTask ? (
           <div className={`flex-1 overflow-y-auto p-4 ${styles.appBg}`}>
-            <div className={`max-w-xl space-y-3 ${styles.cardBg} border ${styles.cardBorder} rounded-lg p-4`}>
+            <FullscreenHost
+              fullscreen={syncFs.fullscreen}
+              restClassName=""
+              className={`space-y-3 ${styles.cardBg} border ${styles.cardBorder} rounded-lg p-4 ${syncFs.fullscreen ? 'overflow-y-auto' : 'max-w-xl'}`}
+            >
               <div className="flex items-center justify-between">
                 <h3 className={`text-sm font-bold ${styles.cardText}`}>{selectedSyncTask.name}</h3>
-                <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${styles.infoBg} ${styles.infoText}`}>
-                  {selectedSyncTask.status}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${styles.infoBg} ${styles.infoText}`}>
+                    {selectedSyncTask.status}
+                  </span>
+                  <button type="button" onClick={syncFs.toggle}
+                    className={`p-1 rounded transition-colors ${syncFs.fullscreen ? `${styles.accentBg} ${styles.accentText}` : `${styles.cardTextMuted} hover:opacity-80`}`}
+                    title={fullscreenToggleLabel(syncFs.fullscreen, t('dw.sync.fullscreen'), t('dw.sync.exitFullscreen'))}
+                    aria-label={fullscreenToggleLabel(syncFs.fullscreen, t('dw.sync.fullscreen'), t('dw.sync.exitFullscreen'))}
+                    aria-pressed={syncFs.fullscreen}
+                  >
+                    {syncFs.fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                  </button>
+                </div>
               </div>
               <dl className={`grid grid-cols-[120px_1fr] gap-x-3 gap-y-1.5 text-[11px] ${styles.cardText}`}>
                 <dt className={styles.cardTextMuted}>{t('dw.sync.detail.id')}</dt><dd className="font-mono">{selectedSyncTask.id}</dd>
@@ -297,7 +314,7 @@ const PipelineBuilderTab: React.FC<PipelineBuilderTabProps> = ({
                 </button>
                 <span className={`text-[10px] ${styles.cardTextMuted}`}>{t('dw.sync.detail.runHint')}</span>
               </div>
-            </div>
+            </FullscreenHost>
           </div>
         ) : (
           <>

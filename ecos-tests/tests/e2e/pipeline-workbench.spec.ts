@@ -64,3 +64,97 @@ test.describe('数据管道构建器（/#/data-workbench → 数据管道 Tab）
     expectHealthyPage(page);
   });
 });
+
+test.describe('编辑器全屏（管道画布 / 同步任务详情）', () => {
+  test.beforeEach(async ({ page, context, request }) => {
+    const token = await loginAsAdmin(request);
+    await injectAuth(context, token);
+    watchPageHealth(page);
+    await page.goto('/#/data-workbench', { waitUntil: 'domcontentloaded' });
+    const tab = page.getByRole('button', { name: new RegExp(`${TAB.zh}|${TAB.en}`) }).first();
+    await expect(tab).toBeVisible({ timeout: 30_000 });
+    await tab.click();
+  });
+
+  test('M 管道画布全屏切换：全屏层 Portal 到 body 并覆盖全视口 → Esc 退出还原', async ({ page }) => {
+    await page.getByRole('button', { name: /新建|New|Create/ }).first().click();
+    await expect(page.locator('.react-flow').first(), 'ReactFlow 画布未渲染').toBeVisible({ timeout: 15_000 });
+
+    const fsBtn = page.getByRole('button', { name: /全屏编辑|Fullscreen/ }).first();
+    await expect(fsBtn, '工具栏缺「全屏编辑」按钮').toBeVisible();
+    await fsBtn.click();
+
+    // 严格口径（先前弱断言曾漏过真缺陷）：全屏层必须是 body 直接子节点且矩形=全视口，
+    // 左侧点必须命中全屏层（证明真遮盖应用侧栏，而非只在右栏内放大）。
+    const stat = await page.evaluate(() => {
+      const host = document.body.querySelector(':scope > div.fixed.inset-0');
+      if (!host) return null;
+      const r = host.getBoundingClientRect();
+      const hit = document.elementFromPoint(10, Math.floor(window.innerHeight / 2));
+      return {
+        x: r.x, y: r.y, w: r.width, h: r.height, vw: window.innerWidth, vh: window.innerHeight,
+        coversLeft: !!hit && (host === hit || host.contains(hit)),
+        z: getComputedStyle(host).zIndex,
+      };
+    });
+    expect(stat, '全屏层未 Portal 到 body（祖先包含块/裁剪导致假全屏）').not.toBeNull();
+    expect(stat!.x).toBe(0);
+    expect(stat!.y).toBe(0);
+    expect(Math.abs(stat!.w - stat!.vw), `全屏宽 ${stat!.w} ≠ 视口 ${stat!.vw}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(stat!.h - stat!.vh), `全屏高 ${stat!.h} ≠ 视口 ${stat!.vh}`).toBeLessThanOrEqual(1);
+    expect(stat!.coversLeft, '全屏层未遮盖左侧应用侧栏（elementFromPoint 未命中全屏层）').toBe(true);
+    expect(stat!.z).toBe('100');
+    await expect(
+      page.getByRole('button', { name: /退出全屏|Exit fullscreen/ }).first(),
+      '全屏态按钮未切到「退出全屏」'
+    ).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.fixed.inset-0.z-\\[100\\]'), 'Esc 未退出全屏').toHaveCount(0, { timeout: 5_000 });
+    const back = await page.locator('.react-flow').first().boundingBox();
+    expect(back, 'Esc 后画布未还原').not.toBeNull();
+  });
+
+  test('N 同步任务详情面板全屏：Portal 覆盖视口 → Esc 退出后详情仍在', async ({ page }) => {
+    // 同步任务创建弹窗（AddSyncModal）当前无 UI 入口，用户可达的同步面=列表详情面板。
+    // 接口没数据时用 route 注入一条 mock（仅内存，不落库），保证断言跑在真实组件上。
+    await page.route('**/api/integration/metadata**', async (route) => {
+      const resp = await route.fetch();
+      const json = await resp.json();
+      const data = json?.data ?? json;
+      data.syncTasks = [{
+        id: 'e2e-sync-fs-001', name: 'E2E 同步任务', sourceConnectionId: 'c1',
+        sourceTable: 'public.e2e_src', targetTable: 'e2e_tgt', syncMode: 'full',
+        schedule: '0 */6 * * *', status: 'idle',
+      }];
+      await route.fulfill({ response: resp, json: json?.data ? { ...json, data } : data });
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: new RegExp(`${TAB.zh}|${TAB.en}`) }).first().click();
+
+    await page.locator('button:has-text("E2E 同步任务")').first().click({ timeout: 15_000 });
+    const fsBtn = page.getByRole('button', { name: /全屏编辑|Fullscreen/ }).first();
+    await expect(fsBtn, '同步任务详情缺全屏按钮').toBeVisible({ timeout: 10_000 });
+    await fsBtn.click();
+
+    const stat = await page.evaluate(() => {
+      const host = document.body.querySelector(':scope > div.fixed.inset-0');
+      if (!host) return null;
+      const r = host.getBoundingClientRect();
+      // 圆角容器：采样点内移到 12px，避免圆角弧外像素穿透造成误判
+      const pts = [[12, 12], [r.width - 12, 12], [12, r.height - 12], [r.width / 2, r.height / 2]];
+      return {
+        w: r.width, h: r.height, vw: window.innerWidth, vh: window.innerHeight,
+        allCovered: pts.every(([x, y]) => { const el = document.elementFromPoint(x, y); return !!el && host.contains(el); }),
+      };
+    });
+    expect(stat, '全屏层未 Portal 到 body').not.toBeNull();
+    expect(Math.abs(stat!.w - stat!.vw), `全屏宽 ${stat!.w} ≠ 视口 ${stat!.vw}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(stat!.h - stat!.vh), `全屏高 ${stat!.h} ≠ 视口 ${stat!.vh}`).toBeLessThanOrEqual(1);
+    expect(stat!.allCovered, '全屏层未遮盖视口（elementFromPoint 未命中）').toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.fixed.inset-0.z-\\[100\\]'), 'Esc 未退出全屏').toHaveCount(0, { timeout: 5_000 });
+    await expect(fsBtn, 'Esc 退全屏后详情面板应保留').toBeVisible();
+  });
+});

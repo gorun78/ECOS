@@ -11,10 +11,13 @@ import {
   Database,
   Import,
   Loader2,
+  Maximize2,
+  Minimize2,
   X,
   XCircle
 } from 'lucide-react';
 import { useTheme } from '../../components/ThemeContext';
+import { useFullscreen, FullscreenHost, fullscreenToggleLabel } from './pipeline-editor/useFullscreen';
 import type { DataConnection } from './types';
 // #142/B4-3e-47（D-B4-76 前端腿）：预览出参按属主契约的判别联合消费，页面不得再自设第二份键面
 import type { SchemaPreviewSuccess, SchemaPreviewFailureKind } from './api';
@@ -570,14 +573,29 @@ interface AddSyncModalProps {
 
 export function AddSyncModal({ t, locale, newSyncName, setNewSyncName, newSyncConn, setNewSyncConn, newSyncTable, setNewSyncTable, newSyncMode, setNewSyncMode, newSyncSched, setNewSyncSched, connections, onClose, onCreate }: AddSyncModalProps) {
   const { styles } = useTheme();
+  const { fullscreen, toggle: toggleFullscreen } = useFullscreen();
   return (
     <div className={`absolute inset-0 ${styles.overlayBg} backdrop-blur-xs flex items-center justify-center z-50 p-4 select-none`}>
-      <div className={`${styles.cardBg} rounded-xl shadow-lg border ${styles.cardBorder} max-w-md w-full overflow-hidden flex flex-col`}>
+      <FullscreenHost
+        fullscreen={fullscreen}
+        restClassName=""
+        className={`${styles.cardBg} rounded-xl shadow-lg border ${styles.cardBorder} w-full overflow-hidden flex flex-col ${fullscreen ? '' : 'max-w-md'}`}
+      >
         <div className={`px-5 py-4 border-b ${styles.cardBorder} flex justify-between items-center ${styles.cardBg}`}>
           <h3 className={`text-xs font-bold ${styles.cardText} flex items-center gap-1.5`}><Import size={14} className={`${styles.successText}`} /><span>{t('dw.txt.ca4caf')}</span></h3>
-          <button type="button" onClick={onClose} className={`${styles.cardTextMuted} hover:${styles.cardTextMuted} p-1`}><X size={14} /></button>
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={toggleFullscreen}
+              className={`p-1 rounded transition-colors ${fullscreen ? `${styles.accentBg} ${styles.accentText}` : `${styles.cardTextMuted} hover:opacity-80`}`}
+              title={fullscreenToggleLabel(fullscreen, t('dw.sync.fullscreen'), t('dw.sync.exitFullscreen'))}
+              aria-label={fullscreenToggleLabel(fullscreen, t('dw.sync.fullscreen'), t('dw.sync.exitFullscreen'))}
+              aria-pressed={fullscreen}
+            >
+              {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            </button>
+            <button type="button" onClick={onClose} className={`${styles.cardTextMuted} hover:${styles.cardTextMuted} p-1`}><X size={14} /></button>
+          </div>
         </div>
-        <div className="p-5 space-y-3 text-xs">
+        <div className={`p-5 space-y-3 text-xs ${fullscreen ? 'flex-1 overflow-y-auto' : ''}`}>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1"><label className={`text-[10px] font-semibold ${styles.cardTextMuted} block`}>{t('dw.txt.58314a')}</label><input type="text" placeholder="e.g. 每日航班同步" value={newSyncName} onChange={e => setNewSyncName(e.target.value)} className={`w-full px-2.5 py-1.5 border ${styles.inputBorder} rounded focus:outline-hidden`} /></div>
             <div className="space-y-1"><label className={`text-[10px] font-semibold ${styles.cardTextMuted} block`}>{t('dw.txt.d4baa9')}</label><select value={newSyncConn} onChange={e => setNewSyncConn(e.target.value)} className={`w-full px-2.5 py-1.5 border ${styles.inputBorder} rounded ${styles.cardBg} font-mono`}>{connections.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
@@ -592,7 +610,7 @@ export function AddSyncModal({ t, locale, newSyncName, setNewSyncName, newSyncCo
           <button type="button" onClick={onClose} className={`px-3 py-1.5 ${styles.cardBg} border ${styles.cardBorder} ${styles.cardTextMuted} hover:${styles.cardBg} rounded text-xs cursor-pointer`}>{t('dw.modal.cancel')}</button>
           <button type="button" onClick={onCreate} className={`px-3.5 py-1.5 ${styles.successBg} hover:${styles.successBg} ${styles.cardText} font-semibold rounded text-xs cursor-pointer`}>{t('dw.modal.createSyncTask')}</button>
         </div>
-      </div>
+      </FullscreenHost>
     </div>
   );
 }
