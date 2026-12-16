@@ -7,6 +7,8 @@ import java.util.Optional;
 
 import com.chinacreator.gzcm.engine.ontology.model.ActionType;
 import com.chinacreator.gzcm.runtime.core.database.support.JdbcTemplateDaoSupport;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
@@ -16,59 +18,158 @@ import org.springframework.stereotype.Repository;
  *
  * <p><b>V200 数据模型对齐</b>：V200 治理将旧 {@code ecos_action_type}（11 列富模型）
  * 合并/重塑为 {@code action_definition(id, code, name, type, config jsonb, created_at)}。
- * 本 DAO 直接对齐 V200 目标形态 —— 读走 {@code SELECT id, code, name, type, config IS NOT NULL AS has_config, created_at FROM action_definition}，
- * 写仅追加 {@code id/code/name/type/config}，非空默认由 DB 提供；
- * {@code ActionType} POJO 的 legacy 冗余字段（description/object_type_id/preconditions/post_actions/
- * audit_required/enabled/created_by/updated_at）在 V200 后不再落列，
- * Service 层的 execute 编排（前置条件 / 后置动作 / 审计开关）改自 {@code config} jsonb 解析。
- *
- * <p>SQL 与 {@code RowMapper} 一并按 V200 列形重写；execute 编排保留 Service 层。</p>
+ * 本 DAO 直接对齐 V200 目标形态，读写保真口径（2026-12-16 修复，此前写侧字段错位）：
+ * <ul>
+ *   <li>{@code code} ← POJO {@code code}（缺省由 name 归一化）；</li>
+ *   <li>{@code name} ← POJO {@code name}；</li>
+ *   <li>{@code type} ← POJO {@code type} 短码（缺省 {@code 'ACTION'}；列宽 VARCHAR(16)，
+ *       <b>不得</b>写入 objectTypeId 长值，否则 22001）；</li>
+ *   <li>{@code config} ← POJO {@code config} 原文（缺省由 legacy 字段合成
+ *       {@code {objectTypeId, description, preconditions, postActions, auditRequired, enabled}}）。</li>
+ * </ul>
+ * 回读：config 内合法 JSON 键优先还原 legacy 字段；历史行 config（entityId/ruleJson 等键形）
+ * 解析失败或键缺失时降级为 null，不抛错（列表接口必须容错全部存量行）。
  */
 @Repository
 public class ActionTypeDao extends JdbcTemplateDaoSupport {
 
-    // ── RowMapper ──────────────────────────────────────
-    // V200: action_definition(id, code, name, type, config jsonb, created_at)。
-    // POJO 兼容：name→name；type→name 空时 fallback；config 只透传 (通过 preconditions 承载 jsonb 文本,
-    // 保持 JSON 结构给 Service 层解析)；其余 legacy 字段置 null。
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /** V200 目标列（显式列名，禁 SELECT *）。 */
+    private static final String COLUMNS = "id, code, name, type, config, created_at";
+
+    /** {@code type} 列宽上限（VARCHAR(16)）。 */
+    private static final int TYPE_MAX_LEN = 16;
 
     private final RowMapper<ActionType> ROW_MAPPER = (rs, rn) -> {
         ActionType a = new ActionType();
         a.setId(rs.getString("id"));
         a.setName(rs.getString("name"));
-        // description → 无列，复用 type 作为展示友好字段前置（前端 displayName 由 name 决定，description 只是 fallback）
-        String code = rs.getString("code");
-        String type = rs.getString("type");
-        a.setDescription(code != null && !code.isEmpty() ? code : null);
-        // 富模型 preconditions 槽复用 config jsonb 字符串（Service 层按 JSON 解析；前端 parseJsonArray 有防御）
+        a.setCode(rs.getString("code"));
         String rawConfig = rs.getString("config");
-        a.setPreconditions(rawConfig);
-        a.setObjectTypeId(null);
-        a.setPostActions(null);
-        a.setAuditRequired(null);
-        a.setEnabled(null);
-        a.setCreatedBy(null);
+        a.setConfig(rawConfig);
         a.setCreatedAt(toLocalDateTime(rs.getTimestamp("created_at")));
-        // updated_at 无列
-        a.setUpdatedAt(null);
+        // legacy 字段由 config 解析还原；解析失败/键缺失一律降级 null（存量行容错）
+        restoreLegacyFields(a, rawConfig);
         return a;
     };
 
+    /**
+     * 从 config jsonb 文本还原 legacy POJO 字段。
+     * config 既是新富模型整体，也兼容旧行散键（entityId/ruleJson…），键缺失即 null。
+     */
+    private static void restoreLegacyFields(ActionType a, String rawConfig) {
+        if (rawConfig == null || rawConfig.isBlank()) {
+            return;
+        }
+        try {
+            JsonNode root = MAPPER.readTree(rawConfig);
+            if (root == null || !root.isObject()) {
+                return;
+            }
+            a.setDescription(textOrNull(root, "description"));
+            a.setObjectTypeId(textOrNull(root, "objectTypeId"));
+            JsonNode pre = root.get("preconditions");
+            a.setPreconditions(pre != null && !pre.isNull() ? pre.toString() : null);
+            JsonNode post = root.get("postActions");
+            a.setPostActions(post != null && !post.isNull() ? post.toString() : null);
+            a.setAuditRequired(boolOrNull(root, "auditRequired"));
+            a.setEnabled(boolOrNull(root, "enabled"));
+        } catch (Exception e) {
+            // 存量行 config 非合法 JSON 对象：不阻断列表，legacy 字段保持 null
+        }
+    }
+
+    private static String textOrNull(JsonNode root, String field) {
+        JsonNode node = root.get(field);
+        return node != null && !node.isNull() ? node.asText() : null;
+    }
+
+    private static Boolean boolOrNull(JsonNode root, String field) {
+        JsonNode node = root.get(field);
+        return node != null && node.isBoolean() ? node.asBoolean() : null;
+    }
+
     private static LocalDateTime toLocalDateTime(Timestamp ts) {
         return ts != null ? ts.toLocalDateTime() : null;
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
+    /** name → code 归一化（缺省 code 用：小写下划线字母数字）。 */
+    private static String codeFromName(String name) {
+        if (name == null) {
+            return null;
+        }
+        String normalized = name.trim().toLowerCase().replaceAll("[^a-z0-9]+", "_")
+            .replaceAll("^_+|_+$", "");
+        return normalized.isEmpty() ? null : normalized;
+    }
+
+    /** type 短码规整：动作定义统一 'ACTION'，超宽截断防 22001（列宽 VARCHAR(16)）。 */
+    private static String normalizeType(String type) {
+        String value = blankToNull(type);
+        if (value == null) {
+            return "ACTION";
+        }
+        return value.length() > TYPE_MAX_LEN ? value.substring(0, TYPE_MAX_LEN) : value;
+    }
+
+    /**
+     * 组装落库 config 文本：POJO config 原文优先；缺失时由 legacy 字段合成 JSON 对象。
+     * 传入的 legacy 富结构（preconditions/postActions 为 JSON 数组文本）原样嵌入。
+     */
+    private static String composeConfig(ActionType body) {
+        String config = blankToNull(body.getConfig());
+        if (config != null) {
+            return config;
+        }
+        try {
+            var node = MAPPER.createObjectNode();
+            if (body.getObjectTypeId() != null) {
+                node.put("objectTypeId", body.getObjectTypeId());
+            }
+            if (body.getDescription() != null) {
+                node.put("description", body.getDescription());
+            }
+            appendJsonField(node, "preconditions", body.getPreconditions());
+            appendJsonField(node, "postActions", body.getPostActions());
+            if (body.getAuditRequired() != null) {
+                node.put("auditRequired", body.getAuditRequired());
+            }
+            if (body.getEnabled() != null) {
+                node.put("enabled", body.getEnabled());
+            }
+            return MAPPER.writeValueAsString(node);
+        } catch (Exception e) {
+            // 序列化失败回落空对象，避免 ?::jsonb 强转 22P02 报错
+            return "{}";
+        }
+    }
+
+    /** 子字段为合法 JSON 时嵌入结构值，否则按纯文本字符串落键。 */
+    private static void appendJsonField(com.fasterxml.jackson.databind.node.ObjectNode parent,
+                                        String key, String jsonText) {
+        if (jsonText == null || jsonText.isBlank()) {
+            return;
+        }
+        try {
+            parent.set(key, MAPPER.readTree(jsonText));
+        } catch (Exception e) {
+            parent.put(key, jsonText);
+        }
     }
 
     // ── CRUD ───────────────────────────────────────────
 
     /**
      * 动作类型列表（objectTypeId 空/空白时全量，按 created_at 倒序）。
-     * V200：object_type_id 列已合并进 config jsonb，过滤器均为空实现（保留签名以兼容 Service 层）。
      */
     public List<ActionType> listActionTypes(String objectTypeId) {
-        // V200: object type 过滤下沉至 config jsonb -> type 前匹配，简单实现先返回全量
-        // (Service 层已同步；配置过滤保留调用点不需变更)
         return jdbcTemplate.query(
-            "SELECT id, code, name, type, config, created_at FROM action_definition ORDER BY created_at DESC",
+            "SELECT " + COLUMNS + " FROM action_definition ORDER BY created_at DESC",
             ROW_MAPPER);
     }
 
@@ -77,37 +178,53 @@ public class ActionTypeDao extends JdbcTemplateDaoSupport {
      */
     public Optional<ActionType> getActionType(String id) {
         List<ActionType> list = jdbcTemplate.query(
-            "SELECT id, code, name, type, config, created_at FROM action_definition WHERE id = ?",
+            "SELECT " + COLUMNS + " FROM action_definition WHERE id = ?",
             ROW_MAPPER, id);
         return list.isEmpty() ? Optional.empty() : Optional.of(list.get(0));
     }
 
     /**
-     * 新增动作类型。
-     * V200：仅落 V200 目标列；audit_required/enabled 默认承载自 config jsonb（可选）；
-     * 富模型 preconditions/postActions 若提供 JSON 数组文本，会并入 config jsonb 的 {@code "preconditions"} 键。
+     * 新增动作类型：四列（code/name/type/config）正确落位。
      */
     public void createActionType(ActionType body) {
-        String id = body.getId();
-        String code = body.getDescription();       // 复用 POJO description 槽承载 code (前端未提供独立 code 字段)
-        String name = body.getName();
-        String type = body.getObjectTypeId();       // 兼容前 POJO 的 object_type_id → V200 的 type
-        String preCond = body.getPreconditions();
-        // 将 preconditions 承载为 config jsonb；非法 JSON 文本回落空对象，避免 ?::jsonb 强转 22P02 报错
-        String config = (preCond != null && !preCond.isBlank()) ? preCond : "{}";
+        String code = blankToNull(body.getCode());
+        if (code == null) {
+            code = codeFromName(body.getName());
+        }
+        String type = normalizeType(null);
+        String config = composeConfig(body);
         jdbcTemplate.update(
             "INSERT INTO action_definition (id, code, name, type, config, created_at) VALUES (?, ?, ?, ?, ?::jsonb, NOW())",
-            id, code, name, type, config);
+            body.getId(), code, body.getName(), type, config);
     }
 
     /**
-     * 更新动作类型（Service 已合并新旧值）。
-     * V200：name 列更新必选；code/type/config 由 Service 层重填时通过 create+drop 模式；
-     * 单字段更新维持最小改动，遵循 API 只增不改约束。
+     * 全字段更新（Service 已合并新旧值）：name/code/type 为空时保留原值（COALESCE 语义），
+     * config 以传入值为准（调用方保证为最新合并结果）。
+     */
+    public void updateActionTypeFull(String id, String name, String code, String type, String config) {
+        String safeConfig = blankToNull(config) != null ? config : "{}";
+        jdbcTemplate.update(
+            "UPDATE action_definition SET name = COALESCE(?, name), code = COALESCE(?, code), " +
+                "type = COALESCE(?, type), config = ?::jsonb WHERE id = ?",
+            blankToNull(name), blankToNull(code), blankToNull(type), safeConfig, id);
+    }
+
+    /**
+     * 旧签名兼容转调：以合并后的 name 与 legacy 字段重新合成 config。
+     * 保留签名（Service/API 只增不改），实现走 {@link #updateActionTypeFull}。
      */
     public void updateActionType(String id, String name, String desc, String objTypeId,
                                  String pre, String post, Boolean audit, Boolean enabled) {
-        jdbcTemplate.update("UPDATE action_definition SET name = ? WHERE id = ?", name, id);
+        ActionType merged = new ActionType();
+        merged.setName(name);
+        merged.setDescription(desc);
+        merged.setObjectTypeId(objTypeId);
+        merged.setPreconditions(pre);
+        merged.setPostActions(post);
+        merged.setAuditRequired(audit);
+        merged.setEnabled(enabled);
+        updateActionTypeFull(id, name, null, null, composeConfig(merged));
     }
 
     /**

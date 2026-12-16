@@ -68,6 +68,15 @@ public class ActionTypeServiceImpl implements ActionTypeService {
         if (existing == null) return null;
 
         String name = body.getName() != null ? body.getName() : existing.getName();
+        // config 与 legacy 字段两条合并口径：body 显式给 config（前端富模型整体提交）则以它为准；
+        // 仅给 legacy 字段时按字段合并后交旧签名重新合成 config。
+        if (body.getConfig() != null) {
+            String code = body.getCode() != null ? body.getCode() : existing.getCode();
+            actionTypeDao.updateActionTypeFull(id, name, code, null, body.getConfig());
+            log.info("ActionType updated: {}", id);
+            return getActionType(id).orElse(existing);
+        }
+
         String desc = body.getDescription() != null ? body.getDescription() : existing.getDescription();
         String objTypeId = body.getObjectTypeId() != null ? body.getObjectTypeId() : existing.getObjectTypeId();
         String pre = body.getPreconditions() != null ? body.getPreconditions() : existing.getPreconditions();
@@ -76,7 +85,7 @@ public class ActionTypeServiceImpl implements ActionTypeService {
         Boolean enabled = body.getEnabled() != null ? body.getEnabled() : existing.getEnabled();
 
         actionTypeDao.updateActionType(id, name, desc, objTypeId, pre, post, audit, enabled);
-        log.info("ActionType updated: {}", id);
+        log.info("ActionType updated (legacy merge): {}", id);
         return getActionType(id).orElse(existing);
     }
 

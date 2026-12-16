@@ -21,6 +21,10 @@ public class ActionType {
     private String createdBy;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    /** V200 目标列 code（动作编码；旧模型无此字段，增量补） */
+    private String code;
+    /** V200 目标列 config jsonb 原文（完整动作定义 JSON；旧模型仅 preconditions 槽，增量补） */
+    private String config;
 
     public ActionType() {}
 
@@ -58,4 +62,10 @@ public class ActionType {
 
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+
+    public String getCode() { return code; }
+    public void setCode(String code) { this.code = code; }
+
+    public String getConfig() { return config; }
+    public void setConfig(String config) { this.config = config; }
 }
