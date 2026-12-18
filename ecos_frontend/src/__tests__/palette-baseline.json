@@ -167,7 +167,7 @@
   "pages/business-workbench/OntologyGraph.tsx": 5,
   "pages/workshop/WorkshopModals.tsx": 5,
   "components/ontology/sidebar/DomainDropdownMenu.tsx": 5,
-  "components/ontology/Sidebar.tsx": 5,
+  "components/ontology/Sidebar.tsx": 0,
   "components/pipeline/StepVerify.tsx": 5,
   "components/pipeline/stepGuideData.ts": 5,
   "components/user/UserRoleBinding.tsx": 5,

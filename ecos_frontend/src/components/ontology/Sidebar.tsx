@@ -9,7 +9,7 @@
  */
 
 import React, { useState } from 'react';
-import { Scale, ScrollText, BookOpen, ChevronDown, LayoutDashboard, Plus, Settings } from 'lucide-react';
+import { ChevronDown, LayoutDashboard, Plus, Settings } from 'lucide-react';
 import { useLanguage } from '../LanguageContext';
 import { useTheme } from '../ThemeContext';
 import { ObjectType, LinkType, ActionType, InterfaceType, SharedProperty, Dataset, FunctionType, OntologyDomain } from '../../types/ontology';
@@ -218,48 +218,14 @@ export default function Sidebar({
         />
       )}
 
-      {/* 📖 术语（Glossary）快速入口 — T4: 原硬编码结构色已替换为 theme tokens */}
-      <div className={`border-t ${styles.appBorder} px-3 py-3 space-y-1`}>
-        <button type="button"
-          onClick={() => onSelectCategory('glossary', null)}
-          className={`w-full flex items-center gap-2 py-2 px-3 rounded-lg font-semibold text-xs transition-colors ${
-            selectedCategory === 'glossary'
-              ? `${styles.badgeBg} ${styles.badgeText} border-l-2 ${styles.accentBorder}`
-              : `${styles.sidebarText} ${styles.sidebarHoverBg}`
-          }`}
-        >
-          <BookOpen size={14} />
-          <span>{t('ow.sidebar.glossary')}</span>
-        </button>
-
-        {/* F03-16: 治理速览入口（口径与指标 / Function 审计） */}
-        <button type="button"
-          onClick={() => onSelectCategory('caliber', null)}
-          className={`w-full flex items-center gap-2 py-2 px-3 rounded-lg font-semibold text-xs transition-colors ${
-            selectedCategory === 'caliber'
-              ? 'bg-emerald-50 text-emerald-700 border-l-2 border-emerald-600'
-              : `${styles.sidebarText} ${styles.sidebarHoverBg}`
-          }`}
-        >
-          <Scale size={14} />
-          <span>{t('ow.sidebar.caliber')}</span>
-        </button>
-        <button type="button"
-          onClick={() => onSelectCategory('function_audit', null)}
-          className={`w-full flex items-center gap-2 py-2 px-3 rounded-lg font-semibold text-xs transition-colors ${
-            selectedCategory === 'function_audit'
-              ? 'bg-violet-50 text-violet-700 border-l-2 border-violet-600'
-              : `${styles.sidebarText} ${styles.sidebarHoverBg}`
-          }`}
-        >
-          <ScrollText size={14} />
-          <span>{t('ow.sidebar.functionAudit')}</span>
-        </button>
+      {/* 引擎配置单入口 — 2026-12-16 菜单合并：术语/口径与指标/Function 审计
+          三项改为 EngineConfigView 内 Tab 承载，此处只留一个入口 */}
+      <div className={`border-t ${styles.appBorder} px-3 py-3`}>
         <button type="button"
           onClick={() => onSelectCategory('engine_config', null)}
           className={`w-full flex items-center gap-2 py-2 px-3 rounded-lg font-semibold text-xs transition-colors ${
             selectedCategory === 'engine_config'
-              ? 'bg-sky-50 text-sky-700 border-l-2 border-sky-600'
+              ? `${styles.badgeBg} ${styles.badgeText} border-l-2 ${styles.accentBorder}`
               : `${styles.sidebarText} ${styles.sidebarHoverBg}`
           }`}
         >

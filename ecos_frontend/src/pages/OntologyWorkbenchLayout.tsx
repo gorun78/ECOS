@@ -37,11 +37,8 @@ import OntologyExportModal from './ontology/OntologyExportModal';
 import { DatasetView } from './ontology/OtherViews';
 import InterfaceView from './ontology/interface/InterfaceView';
 import SharedPropertyView from './ontology/sharedProperty/SharedPropertyView';
-import GlossaryTab from './knowledge/tabs/GlossaryTab';
 import ObjectExplorerView from './ObjectExplorerView';
 import ProposalPanel from './ontology/ProposalPanel';
-import CaliberPage from './ontology/caliber';
-import FunctionAuditPage from './ontology/function-audit';
 import EngineConfigView from './ontology/EngineConfigView';
 
 import {
@@ -609,31 +606,18 @@ export default function OntologyWorkbenchLayout() {
           );
         })()}
 
-        {/* 术语（Glossary） */}
-        {selectedCategory === 'glossary' && (
-          // h-full + min-h-0：GlossaryManager 是 h-full flex 布局，父级不给确定高度会塌成 0
-          <div className="p-4 h-full min-h-0">
-            <GlossaryTab />
-          </div>
-        )}
-
-        {/* 口径与指标治理（F03-16 / B.1） */}
-        {selectedCategory === 'caliber' && (
-          <div className="h-full min-h-0">
-            <CaliberPage onToast={showToast} />
-          </div>
-        )}
-
-        {/* Function 审计（F03-16 / B.5） */}
-        {selectedCategory === 'function_audit' && (
-          <div className="h-full min-h-0">
-            <FunctionAuditPage onToast={showToast} />
-          </div>
-        )}
-
-        {/* 引擎配置（E-2：OntologyConfigController 后端就绪，补前端消费） */}
-        {selectedCategory === 'engine_config' && (
-          <EngineConfigView showToast={showToast} />
+        {/* 引擎配置/术语/口径与指标/Function 审计 — 2026-12-16 合并为单视图四 Tab；
+            旧类别（glossary/caliber/function_audit）保留映射以兼容既有深链与快速导航 */}
+        {(selectedCategory === 'engine_config' || selectedCategory === 'glossary' || selectedCategory === 'caliber' || selectedCategory === 'function_audit') && (
+          <EngineConfigView
+            showToast={showToast}
+            initialTab={
+              selectedCategory === 'glossary' ? 'glossary'
+                : selectedCategory === 'caliber' ? 'caliber'
+                  : selectedCategory === 'function_audit' ? 'function_audit'
+                    : 'settings'
+            }
+          />
         )}
         </div>
 
