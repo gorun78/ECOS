@@ -19,12 +19,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, BookOpen, FileText, Folder, FolderTree, Loader2, Tag, Upload,
-  MessageSquare, Network, ListChecks, ChevronDown, ChevronRight,
+  MessageSquare, Network, ListChecks, ChevronDown, ChevronRight, Trash2, History,
 } from 'lucide-react';
 import { useLanguage } from '../../../components/LanguageContext';
 import { useTheme } from '../../../components/ThemeContext';
 import { type NavProductItemVO } from '../../../services/knowledgeNavApi';
 import { knowledgeApi, KbApiError } from '../services/knowledgeApi';
+import { deleteIngestDocument, fetchDocVersions, fetchDocContent, ingestDocumentVersion } from '../services/extract';
+import RagTab from '../tabs/RagTab';
 
 /** 5 固定「知识空间」一级节点 — i18n key 1:1 对应（domain → i18n key） */
 const WIKI_SPACES = [
@@ -35,8 +37,13 @@ const WIKI_SPACES = [
   { id: 'policy',   labelKey: 'knowledge.wiki.space_policy',   domain: 'policy' },
 ] as const;
 
-/** md 文件白名单扩展名（大小写不敏感） */
-const MD_FILE_EXTENSIONS = ['.md', '.markdown'];
+/** 上传白名单扩展名（V394：md 扩展为常用文档类型，与后端 ecos.kb.doc.allowed-content-types 默认对齐） */
+const ALLOWED_FILE_EXTENSIONS = [
+  '.md', '.markdown', '.txt', '.html', '.htm',
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+  '.png', '.jpg', '.jpeg', '.tiff',
+];
+const FILE_ACCEPT_ATTR = ALLOWED_FILE_EXTENSIONS.join(',');
 
 /** 单个 wiki 文档行（与 NavProductItemVO 对齐，附加运行时高亮元） */
 interface WikiDocRow {
@@ -132,6 +139,9 @@ export default function WikiPage() {
   const { styles } = useTheme();
   const { t } = useLanguage();
 
+  /** V394：文档管理 / 语义检索 双视图（语义检索 = 原 RagTab 复活为子视图） */
+  const [wikiView, setWikiView] = useState<'docs' | 'search'>('docs');
+
   // 顶部按钮 — 上传 .md
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState<number>(0); // 0 = 空闲；>0 = 当前文件进度
@@ -154,6 +164,17 @@ export default function WikiPage() {
   const [semanticEntities, setSemanticEntities] = useState<string[]>([]);
   const [relatedRefs, setRelatedRefs] = useState<string[]>([]);
   const [graphRelations, setGraphRelations] = useState<Array<{ from: string; verb: string; to: string }>>([]);
+  /** 正文接口状态（GET /docs/{id}/content；真实 chunk 拼接，无则如实空态） */
+  const [contentPhase, setContentPhase] = useState<'idle' | 'loading' | 'ok' | 'empty' | 'failed'>('idle');
+  const [contentError, setContentError] = useState<string | null>(null);
+
+  // V394：删除与版本历史
+  const [deleting, setDeleting] = useState<boolean>(false);
+  const [docVersions, setDocVersions] = useState<Record<string, unknown>[]>([]);
+  const [versionsLoading, setVersionsLoading] = useState<boolean>(false);
+  // V394：上传新版本（同一 docId 重发 docs/ingest）
+  const versionInputRef = useRef<HTMLInputElement>(null);
+  const [versionUploading, setVersionUploading] = useState<boolean>(false);
 
   // 检视报告行 191：kb:wiki:upload:done 全库零监听（列表不刷新）——
   //   上传成功后改为直接重拉已加载 space；ref 用于在回调里读最新已加载集合。
@@ -229,14 +250,33 @@ export default function WikiPage() {
   // 切换到右栏详情（按需从缓存找）
   useEffect(() => {
     if (!selectedDocId) return;
+    // V394：选中文档时拉取版本历史（失败静默为空，不影响预览）
+    setVersionsLoading(true);
+    fetchDocVersions(selectedDocId)
+      .then((list) => setDocVersions(list))
+      .catch(() => setDocVersions([]))
+      .finally(() => setVersionsLoading(false));
+    // 正文：优先列表条目自带（nav 产物），否则调 /docs/{id}/content（chunk 拼接）
+    setContentError(null);
+    setContentPhase('loading');
+    fetchDocContent(selectedDocId)
+      .then((c) => {
+        const text = (c?.content || '').trim();
+        setPreviewText(text);
+        if (c?.versionNo != null) setPreviewVersion(`v${c.versionNo}`);
+        setContentPhase(text ? 'ok' : 'empty');
+      })
+      .catch((e) => {
+        setPreviewText('');
+        setContentError(e instanceof Error ? e.message : String(e));
+        setContentPhase('failed');
+      });
     for (const space of WIKI_SPACES) {
       const row = spaceStatus[space.id]?.docs.find((d) => d.id === selectedDocId);
       if (row) {
         setPreviewStatus(row.status);
-        setPreviewVersion(row.version);
         setPreviewAuthor(row.author || '');
         setPreviewUpdated(row.updatedAt || '');
-        setPreviewText(row.content || '');
         setSemanticEntities(row.semanticEntities);
         setRelatedRefs(row.related);
         setGraphRelations(row.graphRelations);
@@ -245,11 +285,11 @@ export default function WikiPage() {
     }
   }, [selectedDocId, spaceStatus]);
 
-  // 顶栏上传 .md（PRD F6 验收标准 1：白名单双校验）
+  // 顶栏上传（V394：md + pdf/doc/docx/xls/xlsx/ppt/pptx/txt/html/图片）
   const handleUploadMd = useCallback(async (file: File) => {
     setUploadError(null);
     const name = (file.name || '').toLowerCase();
-    const passed = MD_FILE_EXTENSIONS.some((ext) => name.endsWith(ext));
+    const passed = ALLOWED_FILE_EXTENSIONS.some((ext) => name.endsWith(ext));
     if (!passed) {
       setUploadError(t('knowledge.wiki.upload_invalid_extension'));
       return;
@@ -282,6 +322,49 @@ export default function WikiPage() {
 
   const triggerFilePick = () => { fileInputRef.current?.click(); };
 
+  // V394：删除文档（软删；成功后刷新已加载 space 并清空选中）
+  const handleDeleteDoc = useCallback(async (docId: string) => {
+    if (!window.confirm(t('knowledge.wiki.delete_confirm'))) return;
+    setDeleting(true);
+    setUploadError(null);
+    try {
+      await deleteIngestDocument(docId);
+      for (const space of WIKI_SPACES) {
+        if (spaceStatusRef.current[space.id]) void loadSpace(space);
+      }
+      setSelectedDocId(null);
+      setDocVersions([]);
+    } catch (e) {
+      setUploadError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDeleting(false);
+    }
+  }, [t, loadSpace]);
+
+  // V394：上传新版本（同一 docId；旧版本退位、向量按版本重建由后端 runStages 承担）
+  const handleUploadVersion = useCallback(async (file: File, docId: string) => {
+    setUploadError(null);
+    const name = (file.name || '').toLowerCase();
+    if (!ALLOWED_FILE_EXTENSIONS.some((ext) => name.endsWith(ext))) {
+      setUploadError(t('knowledge.wiki.upload_invalid_extension'));
+      return;
+    }
+    setVersionUploading(true);
+    try {
+      await ingestDocumentVersion(file, docId, { source: 'wiki', chunkSize: 512 });
+      for (const space of WIKI_SPACES) {
+        if (spaceStatusRef.current[space.id]) void loadSpace(space);
+      }
+      fetchDocVersions(docId)
+        .then((list) => setDocVersions(list))
+        .catch(() => setDocVersions([]));
+    } catch (e) {
+      setUploadError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setVersionUploading(false);
+    }
+  }, [t, loadSpace]);
+
   // 当前选中文档（中栏 top 栏使用）
   const selectedDoc = useMemo(() => {
     if (!selectedDocId) return null;
@@ -312,15 +395,29 @@ export default function WikiPage() {
           <div className="flex items-center gap-2 text-sm font-semibold">
             <BookOpen className="w-4 h-4" />
             <span>{t('knowledge.wiki.title')}</span>
-            <span className={`text-[10px] font-mono ${styles.muted}`}>
-              {t('knowledge.wiki.subtitle')}
-            </span>
           </div>
           <div className="flex items-center gap-2">
+            {/* V394：视图切换（文档管理 / 语义检索） */}
+            <div className={`flex items-center gap-0.5 p-0.5 rounded border ${styles.cardBorder}`}>
+              {(['docs', 'search'] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setWikiView(v)}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer transition ${
+                    wikiView === v
+                      ? `${styles.accentBg} ${styles.accentText}`
+                      : `${styles.cardTextMuted} hover:opacity-80`
+                  }`}
+                >
+                  {t(v === 'docs' ? 'knowledge.wiki.view_docs' : 'knowledge.wiki.view_search')}
+                </button>
+              ))}
+            </div>
             <input
               ref={fileInputRef}
               type="file"
-              accept=".md,.markdown"
+              accept={FILE_ACCEPT_ATTR}
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -337,7 +434,7 @@ export default function WikiPage() {
               {isUploading > 0 ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
               {isUploading > 0
                 ? t('knowledge.wiki.uploading', { percent: Math.round(isUploading * 100), name: uploadFileName })
-                : t('knowledge.wiki.upload_md_button')}
+                : t('knowledge.wiki.upload_document_button')}
             </button>
           </div>
         </div>
@@ -352,6 +449,11 @@ export default function WikiPage() {
 
         {/* 三栏 — 220px / 1fr / 280px（PRD F6）
             检视报告行 205：`divide-slate-200` 裸色板类移除，列分隔走主题 cardBorder token */}
+        {wikiView === 'search' ? (
+          <div className="p-2">
+            <RagTab />
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-[220px_1fr_280px] gap-0">
           {/* ───── 左栏 · 知识空间 tree ───── */}
           <div className={`p-3 overflow-y-auto max-h-[64vh] min-h-80 border-b ${styles.cardBorder} md:border-b-0 md:border-r`}>
@@ -467,6 +569,39 @@ export default function WikiPage() {
                 {previewVersion && <span>{previewVersion}</span>}
                 {previewAuthor && <span className="hidden md:inline truncate max-w-32">{previewAuthor}</span>}
                 {previewUpdated && <span className="hidden lg:inline">{previewUpdated}</span>}
+                {selectedDoc && (
+                  <>
+                    <input
+                      ref={versionInputRef}
+                      type="file"
+                      accept={FILE_ACCEPT_ATTR}
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f && selectedDoc) void handleUploadVersion(f, selectedDoc.id);
+                        e.target.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => versionInputRef.current?.click()}
+                      disabled={versionUploading}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] disabled:opacity-50 ${styles.accentBorder} ${styles.accentText}`}
+                    >
+                      {versionUploading ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Upload className="w-2.5 h-2.5" />}
+                      {t('knowledge.wiki.upload_new_version')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { void handleDeleteDoc(selectedDoc.id); }}
+                      disabled={deleting}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] disabled:opacity-50 ${styles.dangerBorder} ${styles.dangerText}`}
+                    >
+                      {deleting ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Trash2 className="w-2.5 h-2.5" />}
+                      {t('knowledge.wiki.delete_button')}
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
@@ -478,16 +613,26 @@ export default function WikiPage() {
                     <p>{t('knowledge.wiki.center_preview_placeholder')}</p>
                   </div>
                 </div>
+              ) : contentPhase === 'loading' ? (
+                <div className={`h-full flex items-center justify-center text-xs gap-2 ${styles.muted}`}>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  {t('knowledge.wiki.content_loading')}
+                </div>
               ) : previewText ? (
                 renderMarkdownLite(previewText, styles)
+              ) : contentPhase === 'failed' ? (
+                <div className={`h-full flex items-center justify-center text-xs ${styles.dangerText}`}>
+                  <div className="text-center space-y-1.5 max-w-sm">
+                    <AlertTriangle className="w-6 h-6 mx-auto opacity-60" />
+                    <p className="font-bold">{t('knowledge.wiki.content_unavailable')}</p>
+                    {contentError && <p className="text-[10px] font-mono break-all">{contentError}</p>}
+                  </div>
+                </div>
               ) : (
-                /* 检视报告行 180（P0）：不再本地拼装假正文；nav 产物接口无正文字段，
-                   诚实显示「内容不可用」，禁止伪装成真实文档 */
                 <div className={`h-full flex items-center justify-center text-xs ${styles.muted}`}>
                   <div className="text-center space-y-1.5 max-w-sm">
-                    <AlertTriangle className="w-6 h-6 mx-auto opacity-40" />
-                    <p className="font-bold">{t('knowledge.wiki.content_unavailable')}</p>
-                    <p className="text-[10px]">{t('knowledge.wiki.content_unavailable_hint')}</p>
+                    <FileText className="w-6 h-6 mx-auto opacity-40" />
+                    <p>{t('knowledge.wiki.content_empty')}</p>
                   </div>
                 </div>
               )}
@@ -579,13 +724,45 @@ export default function WikiPage() {
                   <Network className="w-3.5 h-3.5" />
                   {t('knowledge.wiki.view_graph_context')}
                 </button>
-                <p className={`mt-1.5 text-[9px] font-mono text-center ${styles.muted}`}>
-                  {t('knowledge.wiki.graph_focus_hint', { id: selectedDoc.id.slice(0, 12) })}
-                </p>
+              </div>
+            )}
+
+            {/* V394：版本历史（kb_doc_version；新→旧） */}
+            {selectedDoc && (
+              <div className={`px-3 pt-2 pb-3 space-y-1.5 border-t ${styles.inputBorder}`}>
+                <span className={`text-[9px] font-bold uppercase flex items-center gap-1 ${styles.muted}`}>
+                  <History className="w-3 h-3" />
+                  {t('knowledge.wiki.versions_title')}
+                </span>
+                {versionsLoading ? (
+                  <div className={`text-[10px] flex items-center gap-1 ${styles.muted}`}>
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  </div>
+                ) : docVersions.length === 0 ? (
+                  <p className={`text-[10px] ${styles.muted}`}>—</p>
+                ) : (
+                  <div className="space-y-1 max-h-32 overflow-y-auto">
+                    {docVersions.slice(0, 10).map((v, i) => (
+                      <div key={i} className={`text-[10px] font-mono flex items-center justify-between gap-2 ${styles.cardText}`}>
+                        <span className="truncate">
+                          v{String(v.version_no ?? v.versionNo ?? '?')}
+                          {' '}
+                          <span className={`${styles.muted} not-italic`}>
+                            {String(v.original_file_name ?? v.originalFileName ?? '')}
+                          </span>
+                        </span>
+                        <span className={`shrink-0 ${styles.muted}`}>
+                          {String(v.create_time ?? v.createTime ?? '').slice(0, 16).replace('T', ' ')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
         </div>
+        )}
       </div>
     </div>
   );

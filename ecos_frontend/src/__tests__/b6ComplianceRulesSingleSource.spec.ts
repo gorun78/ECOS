@@ -365,6 +365,8 @@ describe('知识域 compliance-rules 族基址单源 — 面值守恒 (#145/B6-7
     expect([...wikiOff].sort()).toEqual([
       '/api/v1/knowledge/nav/categories?$\{params.toString()}',
       '/api/v1/knowledge/nav/products?$\{params.toString()}',
+      // 2026-12-18 V394：规则执行统计端点（同根异族，B3 新增）
+      '/api/v1/knowledge/rules/stats?limit=${limit}',
     ]);
     expect(resolveFaces(read(PAGE_FILE)).off).toEqual([]);
   });

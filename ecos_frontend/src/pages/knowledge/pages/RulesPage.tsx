@@ -1,13 +1,12 @@
 /**
- * RulesPage — 知识工作台「规则」Tab（R11 / §6.2.6⑥ 裁决落位；#147I）。
+ * RulesPage — 知识工作台「规则中心」（R11 / §6.2.6⑥ 裁决；#147I）。
  *
- * 裁决（2026-10-16 PMO）：Rule Center 不升格为物理模块，产品入口合入知识工作台，
- * 与认知资产中心同构——本页只是「规则能力的第七个入口」，规则单一事实源仍是
- * ontology-engine 的 {@code ecos_ontology_rule}（引擎侧不新增 JAR/schema/容器）。
- *
- * 数据面：GET /api/v1/ecos/rules（既有端点，零新增端点）。
- * 未接入语义（DC-1）：版本/追踪缺失的规则显式显示 not_available，不伪造版本号；
- * 列表整体不可用（通道未就绪）时渲染 EmptyState，不以空表冒充「没有规则」。
+ * 2026-12-18 重组（6 平铺页）：单一事实源不变，本页升级为统一列表——
+ * 并行聚合三来源：
+ *   本体规则 GET /api/v1/ecos/rules（ontology-engine，只读）
+ *   专家规则 GET /api/v1/knowledge/rules（kb，可执行/可编辑）
+ *   合规规则 GET /api/v1/knowledge/compliance-rules（kb，抽取入规则产物）
+ * 来源筛选 + 五层筛选；详情抽屉含执行统计（GET /knowledge/rules/stats，V394）。
  *
  * 主题 §4.1：0 硬编码色值（useTheme().styles）；i18n §4.3：0 硬编码中文。
  */
@@ -18,6 +17,27 @@ import { API_BASE } from '../../../services/httpClient';
 import { useLanguage } from '../../../components/LanguageContext';
 import { useTheme } from '../../../components/ThemeContext';
 import EmptyState from '../../../components/common/EmptyState';
+import { COMPLIANCE_RULES_BASE, fetchRuleExecutionStats, type RuleExecutionStat } from '../services/wiki';
+
+/** 统一规则行（三来源归一） */
+type RuleSource = 'ONTOLOGY' | 'EXPERT' | 'COMPLIANCE';
+
+interface UnifiedRuleVO {
+  id: string;
+  source: RuleSource;
+  code?: string;
+  name?: string;
+  ruleType?: string;
+  ruleCarrier?: string;
+  ruleLayer?: string;
+  scope?: string;
+  versionNo?: string;
+  gitRef?: string;
+  status?: string;
+  enabled?: number;
+  /** 专家规则可执行（ontology/compliance 只读或走各自通道） */
+  executable: boolean;
+}
 
 interface OntologyRuleVO {
   id: string;
@@ -31,6 +51,7 @@ interface OntologyRuleVO {
   gitRef?: string;
   status?: string;
   enabled?: number;
+  [key: string]: unknown;
 }
 
 /** 后端执行/执行记录端点（TASK-002⑥ / TASK-008） */
@@ -51,9 +72,22 @@ interface ExecutionRecordVO {
 // 基址单源（C1/B5-25）：只允许 `${API_BASE}` 派生态，禁私设 "/api..." 字面量
 const RULES_URL = `${API_BASE}/v1/ecos/rules`;
 const EXPERT_RULES_URL = `${API_BASE}/v1/knowledge/rules`;
+// #145/B6-7：compliance-rules 族体唯一书写点在 services/wiki.ts（棘轮在册），此处只消费
 
-/** TASK-008：执行请求契约（纯函数，node 环境可测；UI 层只做调用）。 */
-export function buildExecuteRequest(ruleId: string, ctxJson: string): { url: string; init: RequestInit } {
+/** TASK-008：执行请求契约（纯函数，node 环境可测；UI 层只做调用）。
+ *  按来源分通道（2026-12-18 UI 优化批）：
+ *   - EXPERT     → POST /api/v1/knowledge/rules/{id}/execute（带上下文 JSON）
+ *   - ONTOLOGY   → POST /api/v1/ecos/rules/{id}/test（ontology-engine，无上下文入参）
+ *   - COMPLIANCE → 无执行端点（返回 null，调用方禁用入口并说明）
+ */
+export function buildExecuteRequest(ruleId: string, ctxJson: string, source: RuleSource = 'EXPERT'): { url: string; init: RequestInit } | null {
+  if (source === 'COMPLIANCE') return null;
+  if (source === 'ONTOLOGY') {
+    return {
+      url: `${RULES_URL}/${encodeURIComponent(ruleId)}/test`,
+      init: { method: 'POST', headers: { 'Content-Type': 'application/json' } },
+    };
+  }
   let parsed: Record<string, unknown> = {};
   try {
     parsed = JSON.parse(ctxJson || '{}');
@@ -70,9 +104,19 @@ export function buildExecuteRequest(ruleId: string, ctxJson: string): { url: str
   };
 }
 
-/** TASK-008：执行记录查询契约（GET + limit=20）。 */
+/** 执行记录查询：仅专家规则有 /executions 端点；其余来源返回 null（入口禁用）。 */
 export function buildExecutionsUrl(ruleId: string, limit = 20): string {
   return `${EXPERT_RULES_URL}/${encodeURIComponent(ruleId)}/executions?limit=${limit}`;
+}
+
+/** 规则是否可执行（按来源）；不可执行来源在 UI 层禁用并给 i18n 说明。 */
+export function isRuleExecutable(source: RuleSource): boolean {
+  return source === 'EXPERT' || source === 'ONTOLOGY';
+}
+
+/** 规则是否有执行记录通道（仅专家规则）。 */
+export function hasExecutionRecords(source: RuleSource): boolean {
+  return source === 'EXPERT';
 }
 
 const LAYER_ORDER = ['STRUCTURAL', 'VALIDATION', 'BUSINESS', 'POLICY', 'COGNITIVE'] as const;
@@ -80,18 +124,22 @@ const LAYER_ORDER = ['STRUCTURAL', 'VALIDATION', 'BUSINESS', 'POLICY', 'COGNITIV
 export default function RulesPage() {
   const { styles } = useTheme();
   const { t } = useLanguage();
-  const [rules, setRules] = useState<OntologyRuleVO[]>([]);
+  const [rules, setRules] = useState<UnifiedRuleVO[]>([]);
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // V394：来源筛选（ALL / 本体 / 专家 / 合规）
+  const [sourceFilter, setSourceFilter] = useState<'ALL' | RuleSource>('ALL');
+  // V394：执行统计（按 ruleId 索引）
+  const [stats, setStats] = useState<Record<string, RuleExecutionStat>>({});
 
   // TASK-008：执行 / 执行记录（真实后端，不经接口工具即可闭环）
-  const [execTarget, setExecTarget] = useState<OntologyRuleVO | null>(null);
+  const [execTarget, setExecTarget] = useState<UnifiedRuleVO | null>(null);
   const [execCtx, setExecCtx] = useState('{}');
   const [execBusy, setExecBusy] = useState(false);
   const [execResult, setExecResult] = useState<string | null>(null);
   const [execError, setExecError] = useState<string | null>(null);
-  const [recordsFor, setRecordsFor] = useState<OntologyRuleVO | null>(null);
+  const [recordsFor, setRecordsFor] = useState<UnifiedRuleVO | null>(null);
   const [records, setRecords] = useState<ExecutionRecordVO[]>([]);
   const [recordsBusy, setRecordsBusy] = useState(false);
   const [recordsError, setRecordsError] = useState<string | null>(null);
@@ -100,29 +148,53 @@ export default function RulesPage() {
     setLoading(true);
     setError(null);
     setUnavailable(false);
-    try {
-      const data = await apiFetchData<OntologyRuleVO[]>(RULES_URL);
-      // 后端不可用腿以 {status:'not_available', reason} 表达；数组才按列表消费
+    // V394：三来源并行聚合；任一来源失败不拖垮其余（各来源自身空/错误面如实呈现）
+    const [onto, expert, compliance, statRows] = await Promise.allSettled([
+      apiFetchData<OntologyRuleVO[]>(RULES_URL),
+      apiFetchData<OntologyRuleVO[]>(EXPERT_RULES_URL),
+      apiFetchData<OntologyRuleVO[]>(COMPLIANCE_RULES_BASE),
+      fetchRuleExecutionStats(),
+    ]);
+    const merged: UnifiedRuleVO[] = [];
+    let ontologyUnavailable = false;
+    if (onto.status === 'fulfilled') {
+      const data = onto.value;
       if (Array.isArray(data)) {
-        setRules(data);
-        return;
+        data.forEach((r) => merged.push({
+          ...r, source: 'ONTOLOGY', executable: true,
+        }));
+      } else {
+        const maybe = data as unknown as { status?: string; reason?: string };
+        if (maybe?.status === 'not_available') {
+          ontologyUnavailable = true;
+          setError(maybe.reason ?? null);
+        }
       }
-      const maybe = data as unknown as { status?: string; reason?: string };
-      if (maybe?.status === 'not_available') {
-        setUnavailable(true);
-        setError(maybe.reason ?? null);
-        return;
-      }
-      setRules([]);
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
+    } else {
+      const msg = onto.reason instanceof Error ? onto.reason.message : String(onto.reason);
       if (msg.includes('not_available') || msg.includes('不可用')) {
-        setUnavailable(true);
+        ontologyUnavailable = true;
       }
       setError(msg);
-    } finally {
-      setLoading(false);
     }
+    if (expert.status === 'fulfilled' && Array.isArray(expert.value)) {
+      expert.value.forEach((r) => merged.push({ ...r, source: 'EXPERT', executable: true }));
+    }
+    if (compliance.status === 'fulfilled' && Array.isArray(compliance.value)) {
+      compliance.value.forEach((r) => merged.push({ ...r, source: 'COMPLIANCE', executable: true }));
+    }
+    // 全来源皆空且本体不可用 ⇒ 整页不可用态；否则按合并列表渲染（不伪造）
+    setUnavailable(ontologyUnavailable && merged.length === 0);
+    setRules(merged);
+    if (statRows.status === 'fulfilled') {
+      const map: Record<string, RuleExecutionStat> = {};
+      for (const s of statRows.value) {
+        const id = String(s.ruleId ?? s.rule_id ?? '');
+        if (id) map[id] = s;
+      }
+      setStats(map);
+    }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -131,11 +203,15 @@ export default function RulesPage() {
 
   const runExecute = useCallback(async () => {
     if (!execTarget) return;
-    let req: { url: string; init: RequestInit };
+    let req: { url: string; init: RequestInit } | null;
     try {
-      req = buildExecuteRequest(execTarget.id, execCtx);
+      req = buildExecuteRequest(execTarget.id, execCtx, execTarget.source);
     } catch {
       setExecError(t('knowledge.rules.exec_ctx_invalid'));
+      return;
+    }
+    if (!req) {
+      setExecError(t('knowledge.rules.exec_unavailable_source'));
       return;
     }
     setExecBusy(true);
@@ -151,7 +227,7 @@ export default function RulesPage() {
     }
   }, [execTarget, execCtx, t]);
 
-  const openRecords = useCallback(async (rule: OntologyRuleVO) => {
+  const openRecords = useCallback(async (rule: UnifiedRuleVO) => {
     setRecordsFor(rule);
     setRecordsBusy(true);
     setRecordsError(null);
@@ -177,13 +253,20 @@ export default function RulesPage() {
     return map;
   }, [rules]);
 
+  const filteredRules = useMemo(
+    () => (sourceFilter === 'ALL' ? rules : rules.filter((r) => r.source === sourceFilter)),
+    [rules, sourceFilter],
+  );
+
+  const sourceLabel = (src: RuleSource) =>
+    src === 'ONTOLOGY' ? t('knowledge.rules.source_ontology')
+    : src === 'EXPERT' ? t('knowledge.rules.source_expert')
+    : t('knowledge.rules.source_compliance');
+
   return (
     <div className="space-y-4">
-      <header className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className={`text-base font-bold ${styles.cardText}`}>{t('knowledge.rules.title')}</h2>
-          <p className={`text-xs mt-1 ${styles.cardTextMuted}`}>{t('knowledge.rules.subtitle')}</p>
-        </div>
+      <header className="flex items-center justify-between gap-4">
+        <h2 className={`text-base font-bold ${styles.cardText}`}>{t('knowledge.rules.title')}</h2>
         <button
           type="button"
           onClick={() => void load()}
@@ -193,6 +276,28 @@ export default function RulesPage() {
           {t('knowledge.rules.refresh')}
         </button>
       </header>
+
+      {/* V394：来源筛选（单页统一列表，来源可筛选） */}
+      <div className="flex flex-wrap gap-1.5">
+        {(['ALL', 'ONTOLOGY', 'EXPERT', 'COMPLIANCE'] as const).map((src) => {
+          const active = sourceFilter === src;
+          const count = src === 'ALL' ? rules.length : rules.filter((r) => r.source === src).length;
+          return (
+            <button
+              key={src}
+              type="button"
+              onClick={() => setSourceFilter(src)}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                active
+                  ? `${styles.accentBorder} ${styles.accentText} ${styles.accentBg}`
+                  : `${styles.cardBorder} ${styles.cardTextMuted} hover:opacity-90`
+              }`}
+            >
+              {src === 'ALL' ? t('knowledge.rules.source_all') : sourceLabel(src)}: {count}
+            </button>
+          );
+        })}
+      </div>
 
       <div className="flex flex-wrap gap-2">
         {LAYER_ORDER.map((layer) => (
@@ -216,13 +321,14 @@ export default function RulesPage() {
           title={t('knowledge.rules.not_available_title')}
           description={error ?? t('knowledge.rules.not_available_desc')}
         />
-      ) : rules.length === 0 ? (
+      ) : filteredRules.length === 0 ? (
         <EmptyState icon={<ScrollText className="w-10 h-10 opacity-40" />} title={t('knowledge.rules.empty_title')} description={t('knowledge.rules.empty_desc')} />
       ) : (
         <div className={`rounded-xl border overflow-x-auto ${styles.cardBorder} ${styles.cardBg}`}>
           <table className={`w-full text-xs ${styles.cardText}`}>
             <thead className={`text-[11px] ${styles.cardTextMuted}`}>
               <tr className={`border-b ${styles.cardBorder}`}>
+                <th className="text-left px-3 py-2 font-semibold">{t('knowledge.rules.col_source')}</th>
                 <th className="text-left px-3 py-2 font-semibold">{t('knowledge.rules.col_code')}</th>
                 <th className="text-left px-3 py-2 font-semibold">{t('knowledge.rules.col_layer')}</th>
                 <th className="text-left px-3 py-2 font-semibold">{t('knowledge.rules.col_carrier')}</th>
@@ -234,8 +340,13 @@ export default function RulesPage() {
               </tr>
             </thead>
             <tbody>
-              {rules.map((r) => (
-                <tr key={r.id} className={`border-b last:border-b-0 ${styles.cardBorder}`}>
+              {filteredRules.map((r) => (
+                <tr key={`${r.source}-${r.id}`} className={`border-b last:border-b-0 ${styles.cardBorder}`}>
+                  <td className="px-3 py-2">
+                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${styles.badgeBg} ${styles.badgeText}`}>
+                      {sourceLabel(r.source)}
+                    </span>
+                  </td>
                   <td className="px-3 py-2 font-mono">{r.code || r.id}</td>
                   <td className="px-3 py-2">{r.ruleLayer || t('knowledge.rules.trace_not_available')}</td>
                   <td className="px-3 py-2">{r.ruleCarrier || t('knowledge.rules.trace_not_available')}</td>
@@ -247,18 +358,20 @@ export default function RulesPage() {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        disabled={!isRuleExecutable(r.source)}
                         onClick={() => { setExecTarget(r); setExecResult(null); setExecError(null); }}
-                        className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded border ${styles.cardBorder} hover:opacity-90`}
-                        title={t('knowledge.rules.action_test')}
+                        className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded border disabled:opacity-40 disabled:cursor-not-allowed ${styles.cardBorder} hover:opacity-90`}
+                        title={isRuleExecutable(r.source) ? t('knowledge.rules.action_test') : t('knowledge.rules.exec_unavailable_source')}
                       >
                         <Play className="w-3 h-3" />
                         {t('knowledge.rules.action_test')}
                       </button>
                       <button
                         type="button"
+                        disabled={!hasExecutionRecords(r.source)}
                         onClick={() => void openRecords(r)}
-                        className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded border ${styles.cardBorder} hover:opacity-90`}
-                        title={t('knowledge.rules.action_records')}
+                        className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded border disabled:opacity-40 disabled:cursor-not-allowed ${styles.cardBorder} hover:opacity-90`}
+                        title={hasExecutionRecords(r.source) ? t('knowledge.rules.action_records') : t('knowledge.rules.records_unavailable_source')}
                       >
                         <ScrollText className="w-3 h-3" />
                         {t('knowledge.rules.action_records')}
@@ -284,14 +397,19 @@ export default function RulesPage() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <label className={`block text-[11px] ${styles.cardTextMuted}`}>{t('knowledge.rules.exec_ctx_label')}</label>
-            <textarea
-              value={execCtx}
-              onChange={(e) => setExecCtx(e.target.value)}
-              rows={4}
-              spellCheck={false}
-              className={`w-full font-mono text-[11px] p-2 rounded border bg-transparent ${styles.cardBorder} ${styles.cardText}`}
-            />
+            {/* 上下文仅专家规则消费；本体规则 /test 无入参 */}
+            {execTarget.source === 'EXPERT' && (
+              <>
+                <label className={`block text-[11px] ${styles.cardTextMuted}`}>{t('knowledge.rules.exec_ctx_label')}</label>
+                <textarea
+                  value={execCtx}
+                  onChange={(e) => setExecCtx(e.target.value)}
+                  rows={4}
+                  spellCheck={false}
+                  className={`w-full font-mono text-[11px] p-2 rounded border bg-transparent ${styles.cardBorder} ${styles.cardText}`}
+                />
+              </>
+            )}
             <div className="flex items-center gap-2 justify-end">
               <button
                 type="button"
@@ -325,6 +443,35 @@ export default function RulesPage() {
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {/* V394：执行统计（次数/命中/平均耗时/最近执行） */}
+            {(() => {
+              const st = stats[recordsFor.id];
+              if (!st) return null;
+              const execCount = st.execCount ?? st.exec_count ?? 0;
+              const firedCount = st.firedCount ?? st.fired_count ?? 0;
+              const avg = st.avgElapsedMs ?? st.avg_elapsed_ms ?? '-';
+              const last = String(st.lastExecutedAt ?? st.last_executed_at ?? '-');
+              return (
+                <div className={`grid grid-cols-4 gap-2 rounded-lg border p-2 text-[10px] ${styles.cardBorder}`}>
+                  <div>
+                    <div className={styles.cardTextMuted}>{t('knowledge.rules.stat_exec_count')}</div>
+                    <div className="font-mono font-bold">{execCount}</div>
+                  </div>
+                  <div>
+                    <div className={styles.cardTextMuted}>{t('knowledge.rules.stat_fired_count')}</div>
+                    <div className="font-mono font-bold">{firedCount}</div>
+                  </div>
+                  <div>
+                    <div className={styles.cardTextMuted}>{t('knowledge.rules.stat_avg_ms')}</div>
+                    <div className="font-mono font-bold">{avg}</div>
+                  </div>
+                  <div>
+                    <div className={styles.cardTextMuted}>{t('knowledge.rules.stat_last')}</div>
+                    <div className="font-mono truncate">{last.slice(0, 16).replace('T', ' ')}</div>
+                  </div>
+                </div>
+              );
+            })()}
             {recordsBusy ? (
               <div className={`flex items-center gap-2 text-xs ${styles.cardTextMuted}`}>
                 <Loader2 className="w-4 h-4 animate-spin" />

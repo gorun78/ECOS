@@ -51,7 +51,7 @@ const OWNER = 'api/knowledgeClient.ts';
 /** 本批从属主 import 常量的六个消费方（rel → 导入腿全文、该文件 KB 族腿条数，均实跑读出）。 */
 const CONSUMERS: ReadonlyArray<{ rel: string; importLine: string; sites: number }> = [
   { rel: 'pages/knowledge/services/assets.ts', importLine: "import { KNOWLEDGE_BASE } from '../../../api/knowledgeClient';", sites: 7 },
-  { rel: 'pages/knowledge/services/extract.ts', importLine: "import { KNOWLEDGE_BASE } from '../../../api/knowledgeClient';", sites: 25 },
+  { rel: 'pages/knowledge/services/extract.ts', importLine: "import { KNOWLEDGE_BASE } from '../../../api/knowledgeClient';", sites: 32 },
   { rel: 'pages/knowledge/services/govern.ts', importLine: "import { KNOWLEDGE_BASE } from '../../../api/knowledgeClient';", sites: 8 },
   { rel: 'pages/knowledge/services/graph.ts', importLine: "import { KNOWLEDGE_BASE } from '../../../api/knowledgeClient';", sites: 8 },
   { rel: 'pages/knowledge/services/overview.ts', importLine: "import { KNOWLEDGE_BASE } from '../../../api/knowledgeClient';", sites: 15 },
@@ -174,6 +174,12 @@ const HEAD_FACES: Readonly<Record<string, readonly string[]>> = {
     '/api/v1/knowledge/lifecycle/audit',
   ],
   'pages/knowledge/services/extract.ts': [
+    '/api/v1/knowledge/docs/${encodeURIComponent(docId)}/content',
+    '/api/v1/knowledge/docs/${encodeURIComponent(docId)}/stale-embeddings',
+    '/api/v1/knowledge/docs/${encodeURIComponent(docId)}/versions',
+    '/api/v1/knowledge/docs/${encodeURIComponent(docId)}/versions?limit=${limit}',
+    '/api/v1/knowledge/docs/ingest',
+    '/api/v1/knowledge/docs/ingest',
     '/api/v1/knowledge/extract/candidates/${encodeURIComponent(fileId)}',
     '/api/v1/knowledge/extract/files',
     '/api/v1/knowledge/extract/ontology-tree',
@@ -199,6 +205,7 @@ const HEAD_FACES: Readonly<Record<string, readonly string[]>> = {
     '/api/v1/knowledge/extract/tasks/${taskId}',
     '/api/v1/knowledge/extract/upload',
     '/api/v1/knowledge/extract/upload-enabled',
+    '/api/v1/knowledge/ingest/documents/${encodeURIComponent(docId)}',
   ],
   'pages/knowledge/services/govern.ts': [
     '/api/v1/knowledge/assumptions',
@@ -302,8 +309,11 @@ describe('b6KnowledgeFamilySingleSource — 重复族 /v1/knowledge 单源化取
       expect(faces, `${rel} KB 族腿面值与改前不一致`).toEqual([...HEAD_FACES[rel]].sort());
       total += faces.length;
     }
-    expect(total).toBe(72);
-    expect(CONSUMERS.reduce((n, c) => n + c.sites, 0) + HEAD_FACES[OWNER].length).toBe(72);
+    // 2026-12-18 V394 知识工作台重组：extract.ts +6 腿（docs/ingest、ingest/documents、
+    //   docs/{id}/versions、versions?limit、stale-embeddings）⇒ 72→78 实跑重设；
+    // 2026-12-18 UI 优化批：+1 腿（docs/{id}/content）⇒ 78→79 实跑重设
+    expect(total).toBe(79);
+    expect(CONSUMERS.reduce((n, c) => n + c.sites, 0) + HEAD_FACES[OWNER].length).toBe(79);
   });
 
   it('解析器形状：名别名展开到位、二级派生常量刻意不展开（否则改后比改前多算腿 ⇒ 守恒假红）', () => {
@@ -349,9 +359,9 @@ describe('b6KnowledgeFamilySingleSource — 重复族 /v1/knowledge 单源化取
     expect(rows.filter((r) => r.startsWith('/v1/knowledge'))).toEqual([]);
   });
 
-  it('快照自检：72 条全部落在族内、有重复腿（非去重集合）且逐文件条数与本批口径相符（防快照清空成恒真）', () => {
+  it('快照自检：79 条全部落在族内、有重复腿（非去重集合）且逐文件条数与本批口径相符（防快照清空成恒真）', () => {
     const all = Object.values(HEAD_FACES).flat();
-    expect(all.length).toBe(72);
+    expect(all.length).toBe(79);
     for (const v of all) expect(v.startsWith(FAM)).toBe(true);
     expect(new Set(all).size).toBeLessThan(all.length);
     for (const { rel, sites } of CONSUMERS) expect(HEAD_FACES[rel].length).toBe(sites);

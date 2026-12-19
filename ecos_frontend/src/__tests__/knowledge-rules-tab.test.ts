@@ -23,13 +23,12 @@ function loadLocale(locale: string): Record<string, string> {
 }
 
 describe('knowledge workbench rules tab', () => {
-  it('adds rules as the seventh F-KB-16 page while keeping cognitive assets', () => {
+  it('keeps rules page while reorganizing to 6 flat pages (2026-12-18)', () => {
     expect(ACTIVE_PAGES).toContain('rules');
-    // F-KB-16 六 Tab（总览/资产/抽取/图谱/导航/治理）→ 七 Tab（+规则）；
-    // 认知资产中心为既有独立页，与规则同构承载、不新增部署入口 ⇒ 合计 8 个可达页
-    expect(ACTIVE_PAGES).toHaveLength(8);
+    // 2026-12-18 重组：四业务分组取消，8→6 平铺页（extract/govern 去页化）
+    expect(ACTIVE_PAGES).toHaveLength(6);
     expect(ACTIVE_PAGES).toEqual(
-      expect.arrayContaining(['overview', 'assets', 'extract', 'graph', 'wiki', 'govern', 'rules']),
+      ['overview', 'assets', 'graph', 'wiki', 'rules', 'cognitive_asset'],
     );
     expect(ACTIVE_PAGES).toContain('cognitive_asset');
   });

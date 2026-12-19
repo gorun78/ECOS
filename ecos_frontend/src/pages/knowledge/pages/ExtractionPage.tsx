@@ -1,158 +1,161 @@
 /**
- * PMO-D Batch 2 — F4 ExtractionPage（实体实现 / PRD §3.2 F4）。
+ * ExtractionPage — 知识图谱「抽取与同步」段（2026-12-18 重组；2026-12-18 UI 优化批重写）。
  *
- * 布局：grid grid-cols-[1.25fr_0.75fr] gap-4
- *   左栏 — 结构化 I→K（DW 层 → 图谱实体/关系）：
- *     - 映射契约 select（fetchOntologyMappings status=published 过滤 + 降级）
- *     - 3 抽取目标 checkbox（图谱实体/属性 · 图谱关系 · 向量索引）
- *     - 「预览并提交」按钮 → POST /knowledge/structured/extract/submit
- *     - I→K badge
- *   右栏 — 文档导入 Document→K（非结构化，经 DW 层）：
- *     - 4 能力 badge（文档导入 / OCR / 分块 / 实体关系抽取）
- *     - 「上传文档」按钮 → uploadDocumentChunked 分片
- *     - 「→ DW 层 → 知识审」标注
- *     - Document→K badge
- *   底部 — 3 KPI 卡片（.grid-3）：实体 X / 关系 Y / 候选知识 Z
- *     data from fetchStructuredJobs 最新 summary
+ * 布局：单卡「结构化抽取」+ 单卡「文档接入」。
+ *   结构化抽取（真实绑定）：
+ *     - 抽取范围 select ← GET /api/v1/ecos/ontologies（选中值作为 ontologyId 下发执行）
+ *     - 「预演」(dryRun=true 同步报告) / 「执行」(dryRun=false 经 runtime-task 异步)
+ *     - 执行后轮询 GET /extract/structured/status/{taskId}，终态可跳任务中心
+ *   文档接入：上传即走 docs/ingest（解析→分块→向量化），轮询真实状态。
  *
- * 降级（PRD F4 验收：mapping_unavailable）：
- *   映射契约列表不可用 / 无 status=published 条目 → select disabled + placeholder
- *   降级不阻塞右栏文档导入能力（左右栏独立功能域）
+ * 删去的假控件（死控件禁令 §五.6）：目标 checkbox（后端无参数）、映射契约下拉
+ * （映射为对象级、执行端点为本体级 ontologyId，选中值从未下发）、能力 badge 陈列。
  *
- * 主题 §4.1：0 硬编码色值
- * 图标 §4.2：仅 lucide-react
- * i18n §4.3：0 硬编码中文（knowledge.extract.*）
+ * 主题 §4.1：0 硬编码色值；i18n §4.3：0 硬编码中文；组件 ≤800 行。
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ONTOLOGY_MAPPINGS_BASE } from '../../../services/ontology/ontologyMappingApi';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { KNOWLEDGE_BASE } from '../../../api/knowledgeClient';
+import { API_BASE } from '../../../services/httpClient';
 import {
-  AlertCircle, ArrowDownUp, Boxes, Check, FileUp, Loader2,
-  Layers, Send, Sparkles, ScanEye, Scissors, Network,
+  AlertCircle, Check, ExternalLink, FileUp, Loader2, Play, Send, Sparkles,
 } from 'lucide-react';
 import { useLanguage } from '../../../components/LanguageContext';
 import { useTheme } from '../../../components/ThemeContext';
 import { apiFetchData } from '../../../api';
 import { knowledgeApi } from '../services/knowledgeApi';
+import { triggerStructuredExtract } from '../services/extract';
 
-/** 映射契约条目（GET /api/v1/ontology/mappings 返回项子集） */
-interface OntologyMapping {
+/** 本体列表基址（ontology-engine 本体 CRUD 族） */
+const ONTOLOGIES_URL = `${API_BASE}/v1/ecos/ontologies`;
+
+/** 本体条目（GET /api/v1/ecos/ontologies 子集） */
+interface OntologyOption {
   id: string;
-  name: string;
-  entityCount?: number;
+  code?: string;
+  name?: string;
   status?: string;
-  updatedAt?: string;
 }
 
-/** 3 抽取目标（PRD F4 左栏 checkbox） */
-const EXTRACT_TARGETS = [
-  { id: 'graph_entities',   labelKey: 'knowledge.extract.target_graph_entities' },
-  { id: 'graph_relations',  labelKey: 'knowledge.extract.target_graph_relations' },
-  { id: 'vector_index',     labelKey: 'knowledge.extract.target_vector_index' },
-] as const;
-
-/** 右栏 4 能力 badge（PRD F4 右栏） */
-const DOC_CAPABILITIES = [
-  { id: 'ingest',   labelKey: 'knowledge.extract.doc_cap_ingest',   icon: 'Ingest' },
-  { id: 'ocr',      labelKey: 'knowledge.extract.doc_cap_ocr',      icon: 'Ocr' },
-  { id: 'chunk',    labelKey: 'knowledge.extract.doc_cap_chunk',    icon: 'Chunk' },
-  { id: 'extract',  labelKey: 'knowledge.extract.doc_cap_extract',  icon: 'Extract' },
-] as const;
+/** 任务中心深链（App 路由 engine-tasks，语义任务中心） */
+const TASK_CENTER_HASH = '#/engine-tasks';
 
 export default function ExtractionPage() {
   const { styles } = useTheme();
   const { t } = useLanguage();
 
-  // ── 左栏 状态 ──
-  const [mappings, setMappings] = useState<OntologyMapping[]>([]);
-  const [mappingsLoading, setMappingsLoading] = useState<boolean>(true);
-  const [mappingsError, setMappingsError] = useState<string | null>(null);
-  const [selectedMappingId, setSelectedMappingId] = useState<string>('');
-  const [targetGraphEntities, setTargetGraphEntities] = useState<boolean>(true);
-  const [targetGraphRelations, setTargetGraphRelations] = useState<boolean>(true);
-  const [targetVectorIndex, setTargetVectorIndex] = useState<boolean>(true);
-  const [submitting, setSubmitting] = useState<boolean>(false);
-  const [submitResult, setSubmitResult] = useState<{ ok: boolean; msg?: string } | null>(null);
+  // ── 结构化抽取 ──
+  const [ontologies, setOntologies] = useState<OntologyOption[]>([]);
+  const [ontologiesLoading, setOntologiesLoading] = useState<boolean>(true);
+  const [ontologiesError, setOntologiesError] = useState<string | null>(null);
+  const [selectedOntologyId, setSelectedOntologyId] = useState<string>('');
 
-  // ── 右栏 状态 ──
+  const [previewing, setPreviewing] = useState<boolean>(false);
+  const [executing, setExecuting] = useState<boolean>(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  /** 异步执行任务进度（真实轮询；终态追加任务中心入口） */
+  const [task, setTask] = useState<{ taskId: string; status: string; progress: number; error?: string } | null>(null);
+
+  // ── 文档接入 ──
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [docPhase, setDocPhase] = useState<'idle' | 'uploading' | 'queued' | 'done' | 'failed'>('idle');
   const [docProgress, setDocProgress] = useState<number>(0);
   const [docFileName, setDocFileName] = useState<string>('');
   const [docError, setDocError] = useState<string | null>(null);
 
-  // 上传后抽取状态轮询（真实端点，非假推进）
   const mountedRef = useRef<boolean>(true);
   const pollRef = useRef<number | null>(null);
 
-  // ── 底部 KPI — 来自最近一次「预览」真实返回（无预览则不可用） ──
-  const [lastPreview, setLastPreview] = useState<{ entities: number; relations: number } | null>(null);
-
-  /** 拉映射契约（GET /api/v1/ontology/mappings）— 失败降级 disabled */
-  const loadMappings = useCallback(async () => {
-    setMappingsLoading(true);
-    setMappingsError(null);
+  /** 拉本体列表（执行绑定的真实数据源） */
+  const loadOntologies = useCallback(async () => {
+    setOntologiesLoading(true);
+    setOntologiesError(null);
     try {
-      const data = await apiFetchData<Array<OntologyMapping> | { mappings?: OntologyMapping[] }>(ONTOLOGY_MAPPINGS_BASE);
-      let list: OntologyMapping[];
-      if (Array.isArray(data)) {
-        list = data;
-      } else {
-        list = (data?.mappings as OntologyMapping[]) || [];
-      }
-      // 只保留 status=published 的契约（PRD F4 验收）
-      const published = list.filter((m) => (m.status || '').toLowerCase() === 'published');
-      setMappings(published);
-      if (published.length === 0) {
-        setMappingsError(t('knowledge.extract.mapping_unavailable'));
-      }
+      const data = await apiFetchData<OntologyOption[]>(ONTOLOGIES_URL);
+      const list = Array.isArray(data) ? data.filter((o) => o && o.id) : [];
+      setOntologies(list);
+      setSelectedOntologyId((prev) => prev || (list[0]?.id ?? ''));
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setMappings([]);
-      setMappingsError(`${t('knowledge.extract.mapping_unavailable')}: ${msg}`);
+      setOntologies([]);
+      setOntologiesError(e instanceof Error ? e.message : String(e));
     } finally {
-      setMappingsLoading(false);
+      setOntologiesLoading(false);
     }
-  }, [t]);
+  }, []);
 
-  useEffect(() => { void loadMappings(); }, [loadMappings]);
+  useEffect(() => { void loadOntologies(); }, [loadOntologies]);
 
-  /** 后端拉取可用（contract published loading 或 error） */
-  const mappingsAvailable = mappings.length > 0 && !mappingsError;
+  /** 轮询异步抽取任务（真实状态；非终态不谎报完成） */
+  const pollTask = useCallback((taskId: string) => {
+    const INTERVAL_MS = 3000;
+    const MAX_ATTEMPTS = 40;
+    let attempts = 0;
+    const tick = async () => {
+      if (!mountedRef.current) return;
+      attempts += 1;
+      try {
+        const st = await apiFetchData<{ status?: string; progress?: number; errorMessage?: string }>(
+          `${KNOWLEDGE_BASE}/extract/structured/status/${encodeURIComponent(taskId)}`);
+        if (!mountedRef.current) return;
+        const raw = String((st as { status?: string })?.status || '').toUpperCase();
+        const progress = Number((st as { progress?: number })?.progress ?? 0);
+        setTask({ taskId, status: raw || 'RUNNING', progress: Number.isFinite(progress) ? progress : 0 });
+        if (raw === 'SUCCEEDED' || raw === 'SUCCESS' || raw === 'FAILED') return;
+        if (attempts >= MAX_ATTEMPTS) {
+          setTask({ taskId, status: 'TIMEOUT', progress: 0 });
+          return;
+        }
+        pollRef.current = window.setTimeout((): void => { void tick(); }, INTERVAL_MS);
+      } catch {
+        if (!mountedRef.current) return;
+        setTask({ taskId, status: 'POLL_FAILED', progress: 0 });
+      }
+    };
+    pollRef.current = window.setTimeout((): void => { void tick(); }, INTERVAL_MS);
+  }, []);
 
-  // ── E57（2026-11-28 DIKCW 界面演练）：本体快照重建 ──
-  // 快照原先只由 Kafka「本体发布事件」写入，纯界面路径上恒为空 ⇒ 抽取 NO_SNAPSHOT。
-  // 这里提供界面按钮，由知识侧读本体最新已发布版本并写自己的快照表（不跨写本体表）。
-  const [snapOntologyId, setSnapOntologyId] = useState('ont001');
-  const [snapBusy, setSnapBusy] = useState(false);
-  const [snapMsg, setSnapMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const rebuildSnapshot = async () => {
-    const oid = snapOntologyId.trim();
-    if (!oid) return;
-    setSnapBusy(true);
-    setSnapMsg(null);
+  /** 预演（dryRun=true 同步报告，落真实计数） */
+  const handlePreview = useCallback(async () => {
+    setPreviewing(true);
+    setResult(null);
+    setTask(null);
     try {
-      const r = await apiFetchData<{ entityCount?: number; relationCount?: number; versionNo?: string }>(
-        `${KNOWLEDGE_BASE}/extract/ontology-snapshot/rebuild`,
-        { method: 'POST', body: JSON.stringify({ ontologyId: oid }) },
-      );
-      setSnapMsg({
-        ok: true,
-        text: t('knowledge.extract.snapshot.ok', {
-          entities: String(r?.entityCount ?? 0),
-          relations: String(r?.relationCount ?? 0),
-          version: String(r?.versionNo ?? '—'),
-        }),
+      const resp = await knowledgeApi.triggerStructuredExtract({
+        dryRun: true,
+        mode: 'INCREMENTAL',
+        ontologyId: selectedOntologyId || undefined,
       });
+      const entities = resp?.entityCount ?? resp?.nodeCreated ?? 0;
+      const relations = resp?.edgeCreated ?? 0;
+      setResult({ ok: true, text: t('knowledge.extract.preview_result', { entities, relations }) });
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setSnapMsg({ ok: false, text: t('knowledge.extract.snapshot.fail', { msg }) });
+      setResult({ ok: false, text: `${t('knowledge.extract.submit_failed')}: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
-      setSnapBusy(false);
+      setPreviewing(false);
     }
-  };
+  }, [selectedOntologyId, t]);
 
-  /** 轮询真实抽取状态（fetchExtractStatus），有界重试；未达终态不谎报完成。 */
+  /** 执行（dryRun=false → runtime-task 异步，返回 taskId 后轮询） */
+  const handleExecute = useCallback(async () => {
+    setExecuting(true);
+    setResult(null);
+    setTask(null);
+    try {
+      const resp = await triggerStructuredExtract({ dryRun: false, mode: 'INCREMENTAL', ontologyId: selectedOntologyId || undefined });
+      const taskId = resp?.taskId || resp?.jobId || '';
+      if (taskId) {
+        setTask({ taskId, status: 'SUBMITTED', progress: 0 });
+        pollTask(taskId);
+      } else {
+        setResult({ ok: false, text: t('knowledge.extract.submit_failed') });
+      }
+    } catch (e) {
+      setResult({ ok: false, text: `${t('knowledge.extract.submit_failed')}: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setExecuting(false);
+    }
+  }, [selectedOntologyId, pollTask, t]);
+
+  /** 轮询文档抽取状态 */
   const pollExtractStatus = useCallback((taskId: string) => {
     const INTERVAL_MS = 3000;
     const MAX_ATTEMPTS = 20;
@@ -178,28 +181,7 @@ export default function ExtractionPage() {
     pollRef.current = window.setTimeout((): void => { void tick(); }, INTERVAL_MS);
   }, [t]);
 
-  /** 「预览」— 调真实 dryRun 端点 triggerStructuredExtract，展示其返回的真实计数。
-   *  注：后端抽取执行端点仅接受 {dryRun, mode}，不接收所选映射/目标 →
-   *  映射与目标选择「不参与预览/执行」（抽取执行绑定能力未上线），故相关控件禁用并标注。 */
-  const handleSubmit = useCallback(async () => {
-    setSubmitting(true);
-    setSubmitResult(null);
-    try {
-      const resp = await knowledgeApi.triggerStructuredExtract({ dryRun: true, mode: 'INCREMENTAL' });
-      const entities = resp?.entityCount ?? resp?.nodeCreated ?? 0;
-      const relations = resp?.edgeCreated ?? 0;
-      setLastPreview({ entities, relations });
-      setSubmitResult({ ok: true, msg: t('knowledge.extract.preview_result', { entities, relations }) });
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setSubmitResult({ ok: false, msg: `${t('knowledge.extract.submit_failed')}: ${msg}` });
-    } finally {
-      setSubmitting(false);
-    }
-  }, [t]);
-
-  /** 右栏「上传文档」— uploadDocumentChunked 分片后，轮询真实抽取状态端点。
-   *  绝不以 setTimeout 假推进；未到终态或状态不可得 → 明确标注，不谎报「完成」。 */
+  /** 上传文档 → docs/ingest → 轮询真实状态 */
   const handleDocFile = useCallback(async (file: File) => {
     setDocError(null);
     setDocFileName(file.name);
@@ -213,28 +195,15 @@ export default function ExtractionPage() {
       if (taskId) void pollExtractStatus(taskId);
       else { setDocPhase('failed'); setDocError(t('knowledge.extract.doc_status_unavailable')); }
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
       setDocPhase('failed');
-      setDocError(msg);
+      setDocError(e instanceof Error ? e.message : String(e));
     }
   }, [pollExtractStatus, t]);
 
-  // 卸载时清理轮询定时器
   useEffect(() => () => {
     mountedRef.current = false;
     if (pollRef.current) window.clearTimeout(pollRef.current);
   }, []);
-
-  // 4 能力 badge — i18n 1:1
-  const capabilityIconFor = (icon: string): React.ReactNode => {
-    switch (icon) {
-      case 'Ingest':  return <FileUp className="w-3 h-3" />;
-      case 'Ocr':     return <ScanEye className="w-3 h-3" />;
-      case 'Chunk':   return <Scissors className="w-3 h-3" />;
-      case 'Extract': return <Sparkles className="w-3 h-3" />;
-      default:        return <Boxes className="w-3 h-3" />;
-    }
-  };
 
   const docPhaseChipClass = (phase: typeof docPhase) => {
     if (phase === 'done') return `${styles.successBg} ${styles.successText}`;
@@ -251,328 +220,144 @@ export default function ExtractionPage() {
     : phase === 'queued' ? 'knowledge.extract.doc_phase_queued'
     : 'knowledge.extract.doc_phase_idle';
 
-  /** 预览按钮仅受自身提交态约束（dryRun 预览为全局执行，不依赖映射选择） */
-  const submitDisabled = useMemo(() => submitting, [submitting]);
+  const busy = previewing || executing;
+  const taskDone = task && ['SUCCEEDED', 'SUCCESS', 'FAILED', 'TIMEOUT', 'POLL_FAILED'].includes(task.status);
 
   return (
-    <div className={`p-2 ${styles.cardText}`}>
-      {/* 总标题 */}
-      <div className={`flex items-center gap-2 px-3 py-2 rounded-md border mb-3 ${styles.cardBorder} ${styles.cardBg}`}
-           >
-        <ArrowDownUp className={`w-4 h-4 ${styles.accentText}`} />
-        <span className="text-base font-bold">{t('knowledge.nav.page_extract')}</span>
-      </div>
+    <div className={`grid grid-cols-1 lg:grid-cols-2 gap-3 ${styles.cardText}`}>
+      {/* ═══════ 结构化抽取（本体级执行绑定） ═══════ */}
+      <section className={`rounded-md border flex flex-col ${styles.cardBorder} ${styles.cardBg}`}>
+        <header className={`flex items-center gap-2 px-3 py-2 border-b ${styles.cardBorder}`}>
+          <Sparkles className={`w-4 h-4 ${styles.accentText}`} />
+          <span className="text-sm font-semibold">{t('knowledge.extract.structured')}</span>
+        </header>
 
-      {/* 双栏 grid：1.25fr / 0.75fr（PRD F4 验收 1） */}
-      <div className="grid grid-cols-1 md:grid-cols-[1.25fr_0.75fr] gap-3">
-        {/* ═══════ 左栏 · 结构化抽取（数仓层源头，1.25fr） ═══════ */}
-        <div
-          className={`rounded-md border flex flex-col min-h-72 ${styles.cardBorder} ${styles.cardBg}`}
-        >
-          {/* 头：标题 */}
-          <div className={`flex items-center justify-between px-3 py-2 border-b ${styles.cardBorder}`}
-               >
-            <div className="flex items-center gap-2">
-              <Boxes className={`w-4 h-4 ${styles.accentText}`} />
-              <span className="text-sm font-semibold">{t('knowledge.extract.structured')}</span>
-            </div>
+        <div className="p-3 flex flex-col gap-3 flex-1">
+          <label className="flex flex-col gap-1">
+            <span className={`text-[10px] font-bold uppercase tracking-wider ${styles.cardTextMuted}`}>
+              {t('knowledge.extract.scope_label')}
+            </span>
+            <select
+              value={selectedOntologyId}
+              onChange={(e) => { setSelectedOntologyId(e.target.value); setResult(null); setTask(null); }}
+              disabled={ontologiesLoading || !!ontologiesError}
+              className={`w-full px-2.5 py-1.5 text-[11px] rounded border outline-none disabled:opacity-50 ${styles.inputBg} ${styles.inputBorder} ${styles.inputText}`}
+            >
+              {ontologiesLoading && <option value="">{t('knowledge.extract.scope_loading')}</option>}
+              {!ontologiesLoading && ontologiesError && <option value="">{t('knowledge.extract.scope_unavailable')}</option>}
+              {!ontologiesLoading && !ontologiesError && ontologies.length === 0 && (
+                <option value="">{t('knowledge.extract.scope_empty')}</option>
+              )}
+              {ontologies.map((o) => (
+                <option key={o.id} value={o.id}>{o.name || o.code || o.id}</option>
+              ))}
+            </select>
+            {ontologiesError && (
+              <span className={`text-[10px] font-mono truncate ${styles.dangerText}`} title={ontologiesError}>{ontologiesError}</span>
+            )}
+          </label>
+
+          <div className="flex items-center gap-2 mt-auto">
+            <button
+              type="button"
+              onClick={() => void handlePreview()}
+              disabled={busy}
+              className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-[11px] font-bold border cursor-pointer disabled:opacity-50 ${styles.cardBorder} ${styles.cardText}`}
+            >
+              {previewing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+              {t('knowledge.extract.preview_button')}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExecute()}
+              disabled={busy}
+              className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-[11px] font-bold border cursor-pointer disabled:opacity-50 ${styles.accentBg} ${styles.accentText} ${styles.accentBorder}`}
+            >
+              {executing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              {t('knowledge.extract.execute_button')}
+            </button>
           </div>
 
-          <div className="p-3 space-y-3 flex-1">
-            {/* 诚实标注：执行端点仅接受 {dryRun, mode}，所选映射/目标不参与预览/执行 */}
-            <div className={`px-2.5 py-1.5 rounded border text-[10px] font-mono flex items-start gap-1.5 ${styles.warningBorder} ${styles.warningBg} ${styles.warningText}`}
-                 >
-              <AlertCircle className="w-3 h-3 shrink-0 mt-0.5" />
-              <span>{t('knowledge.extract.execution_binding_unavailable')}</span>
+          {result && (
+            <div className={`px-2 py-1 rounded text-[10px] font-mono flex items-center gap-1.5 ${result.ok ? `${styles.successBg} ${styles.successText}` : `${styles.dangerBg} ${styles.dangerText}`}`}>
+              {result.ok ? <Check className="w-3 h-3 shrink-0" /> : <AlertCircle className="w-3 h-3 shrink-0" />}
+              <span className="whitespace-pre-line">{result.text}</span>
             </div>
-            {/* 映射契约 select（fetchOntologyMappings published 过滤） */}
-            <div className="space-y-1.5">
-              <label className={`text-[10px] font-bold uppercase tracking-wider ${styles.cardTextMuted}`}>
-                {t('knowledge.extract.mapping_contract')}
-              </label>
-              <div className="relative">
-                <select
-                  value={selectedMappingId}
-                  onChange={(e) => { setSelectedMappingId(e.target.value); setSubmitResult(null); }}
-                  // E56（2026-11-28 DIKCW 界面演练实证）：此前恒 disabled ⇒ 即使有已发布契约，
-                  // 界面上也选不出来、抽取链路在 UI 上不可达。改为「无可用契约才禁用」。
-                  disabled={!mappingsAvailable}
-                  className={`w-full px-2.5 py-1.5 text-[11px] rounded border outline-none disabled:opacity-50 ${styles.inputBg} ${styles.inputBorder} ${mappingsAvailable ? styles.inputText : styles.muted}`}
-                  title={mappingsError || ''}
+          )}
+
+          {task && (
+            <div className={`px-2 py-1.5 rounded border text-[10px] font-mono flex items-center gap-2 ${
+              task.status === 'FAILED' || task.status === 'TIMEOUT' || task.status === 'POLL_FAILED'
+                ? `${styles.dangerBorder} ${styles.dangerText}`
+                : task.status === 'SUCCEEDED' || task.status === 'SUCCESS'
+                  ? `${styles.successBg} ${styles.successText}`
+                  : `${styles.warningBg} ${styles.warningText}`
+            }`}>
+              <span className="font-bold">{task.status}</span>
+              {!taskDone && <span>{Math.round((task.progress || 0) * 100)}%</span>}
+              <span className="truncate opacity-70">{task.taskId}</span>
+              {taskDone && (
+                <a
+                  href={TASK_CENTER_HASH}
+                  className={`ml-auto inline-flex items-center gap-0.5 underline shrink-0 ${styles.accentText}`}
                 >
-                  <option value="">
-                    {mappingsLoading
-                      ? t('knowledge.extract.mapping_loading')
-                      : mappingsError
-                        ? mappingsError
-                        : t('knowledge.extract.mapping_placeholder')}
-                  </option>
-                  {mappings.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}{m.entityCount ? ` (${m.entityCount})` : ''}{m.updatedAt ? ` · ${(m.updatedAt || '').slice(0, 10)}` : ''}
-                    </option>
-                  ))}
-                </select>
-                {mappingsLoading && (
-                  <Loader2 className={`w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 animate-spin ${styles.muted}`}
-                            />
-                )}
-              </div>
-              {mappingsError && !mappingsLoading && (
-                <p className={`text-[10px] font-mono ${styles.warningText}`}>
-                  {t('knowledge.extract.mapping_unavailable_hint')}
-                </p>
+                  {t('knowledge.extract.goto_task_center')}
+                  <ExternalLink className="w-2.5 h-2.5" />
+                </a>
               )}
             </div>
-
-            {/* E57：本体快照重建（K 层抽取前置；界面可操作，不依赖 Kafka 发布事件） */}
-            <div className="space-y-1.5">
-              <label className={`text-[10px] font-bold uppercase tracking-wider ${styles.cardTextMuted}`}>
-                {t('knowledge.extract.snapshot.rebuild')}
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  value={snapOntologyId}
-                  onChange={(e) => setSnapOntologyId(e.target.value)}
-                  placeholder={t('knowledge.extract.snapshot.ontology_ph')}
-                  className={`w-40 px-2.5 py-1.5 text-[11px] rounded border outline-none ${styles.inputBg} ${styles.inputBorder} ${styles.inputText}`}
-                />
-                <button
-                  type="button"
-                  onClick={() => void rebuildSnapshot()}
-                  disabled={snapBusy}
-                  className={`px-2.5 py-1.5 text-[11px] rounded border cursor-pointer disabled:opacity-50 ${styles.accentBg} ${styles.accentSolidText} ${styles.accentBorder}`}
-                >
-                  {snapBusy ? t('knowledge.extract.snapshot.rebuilding') : t('knowledge.extract.snapshot.rebuild')}
-                </button>
-              </div>
-              <p className={`text-[10px] ${styles.cardTextMuted}`}>{t('knowledge.extract.snapshot.hint')}</p>
-              {snapMsg && (
-                <p className={`text-[10px] font-mono ${snapMsg.ok ? styles.accentText : styles.dangerText}`}>{snapMsg.text}</p>
-              )}
-            </div>
-
-            {/* 3 checkbox（图谱实体/属性 · 图谱关系 · 向量索引） */}
-            <div className="space-y-1.5">
-              <label className={`text-[10px] font-bold uppercase tracking-wider ${styles.cardTextMuted}`}>
-                {t('knowledge.extract.targets_label')}
-              </label>
-              <div className="space-y-1">
-                {EXTRACT_TARGETS.map((target) => {
-                  const checked =
-                    target.id === 'graph_entities' ? targetGraphEntities
-                    : target.id === 'graph_relations' ? targetGraphRelations
-                    : targetVectorIndex;
-                  const setChecked = (v: boolean) => {
-                    if (target.id === 'graph_entities') setTargetGraphEntities(v);
-                    else if (target.id === 'graph_relations') setTargetGraphRelations(v);
-                    else setTargetVectorIndex(v);
-                    setSubmitResult(null);
-                  };
-                  return (
-                    <label
-                      key={target.id}
-                      className={`flex items-center gap-2 px-2 py-1.5 rounded border text-[11px] opacity-70 ${styles.cardBorder} ${checked ? styles.sidebarBg : ''}`}
-                      title={t('knowledge.extract.execution_binding_unavailable')}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => setChecked(e.target.checked)}
-                        disabled
-                        className="h-3.5 w-3.5 cursor-not-allowed"
-                      />
-                      <span className={`flex-1 ${checked ? styles.cardText : styles.cardTextMuted}`}>
-                        {t(target.labelKey)}
-                      </span>
-                      {checked && <Check className={`w-3 h-3 ${styles.successText}`} />}
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 提交按钮（PRD F4 验收：调真实 API + toast） */}
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => void handleSubmit()}
-                disabled={submitDisabled}
-                className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-[11px] font-bold transition disabled:opacity-50 cursor-pointer border ${styles.accentBg} ${styles.accentText} ${styles.accentBorder}`}
-              >
-                {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                {submitting ? t('knowledge.extract.submitting') : t('knowledge.extract.preview_button')}
-              </button>
-              {submitResult && (
-                <div
-                  className={`mt-1.5 px-2 py-1 rounded text-[10px] font-mono flex items-center gap-1.5 ${submitResult.ok ? `${styles.successBg} ${styles.successText}` : `${styles.dangerBg} ${styles.dangerText}`}`}
-                >
-                  {submitResult.ok
-                    ? <Check className="w-3 h-3 shrink-0" />
-                    : <AlertCircle className="w-3 h-3 shrink-0" />}
-                  <span className="whitespace-pre-line">{submitResult.msg || ''}</span>
-                </div>
-              )}
-            </div>
-          </div>
+          )}
         </div>
+      </section>
 
-        {/* ═══════ 右栏 · 文档导入（0.75fr） ═══════ */}
-        <div
-          className={`rounded-md border flex flex-col min-h-72 ${styles.cardBorder} ${styles.cardBg}`}
-        >
-          {/* 头：标题 */}
-          <div className={`flex items-center justify-between px-3 py-2 border-b ${styles.cardBorder}`}
-               >
-            <div className="flex items-center gap-2">
-              <FileUp className={`w-4 h-4 ${styles.accentText}`} />
-              <span className="text-sm font-semibold">{t('knowledge.extract.document')}</span>
-            </div>
+      {/* ═══════ 文档接入 ═══════ */}
+      <section className={`rounded-md border flex flex-col ${styles.cardBorder} ${styles.cardBg}`}>
+        <header className={`flex items-center gap-2 px-3 py-2 border-b ${styles.cardBorder}`}>
+          <FileUp className={`w-4 h-4 ${styles.accentText}`} />
+          <span className="text-sm font-semibold">{t('knowledge.extract.document')}</span>
+        </header>
+
+        <div className="p-3 flex flex-col gap-3 flex-1">
+          <div className={`px-2.5 py-1.5 rounded border text-[10px] font-mono ${styles.inputBorder} ${styles.sidebarBg} ${styles.cardTextMuted}`}>
+            {t('knowledge.extract.doc_pipeline_hint')}
           </div>
 
-          <div className="p-3 space-y-3 flex-1">
-            {/* 4 能力 badge（文档导入 / OCR / 分块 / 实体关系抽取） */}
-            <div className="space-y-1.5">
-              <label className={`text-[10px] font-bold uppercase tracking-wider ${styles.cardTextMuted}`}>
-                {t('knowledge.extract.doc_capabilities')}
-              </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {DOC_CAPABILITIES.map((cap) => (
-                  <div
-                    key={cap.id}
-                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded border text-[10px] font-bold ${styles.cardBorder} ${styles.sidebarBg} ${styles.cardTextMuted}`}
-                  >
-                    {capabilityIconFor(cap.icon)}
-                    <span>{t(cap.labelKey)}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.doc,.docx,.txt,.md,.markdown,.html,.htm,.xls,.xlsx,.ppt,.pptx"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handleDocFile(f);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={docPhase === 'uploading' || docPhase === 'queued'}
+            className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-[11px] font-bold border cursor-pointer disabled:opacity-50 ${styles.accentBg} ${styles.accentText} ${styles.accentBorder}`}
+          >
+            {docPhase === 'uploading' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileUp className="w-3.5 h-3.5" />}
+            {docPhase === 'uploading'
+              ? t('knowledge.extract.doc_uploading', { percent: Math.round(docProgress * 100) })
+              : t('knowledge.extract.doc_upload_button')}
+          </button>
 
-            {/* 「→ DW 层 → 知识审」标注（PRD F4 右栏） */}
-            <div
-              className={`px-2.5 py-1.5 rounded border text-[10px] font-mono tracking-wider ${styles.inputBorder} ${styles.sidebarBg} ${styles.accentText}`}
-              >
-              {t('knowledge.extract.doc_pipeline_hint')}
-            </div>
-
-            {/* 「上传文档」按钮 + 状态 */}
-            <div className="space-y-1.5">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".pdf,.doc,.docx,.txt,.md,.markdown"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void handleDocFile(f);
-                  e.target.value = '';
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={docPhase === 'uploading' || docPhase === 'queued'}
-                className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-[11px] font-bold transition disabled:opacity-50 cursor-pointer border ${styles.accentBg} ${styles.accentText} ${styles.accentBorder}`}
-              >
-                {docPhase === 'uploading' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <FileUp className="w-3.5 h-3.5" />
-                )}
-                {docPhase === 'uploading'
-                  ? t('knowledge.extract.doc_uploading', { percent: Math.round(docProgress * 100) })
-                  : t('knowledge.extract.doc_upload_button')}
-              </button>
-
-              {/* 上传状态 chip */}
-              {docPhase !== 'idle' && (
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${docPhaseChipClass(docPhase)}`}
-                  >
-                    {t(docPhaseLabelKey(docPhase))}
-                  </span>
-                  {docFileName && (
-                    <span className={`text-[10px] font-mono truncate max-w-[50%] ${styles.muted}`}>
-                      {docFileName}
-                    </span>
-                  )}
-                  {docPhase === 'uploading' && (
-                    <span className={`text-[10px] font-mono ${styles.muted}`}>
-                      {Math.round(docProgress * 100)}%
-                    </span>
-                  )}
-                </div>
-              )}
-              {docError && (
-                <p className={`text-[10px] font-mono truncate ${styles.dangerText}`}>{docError}</p>
+          {docPhase !== 'idle' && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${docPhaseChipClass(docPhase)}`}>
+                {t(docPhaseLabelKey(docPhase))}
+              </span>
+              {docFileName && (
+                <span className={`text-[10px] font-mono truncate max-w-[55%] ${styles.muted}`}>{docFileName}</span>
               )}
             </div>
-          </div>
+          )}
+          {docError && <p className={`text-[10px] font-mono truncate ${styles.dangerText}`}>{docError}</p>}
         </div>
-      </div>
-
-      {/* 底部 3 KPI — 反映最近一次「预览」的真实返回；未预览或无端点来源 → 「—」不臆造 */}
-      <div className="mt-3 space-y-1.5">
-        <div className={`text-[10px] font-mono ${styles.muted}`}>
-          {lastPreview ? t('knowledge.extract.kpi_from_preview') : t('knowledge.extract.kpi_no_preview')}
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <KpiCard
-            icon={<Boxes className="w-4 h-4" />}
-            label={t('knowledge.extract.kpi_entities')}
-            value={lastPreview ? lastPreview.entities : null}
-            accent={styles.infoText}
-            styles={styles}
-          />
-          <KpiCard
-            icon={<Network className="w-4 h-4" />}
-            label={t('knowledge.extract.kpi_relations')}
-            value={lastPreview ? lastPreview.relations : null}
-            accent={styles.successText}
-            styles={styles}
-          />
-          <KpiCard
-            icon={<Layers className="w-4 h-4" />}
-            label={t('knowledge.extract.kpi_candidates')}
-            value={null}
-            unavailableHint={t('knowledge.extract.kpi_candidates_unavailable')}
-            accent={styles.warningText}
-            styles={styles}
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** 通用 KPI 卡片：value=null → 「—」（不可用 / 未预览），不显示伪 0 */
-function KpiCard({
-  icon, label, value, accent, styles, unavailableHint,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: number | null;
-  accent: string;
-  unavailableHint?: string;
-  styles: ReturnType<typeof useTheme>['styles'];
-}) {
-  const unavailable = value === null;
-  return (
-    <div
-      className={`rounded-md border p-3 space-y-1.5 flex flex-col ${styles.cardBorder} ${styles.cardBg}`}
-    >
-      <div className={`flex items-center gap-1.5 ${unavailable ? styles.muted : styles.cardTextMuted}`}>
-        <span className={unavailable ? styles.muted : accent}>{icon}</span>
-        <span className="text-[10px] font-mono uppercase tracking-wider">{label}</span>
-      </div>
-      <p className={`text-[25px] font-black font-mono leading-none ${unavailable ? styles.muted : accent}`}>
-        {unavailable ? '—' : value.toLocaleString()}
-      </p>
-      {unavailable && unavailableHint && (
-        <span className={`text-[9px] font-mono ${styles.muted}`}>{unavailableHint}</span>
-      )}
+      </section>
     </div>
   );
 }

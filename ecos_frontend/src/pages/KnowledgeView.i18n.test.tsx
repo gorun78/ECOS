@@ -25,19 +25,19 @@ vi.mock('./knowledge/pages/OverviewPage', () => ({
 vi.mock('./knowledge/pages/AssetListPage', () => ({
   default: (): null => null,
 }));
-vi.mock('./knowledge/pages/ExtractionPage', () => ({
-  default: (): null => null,
-}));
 vi.mock('./knowledge/pages/GraphPage', () => ({
   default: (): null => null,
 }));
 vi.mock('./knowledge/pages/WikiPage', () => ({
   default: (): null => null,
 }));
-vi.mock('./knowledge/pages/GovernPage', () => ({
+vi.mock('./knowledge/pages/RulesPage', () => ({
   default: (): null => null,
 }));
 vi.mock('./knowledge/pages/CognitiveAssetPage', () => ({
+  default: (): null => null,
+}));
+vi.mock('./knowledge/tabs/EngineConfigTab', () => ({
   default: (): null => null,
 }));
 
@@ -69,18 +69,20 @@ afterEach(() => {
   delete testGlobal.__ecos_test_locale;
 });
 
-describe('KnowledgeView 平铺 Page 侧栏 i18n（F1 — PMO-D Batch 1 + 议题1 认知资产）', () => {
-  it('中文态渲染 Page 侧栏项（知识总览/知识资产/知识抽取/知识图谱/企业知识/知识治理/认知资产）', () => {
+describe('KnowledgeView 平铺 Page 侧栏 i18n（F1 — 2026-12-18 重组：6 平铺页）', () => {
+  it('中文态渲染 6 Page 侧栏项（知识总览/资产目录/知识图谱/企业知识库/规则中心/认知资产）', () => {
     const { container } = renderWithLocale('zh');
     const text = container.textContent ?? '';
     expect(text).toContain('知识总览'); // knowledge.nav.page_overview
-    expect(text).toContain('知识资产'); // knowledge.nav.page_assets
-    expect(text).toContain('知识抽取'); // knowledge.nav.page_extract
+    expect(text).toContain('资产目录'); // knowledge.nav.page_assets
     expect(text).toContain('知识图谱'); // knowledge.nav.page_graph
-    expect(text).toContain('企业知识'); // knowledge.nav.page_wiki
-    expect(text).toContain('知识治理'); // knowledge.nav.page_govern
-    expect(text).toContain('认知资产'); // knowledge.nav.page_cognitive_asset — 议题1
-    // a72eabb4（菜单调整）：原 Global 入口（任务中心/引擎监控）已移出知识工作台侧栏，改由底部引擎配置承接
+    expect(text).toContain('企业知识库'); // knowledge.nav.page_wiki
+    expect(text).toContain('规则中心'); // knowledge.nav.page_rules
+    expect(text).toContain('认知资产'); // knowledge.nav.page_cognitive_asset
+    // 抽取/治理去页化：不在侧栏出项
+    expect(text).not.toContain('知识抽取');
+    expect(text).not.toContain('知识治理');
+    // 底部引擎配置
     expect(text).toContain('引擎配置');
     expect(text).not.toContain('任务中心'); // knowledge.nav.global_task_center — 撤下
     expect(text).not.toContain('引擎监控'); // knowledge.nav.global_engine_monitor — 撤下
@@ -90,34 +92,43 @@ describe('KnowledgeView 平铺 Page 侧栏 i18n（F1 — PMO-D Batch 1 + 议题1
     const { container } = renderWithLocale('en');
     const text = container.textContent ?? '';
     expect(text).toContain('Knowledge Overview');
-    expect(text).toContain('Knowledge Assets');
-    expect(text).toContain('Knowledge Extraction');
+    expect(text).toContain('Asset Catalog');
     expect(text).toContain('Knowledge Graph');
-    expect(text).toContain('Enterprise Knowledge');
-    expect(text).toContain('Knowledge Governance');
-    expect(text).toContain('Cognitive Assets'); // knowledge.nav.page_cognitive_asset — 议题1
-    // a72eabb4：Global 英文入口同撤下，底部为 Engine Config
+    expect(text).toContain('Enterprise Wiki');
+    expect(text).toContain('Rule Center');
+    expect(text).toContain('Cognitive Assets');
     expect(text).toContain('Engine Config');
     expect(text).not.toContain('Task Center'); // knowledge.nav.global_task_center — 撤下
     expect(text).not.toContain('Engine Monitor'); // knowledge.nav.global_engine_monitor — 撤下
   });
 
-  it('默认路由 ?page=overview 命中 6 Page 而非 14 Tab deep-link', () => {
+  it('默认路由 ?page=overview 命中 6 Page 而非旧 Tab deep-link', () => {
     const { container } = renderWithLocale('zh', '/knowledge_view?page=overview');
     const text = container.textContent ?? '';
-    // 面包屑出现 6 page 标题（不是 14 Tab 名称）
     expect(text).toContain('知识总览');
     expect(text).not.toContain('数据同步'); // knowledge.nav.datasync — 撤下，不在侧栏
     expect(text).not.toContain('RAG 实验台'); // rag — 撤下，不在侧栏
   });
 
-  it('?tab=rag 撤下 deep-link 显示 warn banner + 旧 Tab 仍可达', () => {
+  it('?page=extract 旧深链重定向到知识图谱页（不 404）', () => {
+    const { container } = renderWithLocale('zh', '/knowledge_view?page=extract');
+    const text = container.textContent ?? '';
+    // 重定向后面包屑显示知识图谱
+    expect(text).toContain('知识图谱');
+    expect(text).not.toContain('知识抽取');
+  });
+
+  it('?page=govern 旧深链重定向到知识总览页（不 404）', () => {
+    const { container } = renderWithLocale('zh', '/knowledge_view?page=govern');
+    const text = container.textContent ?? '';
+    expect(text).toContain('知识总览');
+    expect(text).not.toContain('知识治理');
+  });
+
+  it('?tab=rag 撤下 deep-link 显示 warn banner', () => {
     const { container } = renderWithLocale('zh', '/knowledge_view?tab=rag');
     const text = container.textContent ?? '';
-    // 撤下 warn banner 出现
     expect(text).toContain('已撤下导航');
-    // Banner 出现「回到 6 页主导航」按钮文案
-    expect(text).toContain('回到 6 页主导航');
   });
 });
 

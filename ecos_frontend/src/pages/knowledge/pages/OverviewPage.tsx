@@ -20,8 +20,8 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Activity, ArrowRight, Briefcase, CheckCircle2, Clock, Database,
-  FileSearch, FileText, GitBranch, Layers, Loader2, ListChecks,
+  Activity, ArrowRight, Briefcase, Clock, Database,
+  FileSearch, FileText, Layers, Loader2, ListChecks,
   Network, Package, RefreshCw, Search,
 } from 'lucide-react';
 import { useLanguage } from '../../../components/LanguageContext';
@@ -223,7 +223,7 @@ export default function OverviewPage() {
       value: filesErr ? null : pendingFiles,
       error: filesErr,
       available: !filesErr,
-      target: '#/knowledge_view?page=govern&gsub=audit',
+      target: '#/knowledge_view?page=cognitive_asset',
     },
     {
       // Wiki 待审核：无对应真实端点 → 明确标注不可用（不臆造计数）
@@ -242,7 +242,7 @@ export default function OverviewPage() {
       value: indexErr ? null : indexFailed,
       error: indexErr,
       available: !indexErr,
-      target: '#/knowledge_view?page=extract',
+      target: '#/knowledge_view?page=graph',
     },
   ], [pendingFiles, filesErr, indexFailed, indexErr]);
 
@@ -308,20 +308,10 @@ export default function OverviewPage() {
       {/* ═══ 顶栏：标题 + 查看任务按钮 ═══ */}
       <div className={`flex items-center justify-between border-b pb-3 ${styles.cardBorder}`}
            >
-        <div className="space-y-0.5">
-          <h2 className="text-sm font-black flex items-center gap-2">
-            <ListChecks className={`w-4 h-4 ${styles.accentText}`} />
-            <span>{t('knowledge.nav.page_overview')}</span>
-          </h2>
-          <p className={`text-[11px] ${styles.cardTextMuted}`}>
-            {t('knowledge.overview.subtitle')}
-            {graphStats.lastUpdatedAt && (
-              <span className={`ml-2 font-mono ${styles.muted}`}>
-                {t('knowledge.overview.last_sync')}: {new Date(graphStats.lastUpdatedAt).toLocaleString()}
-              </span>
-            )}
-          </p>
-        </div>
+        <h2 className="text-sm font-black flex items-center gap-2">
+          <ListChecks className={`w-4 h-4 ${styles.accentText}`} />
+          <span>{t('knowledge.nav.page_overview')}</span>
+        </h2>
 
         <div className="flex items-center gap-1.5">
           {/* 刷新 */}
@@ -334,12 +324,11 @@ export default function OverviewPage() {
           >
             {refreshing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
           </button>
-          {/* 查看任务 — 跳 #/tasks（P3 disabled + tooltip） */}
+          {/* 查看任务 — 跳任务中心 #/engine-tasks（真实路由） */}
           <button
             type="button"
-            disabled
-            className={`border inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-bold disabled:opacity-50 cursor-not-allowed ${styles.inputBg} ${styles.muted} ${styles.inputBorder}`}
-            title={t('knowledge.overview.task_center_p3')}
+            onClick={() => { window.location.hash = '#/engine-tasks'; }}
+            className={`border inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-bold cursor-pointer hover:opacity-80 ${styles.inputBg} ${styles.cardText} ${styles.inputBorder}`}
           >
             <Briefcase className="w-3.5 h-3.5" />
             {t('knowledge.overview.view_task_button')}
@@ -361,26 +350,16 @@ export default function OverviewPage() {
               </span>
               <span className="text-[12px] font-bold uppercase tracking-wider">{t(kpi.labelKey)}</span>
             </div>
-            <p className={`text-[25px] font-black font-mono leading-none ${kpi.error ? styles.dangerText : kpi.accent}`}>
+            <p className={`text-[22px] font-black font-mono leading-none ${kpi.error ? styles.dangerText : kpi.accent}`}>
               {kpi.error ? '—' : kpi.value.toLocaleString()}
             </p>
-            <span className={`text-[9px] font-mono ${styles.muted}`}>
-              {kpi.error ? t('knowledge.overview.kpi_unavailable') : kpi.muted ? t('knowledge.overview.kpi_zero') : ''}
-            </span>
           </div>
         ))}
       </div>
 
-      {/* ═══ 知识生产流水线（5 步横条 · PRD F2 验收 3） ═══ */}
-      <div className={`rounded-md border p-3 space-y-2 ${styles.cardBorder} ${styles.cardBg}`}
+      {/* ═══ 知识生产流水线（5 步横条） ═══ */}
+      <div className={`rounded-md border p-3 ${styles.cardBorder} ${styles.cardBg}`}
            >
-        <div className={`flex items-center justify-between border-b pb-2 ${styles.cardBorder}`}
-             >
-          <h3 className="text-xs font-extrabold flex items-center gap-1.5">
-            <GitBranch className={`w-3.5 h-3.5 ${styles.accentText}`} />
-            <span>{t('knowledge.overview.pipeline_title')}</span>
-          </h3>
-        </div>
         <div className="flex flex-col md:flex-row md:items-center gap-1">
           {PIPELINE_STEPS.map((step, i) => (
             <React.Fragment key={step.id}>
@@ -404,7 +383,7 @@ export default function OverviewPage() {
 
       {/* ═══ 主体双栏：左 3 待办 + 右最近资产表 ═══ */}
       <div className="grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-3">
-        {/* ───── 左 · 待处理事项（3 行 · 点击跳 F7 GovernPage） ───── */}
+        {/* ───── 左 · 待处理事项（3 行 · 点击跳对应页：认知资产/知识图谱） ───── */}
         <div className={`rounded-md border flex flex-col ${styles.cardBorder} ${styles.cardBg}`}
              >
           <div className={`flex items-center justify-between px-3 py-2 border-b ${styles.cardBorder}`}
@@ -537,18 +516,6 @@ export default function OverviewPage() {
             )}
           </div>
         </div>
-      </div>
-
-      {/* 底栏：图引擎提示（信息架构对齐既有 EngineeringStatus） */}
-      <div className={`flex items-center gap-3 text-[10px] font-mono py-1 ${styles.muted}`}
-           >
-        <span className="inline-flex items-center gap-1">
-          <CheckCircle2 className={`w-3 h-3 shrink-0 ${styles.successText}`} />
-          {t('knowledge.overview.engine_hint')}
-        </span>
-        <span className="ml-auto">
-          {t('knowledge.overview.last_updated_hint')}
-        </span>
       </div>
     </div>
   );

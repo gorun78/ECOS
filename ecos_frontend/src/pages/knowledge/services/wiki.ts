@@ -253,3 +253,27 @@ export async function fetchRuleVersions(ruleId: string): Promise<RuleVersion[]> 
 export async function kbFetchRuleVersions(ruleId: string): Promise<RuleVersion[]> {
   return kbFetchData<RuleVersion[]>(`${COMPLIANCE_RULES_BASE}/${ruleId}/versions`);
 }
+
+/** V394：专家规则执行统计（规则中心列表消费；失败返回空表，不造数）。 */
+export interface RuleExecutionStat {
+  ruleId?: string;
+  rule_id?: string;
+  execCount?: number;
+  exec_count?: number;
+  firedCount?: number;
+  fired_count?: number;
+  avgElapsedMs?: number;
+  avg_elapsed_ms?: number;
+  lastExecutedAt?: string;
+  last_executed_at?: string;
+}
+
+export async function fetchRuleExecutionStats(limit = 100): Promise<RuleExecutionStat[]> {
+  try {
+    const data = await apiFetchData<RuleExecutionStat[]>(
+      `${API_BASE}/v1/knowledge/rules/stats?limit=${limit}`);
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}

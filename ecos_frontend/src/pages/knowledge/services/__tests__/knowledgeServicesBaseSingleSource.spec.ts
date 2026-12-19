@@ -177,17 +177,23 @@ const EXPECTED_AFTER_B66 = EXPECTED_AFTER_B64.filter(
  * 按 HEAD 快照守恒承证。
  */
 const CONSOLIDATED_B612_FAM_ROOT = '/api/v1/ontology/export';
-const EXPECTED_AFTER_B612 = EXPECTED_AFTER_B66.filter((v) => v !== CONSOLIDATED_B612_FAM_ROOT);
+/** 2026-12-18 V394：wiki.ts 新增规则执行统计腿（同根异族，B3 消费面）。 */
+const V394_ADDED_LEGS = [`${CONSOLIDATED_FAM_ROOT}/rules/stats?limit=\${limit}`];
+const EXPECTED_AFTER_B612 = [
+  ...EXPECTED_AFTER_B66.filter((v) => v !== CONSOLIDATED_B612_FAM_ROOT),
+  ...V394_ADDED_LEGS,
+];
 
 describe('pages/knowledge/services 域基址单源 — 私设基址清零 (#143/B5-20)', () => {
   it('前提：API_BASE 单源取值 = "/api"（派生即取值不变的根据）', () => {
     expect(API_BASE).toBe('/api');
   });
 
-  it('整域十一文件代码行零私设基址（含本批未动的 govern/cognitiveAsset/kbFetch/knowledgeApi），注释里的端点说明不计', () => {
+  it('整域十二文件代码行零私设基址（含本批未动的 govern/cognitiveAsset/kbFetch/knowledgeApi），注释里的端点说明不计', () => {
     // #147U：新增 categoryFilter.ts / articleWrite.ts 两枚读/写端契约文件（均 import
     // KNOWLEDGE_BASE，零 `/api` 字面量）⇒ 名册 9→11，属"新文件入册"而非扫描根漂移。
-    expect(TS_FILES.length).toBe(11);
+    // 2026-12-18：270ade70 新增 assetRegistry.ts（同为零 `/api` 字面量）⇒ 名册 11→12。
+    expect(TS_FILES.length).toBe(12);
     for (const rel of TS_FILES) {
       const hits = codeLines(read(rel)).filter((l) => HARDCODED_RE.test(l));
       expect(hits, `${rel} 仍有 ${hits.length} 处代码行 "/api 字面量`).toEqual([]);
@@ -211,10 +217,10 @@ describe('pages/knowledge/services 域基址单源 — 私设基址清零 (#143/
     }
   });
 
-  it('面值逐字不变：还原后的 URL 多重集 = 改前快照减去 5 条 B6-1 + 2 条 B6-4 + 4 条 B6-6 + 1 条 B6-12 在册收口项（32−5−2−4−1=20，改后实跑读出）', () => {
+  it('面值逐字不变：还原后的 URL 多重集 = 改前快照减去 5 条 B6-1 + 2 条 B6-4 + 4 条 B6-6 + 1 条 B6-12 在册收口项，加 1 条 V394 新增腿（32−5−2−4−1+1=21，改后实跑读出）', () => {
     const all: string[] = [];
     for (const rel of FILES) all.push(...derivedValues(read(rel)));
-    expect(all.length).toBe(20);
+    expect(all.length).toBe(21);
     expect([...all].sort()).toEqual([...EXPECTED_AFTER_B612].sort());
   });
 
@@ -241,7 +247,7 @@ describe('pages/knowledge/services 域基址单源 — 私设基址清零 (#143/
     // 且扣完该面值在本域面里归零——KB 子族计数不受影响（下一段照旧钉 8 条）
     expect(EXPECTED_AFTER_B66.filter((v) => v === CONSOLIDATED_B612_FAM_ROOT).length).toBe(1);
     expect(EXPECTED_AFTER_B612.filter((v) => v === CONSOLIDATED_B612_FAM_ROOT)).toEqual([]);
-    expect(EXPECTED_AFTER_B612.length).toBe(20);
+    expect(EXPECTED_AFTER_B612.length).toBe(21);
     // 减法后剩余面里仍有 8 条 KB **子族**腿（compliance-rules／stats×2／sync／graph×2／nav×2，
     // 即 11 条减去 B6-6 收走的 rag 2 + query 1），证明三批只动登记过的族，没顺手收别的族
     expect(EXPECTED_AFTER_B64.filter((v) => v.startsWith(`${CONSOLIDATED_FAM_ROOT}/`)).length).toBe(11);

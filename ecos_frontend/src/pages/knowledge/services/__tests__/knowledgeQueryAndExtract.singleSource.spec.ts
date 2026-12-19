@@ -162,7 +162,8 @@ describe('源形 — 两文件私设传输归零（C2′ 棘轮第四批）', ()
     const code = codeOnly(SRC_EXTRACT);
     expect(countMatches(code, PRIVATE_TRANSPORT)).toBe(0);
     expect(countMatches(code, HAND_AUTH_HEADER)).toBe(0);
-    expect(countMatches(code, /rawAuthedUrlFetch\(/)).toBe(2);
+    // 2026-12-18 V394：+3 裸传输腿（docs/ingest、ingest/documents DELETE、docs/ingest 版本）⇒ 2→5 实跑重设
+    expect(countMatches(code, /rawAuthedUrlFetch\(/)).toBe(5);
     // 两条对外导出函数不再各自复制请求体 ⇒ `export-log` 字面量在本文件只出现一次
     expect(countMatches(code, /extract\/structured\/export-log/)).toBe(1);
   });

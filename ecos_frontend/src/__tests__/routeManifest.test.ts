@@ -85,6 +85,12 @@ const GATEWAY_HOSTED_KNOWLEDGE_KEYS = [
   "/api/v1/knowledge/stats",
   "/api/v1/knowledge/engine-config",
   "/api/v1/knowledge/health",
+  // 2026-12-18 V394 知识工作台重组：以下五键为 route-manifest 既有条目（dev 兜底 gateway）
+  "/api/v1/knowledge/extract",
+  "/api/v1/knowledge/extract/ontology-snapshot",
+  "/api/v1/knowledge/graph/build",
+  "/api/v1/knowledge/settings",
+  "/api/v1/knowledge/sync/jobs",
 ];
 
 // D145（2026-11-16 live 实证）：/api/v1/ecos 整根属主不唯一——gateway route-manifest.json

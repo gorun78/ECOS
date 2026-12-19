@@ -455,7 +455,9 @@ describe('urlFamilyDualFormRatchet — URL 族第二生产方双形态棘轮门 
     // 2026-12-04 AI 工作台 P2-14：pipelineRunApi 私设 AIP 基址并入 api.ts 单源 ⇒ 站点 −6（281→275）
     // 2026-12-11 新建场景向导批：+2 派生站点（StepMentalModel 的 `${WORKSPACE_SCENARIOS_BASE}/available/mental-models`
     //   与 setState 后新增引用同族派生），275→277 实跑重设
-    expect(snapshot.rawSites + snapshot.derSites).toBe(277); // 2026-11-23 去 wagent 化删 wagentClient（内含 1 枚派生态站点），279→278 实跑重设
+    // 2026-12-18 V394 知识工作台重组批：+5 派生站点（extract.ts 的 docs/ingest×2、ingest/documents、
+    //   docs/{id}/versions×2）+1 stale-embeddings 同族派生，wiki.ts 的 rules/stats 1 枚 ⇒ 277→282 实跑重设
+    expect(snapshot.rawSites + snapshot.derSites).toBe(282); // 2026-11-23 去 wagent 化删 wagentClient（内含 1 枚派生态站点），279→278 实跑重设
     // 2026-11-24 场景上下文版本解析批 +2：新增 services/scenarioSourceVersion.ts，含 ONTOLOGY
     // （`/v1/ecos/ontologies/entities`）与 KNOWLEDGE（`/v1/knowledge/articles`）两枚族根声明位；
     // DATA_ASSET 腿改引 api/dataClient 既有属主，不新增站点 ⇒ 278→280 实跑重设
@@ -720,7 +722,9 @@ describe('urlFamilyDualFormRatchet — URL 族第二生产方双形态棘轮门 
     // 2026-12-11 新建场景向导批：+2 族面 = `/v1/workspace/scenarios/available/mental-models`
     //   （StepMentalModel 单属主消费腿）与 `/v1/workspace/scenarios/{}/context/*`（scenarioContextClient
     //   收口到 WORKSPACE_SCENARIOS_BASE 后由派生形态显形）⇒ 247→249 实跑重设
-    expect(snapshot.idx.size, '族索引面与本批实跑读出脱钩 ⇒ 有族的可见性被关掉而台账没记').toBe(249); // 2026-12-04 P2-14 单源收口后实跑重设（253→247，族面随重复生产方消除同步下降）
+    // 2026-12-18 V394 批：+5 族面 = docs/{id}/versions|stale-embeddings、docs/ingest、ingest/documents、
+    //   knowledge/rules/stats ⇒ 249→254 实跑重设
+    expect(snapshot.idx.size, '族索引面与本批实跑读出脱钩 ⇒ 有族的可见性被关掉而台账没记').toBe(254); // 2026-12-04 P2-14 单源收口后实跑重设（253→247，族面随重复生产方消除同步下降）
     // 2026-11-24 场景上下文版本解析批 +2 族：ONTOLOGY 实体族（/v1/ecos/ontologies/entities）与
     // KNOWLEDGE 文章族（/v1/knowledge/articles）各为单属主新族 ⇒ 250→252 实跑重设
     // 2026-11-24 知识库来源批 +1 族：/v1/knowledge-bases（scenarioSourceVersion 单属主）⇒ 252→253

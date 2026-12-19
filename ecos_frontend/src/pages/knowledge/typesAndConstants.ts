@@ -3,10 +3,8 @@ import type { LucideIcon } from 'lucide-react';
 import {
   LayoutDashboard,
   Database,
-  ArrowDownUp,
   Network,
   BookOpen,
-  ShieldCheck,
   BrainCircuit,
   ScrollText,
 } from 'lucide-react';
@@ -404,47 +402,38 @@ export type AnyKnowledgeTabId = KnowledgeTabId | DeprecatedTabId;
 
 // ── PMO-D Batch 1 — 6 平铺页面侧栏数据源 ─────────────────────────────────────
 
-/** PMO-D Batch 1 — 6 平铺页面（F1）侧栏数据源；R11 追加 rules（Rule Center 产品入口，七 Tab） */
-export const ACTIVE_PAGES = ['overview', 'assets', 'extract', 'graph', 'wiki', 'govern', 'rules', 'cognitive_asset'] as const;
+/** PMO-D Batch 1 — 平铺页面（F1）侧栏数据源。
+ * 2026-12-18 知识工作台重组：8→6（取消四业务分组，抽取/治理去页化——
+ * 抽取能力并入 graph，治理能力并入 assets/rules/cognitive_asset）。
+ * 路由值不变：旧 ?page=extract/govern 由 KnowledgeView 兜底重定向。 */
+export const ACTIVE_PAGES = ['overview', 'assets', 'graph', 'wiki', 'rules', 'cognitive_asset'] as const;
 export type ActivePage = (typeof ACTIVE_PAGES)[number];
-/**
- * TASK-010（2026-12-03）：知识工作台四业务入口分组（P2 IA 渐进调整）。
- *
- * 原则：只改侧栏组织方式与标签，路由/组件/深链参数（?page=）一字不改 ——
- * 每个 page 仍落在原 ACTIVE_PAGES 值上，旧书签全部继续可用。
- * 责任面：资产管理 / 知识生产 / 知识治理 / 知识应用（任务书建议口径）。
- */
-export const KNOWLEDGE_BUSINESS_ENTRIES = [
-  { id: 'asset_management', i18nKey: 'knowledge.nav.entry_asset_management', pages: ['overview', 'assets'] },
-  { id: 'knowledge_production', i18nKey: 'knowledge.nav.entry_knowledge_production', pages: ['extract'] },
-  { id: 'knowledge_governance', i18nKey: 'knowledge.nav.entry_knowledge_governance', pages: ['govern', 'rules', 'wiki'] },
-  { id: 'knowledge_application', i18nKey: 'knowledge.nav.entry_knowledge_application', pages: ['graph', 'cognitive_asset'] },
-] as const satisfies ReadonlyArray<{ id: string; i18nKey: string; pages: ReadonlyArray<ActivePage> }>;
+/** 旧页面 id → 新页面兜底映射（深链兼容，2026-12-18 重组引入）。 */
+export const LEGACY_PAGE_REDIRECTS: Record<string, ActivePage> = {
+  extract: 'graph',
+  govern: 'overview',
+};
 
 
 /** PMO-D Batch 1 — i18n 前缀（zh-CN: knowledge.nav.page_overview 等） */
 export const ACTIVE_PAGE_I18N_KEYS: Record<ActivePage, string> = {
   overview: 'knowledge.nav.page_overview',
   assets: 'knowledge.nav.page_assets',
-  extract: 'knowledge.nav.page_extract',
   graph: 'knowledge.nav.page_graph',
   wiki: 'knowledge.nav.page_wiki',
-  govern: 'knowledge.nav.page_govern',
   rules: 'knowledge.nav.page_rules',
   cognitive_asset: 'knowledge.nav.page_cognitive_asset',
 };
 
 /**
- * PMO-D Batch 1 — 6 页面 Lucide icon 映射。
- * 铁律 §4.2 lucide-only：LayoutDashboard/Database/ArrowDownUp/Network/BookOpen/ShieldCheck。
+ * PMO-D Batch 1 — 页面 Lucide icon 映射。
+ * 铁律 §4.2 lucide-only：LayoutDashboard/Network/BookOpen/ScrollText/BrainCircuit。
  */
 export const ACTIVE_PAGE_ICONS: Record<ActivePage, LucideIcon> = {
   overview: LayoutDashboard,
   assets: Database,
-  extract: ArrowDownUp,
   graph: Network,
   wiki: BookOpen,
-  govern: ShieldCheck,
   rules: ScrollText,
   cognitive_asset: BrainCircuit,
 };

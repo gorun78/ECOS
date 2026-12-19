@@ -52,6 +52,28 @@ const SCOPES: { scope: EngineConfigScope; Icon: typeof Database; i18nKey: string
   { scope: "all", Icon: Layers, i18nKey: "knowledge.engine_config.scope.all" },
 ];
 
+/**
+ * V394：存储配置只读段（三类）——全部来自 scope=all 的聚合响应，凭据掩码不落前端可写面。
+ * 写入仅 sys_config 运维通道；本段只展示 endpoint/桶名/模型名等非敏感键。
+ */
+const STORAGE_GROUPS: { titleKey: string; keys: string[] }[] = [
+  {
+    titleKey: "knowledge.engine_config.storage_graph",
+    keys: ["ontology.graph.neo4j.uri", "ontology.graph.backend"],
+  },
+  {
+    titleKey: "knowledge.engine_config.storage_file",
+    keys: ["storage.minio.bucket"],
+  },
+  {
+    titleKey: "knowledge.engine_config.storage_vector",
+    keys: ["knowledge.rag.model", "prompt-compiler.vectorModel"],
+  },
+];
+
+/** 凭据类键后缀（password/secret/access_key/token/api-key）一律掩码，禁回显 */
+const CREDENTIAL_RE = /(password|secret|access[_-]?key|token|api[_-]?key)/i;
+
 type BannerType = "error" | "warning" | "success" | "info";
 
 export default function EngineConfigTab({ showToast }: TabProps = {}) {
@@ -262,6 +284,39 @@ export default function EngineConfigTab({ showToast }: TabProps = {}) {
             </div>
           )}
         </div>
+
+        {/* V394：存储配置只读段（图谱/文件/向量；凭据掩码；写入仅 sys_config 运维通道） */}
+        {scope === "all" && !loading && rows.length > 0 && (
+          <div className={`border rounded-lg overflow-hidden ${styles.cardBg} ${styles.cardBorder}`}>
+            <div className={`px-4 py-2.5 border-b text-sm font-medium ${styles.cardBorder}`}>
+              {t("knowledge.engine_config.storage_title")}
+              <span className={`ml-2 text-[10px] font-mono ${styles.cardTextMuted}`}>
+                {t("knowledge.engine_config.storage_hint")}
+              </span>
+            </div>
+            <div className={`divide-y ${styles.cardBorder}`}>
+              {STORAGE_GROUPS.map((group) => {
+                const present = group.keys.filter((k) => k in cfg);
+                if (present.length === 0) return null;
+                return (
+                  <div key={group.titleKey} className="px-4 py-2.5 space-y-1">
+                    <div className={`text-[10px] font-bold uppercase tracking-wider ${styles.cardTextMuted}`}>
+                      {t(group.titleKey)}
+                    </div>
+                    {present.map((k) => (
+                      <div key={k} className="flex items-center justify-between gap-3 text-xs">
+                        <span className={`font-mono text-[10px] ${styles.cardTextMuted}`}>{k}</span>
+                        <span className="font-mono truncate" title={CREDENTIAL_RE.test(k) ? undefined : displayFor(k)}>
+                          {CREDENTIAL_RE.test(k) ? "******" : displayFor(k)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* 操作栏 */}
         <div className="flex flex-wrap items-center justify-end gap-2">

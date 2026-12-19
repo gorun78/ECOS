@@ -13,7 +13,7 @@
  * 主题守护：0 硬编码色。图标仅 lucide-react。文案全 t()。组件 ≤800 行。
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Layers, AlertTriangle, RefreshCw, Inbox, Search, Info } from 'lucide-react';
+import { AlertTriangle, RefreshCw, Inbox, Search, Sprout, X } from 'lucide-react';
 import { useTheme } from '../../../components/ThemeContext';
 import { useLanguage } from '../../../components/LanguageContext';
 import {
@@ -25,7 +25,9 @@ import {
   isCognitiveApiError,
   type CognitiveAssetCatalog,
 } from '../../../services/cognitiveClient';
-import { normalizeAssetRows, PENDING_GOVERNED_CLASSES, type CognitiveAssetRow } from '../services/cognitiveAsset';
+import { sedimentFromRun } from '../../../services/cognitiveEngineApi';
+import { registerAsset } from '../services/assetRegistry';
+import { normalizeAssetRows, type CognitiveAssetRow } from '../services/cognitiveAsset';
 import CognitiveAssetCard from '../components/CognitiveAssetCard';
 import CognitiveAssetResolveDrawer from '../components/CognitiveAssetResolveDrawer';
 import CandidateReviewPanel from '../components/CandidateReviewPanel';
@@ -63,6 +65,17 @@ export default function CognitiveAssetPage() {
   /** TASK-009：选中行的资产类（DECISION_BASIS 走独立只读端点，须随选择传入抽屉） */
   const [selectedClass, setSelectedClass] = useState<string | null>(null);
 
+  // V394：场景运行沉淀（创建 DRAFT 草稿，正文源仍在认知域）
+  const [sedimentOpen, setSedimentOpen] = useState(false);
+  const [sedimentBusy, setSedimentBusy] = useState(false);
+  const [sedimentError, setSedimentError] = useState<string | null>(null);
+  const [sedimentOk, setSedimentOk] = useState<string | null>(null);
+  const [sedRunId, setSedRunId] = useState('');
+  const [sedScenarioId, setSedScenarioId] = useState('');
+  const [sedType, setSedType] = useState<'DIAGNOSE' | 'FORECAST' | 'SIMULATE' | 'STRATEGY' | 'ADVICE'>('DIAGNOSE');
+  const [sedTitle, setSedTitle] = useState('');
+  const [sedSummary, setSedSummary] = useState('');
+
   const loadCatalog = useCallback(async () => {
     setCatalog({ status: 'loading' });
     try {
@@ -87,6 +100,47 @@ export default function CognitiveAssetPage() {
   }, []);
 
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
+
+  const submitSediment = useCallback(async () => {
+    setSedimentBusy(true);
+    setSedimentError(null);
+    setSedimentOk(null);
+    try {
+      const res = await sedimentFromRun({
+        runId: sedRunId.trim(),
+        scenarioId: sedScenarioId.trim() || undefined,
+        resultType: sedType,
+        title: sedTitle.trim(),
+        summary: sedSummary.trim() || undefined,
+      }) as Record<string, unknown>;
+      const idempotent = res?.idempotent === true;
+      setSedimentOk(idempotent
+        ? t('knowledge.cognitiveAsset.sediment_idempotent')
+        : t('knowledge.cognitiveAsset.sediment_done'));
+      if (!idempotent) {
+        // V394：四类知识统一向注册表登记（与 workspace 自动草稿同口径）；
+        // 登记失败不阻断沉淀主流程（正文源在认知域，注册表是挂接增强）
+        const assetId = typeof res?.assetId === 'string' ? res.assetId : null;
+        if (assetId) {
+          try {
+            await registerAsset({
+              assetType: 'COGNITIVE',
+              assetName: sedTitle.trim(),
+              sourceType: 'SCENARIO_RUN',
+              sourceId: `${sedRunId.trim()}#${sedType}`,
+            });
+          } catch {
+            // 静默：不把注册失败冒充成沉淀失败
+          }
+        }
+        void loadCatalog();
+      }
+    } catch (e) {
+      setSedimentError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSedimentBusy(false);
+    }
+  }, [sedRunId, sedScenarioId, sedType, sedTitle, sedSummary, t, loadCatalog]);
 
   const classesToLoad = useMemo(() => {
     const governed = catalog.data?.governedAssetClasses ?? [];
@@ -133,9 +187,6 @@ export default function CognitiveAssetPage() {
 
   return (
     <div className={`flex flex-col gap-3 ${styles.cardText}`}>
-      {/* 只读说明（§8.4 守护） */}
-      <div className="text-[11px] opacity-60 px-1">{t('knowledge.cognitiveAsset.scope_note')}</div>
-
       {/* 工具栏 */}
       <div className={`rounded-md border p-3 flex flex-wrap items-center gap-3 ${styles.cardBorder} ${styles.cardBg}`}>
         <label className="flex items-center gap-2 text-xs">
@@ -171,43 +222,15 @@ export default function CognitiveAssetPage() {
         >
           <RefreshCw className="w-3.5 h-3.5" />{t('knowledge.cognitiveAsset.refresh')}
         </button>
-      </div>
-
-      {/* 分层图例（catalog.layers 服务端下发，只读） */}
-      {catalog.status === 'ok' && catalog.data && Object.keys(catalog.data.layers).length > 0 && (
-        <div className={`rounded-md border p-3 flex flex-col gap-1.5 ${styles.cardBorder} ${styles.cardBg}`}>
-          <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider opacity-50">
-            <Layers className="w-3.5 h-3.5" />{t('knowledge.cognitiveAsset.layers_title')}
-          </div>
-          {Object.entries(catalog.data.layers).map(([k, v]) => (
-            <div key={k} className="text-[11px] flex gap-2">
-              <span className="font-mono opacity-70 flex-shrink-0">{k}</span>
-              <span className="opacity-70">{v}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* 承诺类型引导块（复盘 S6 / 设计方案 §1.2、§1.4.2）：Decision Basis、经治理 Pattern·Case
-          已承诺类型面，但后端无治理列表端点（取证：CognitiveApiPaths 资产路径池仅
-          catalog/resolve/proposals/transitions；catalog.governedAssetClasses = BELIEF/HYPOTHESIS/MODEL）。
-          信息性呈现（非错误态），如实标注后端增量边界。 */}
-      {catalog.status === 'ok' && (
-        <div
-          className={`rounded-md border p-3 flex flex-col gap-1.5 ${styles.cardBorder} ${styles.cardBg}`}
-
+        {/* V394：场景运行沉淀入口 */}
+        <button
+          type="button"
+          onClick={() => { setSedimentOpen(true); setSedimentError(null); setSedimentOk(null); }}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs border cursor-pointer ${styles.accentBorder} ${styles.accentText} ${styles.accentBg}`}
         >
-          <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider opacity-50">
-            <Info className="w-3.5 h-3.5" />{t('knowledge.cognitiveAsset.pending_classes_title')}
-          </div>
-          {PENDING_GOVERNED_CLASSES.map((c) => (
-            <div key={c} className="text-[11px] flex items-baseline gap-2">
-              <span className="opacity-70">{t(`knowledge.cognitiveAsset.class.${c}`)}</span>
-              <span className="opacity-50">{t('knowledge.cognitiveAsset.pending_classes_hint')}</span>
-            </div>
-          ))}
-        </div>
-      )}
+          <Sprout className="w-3.5 h-3.5" />{t('knowledge.cognitiveAsset.sediment_button')}
+        </button>
+      </div>
 
       {/* catalog 错误态 */}
       {catalog.status === 'error' && catalog.error && (
@@ -260,6 +283,78 @@ export default function CognitiveAssetPage() {
       />
 
       <CognitiveAssetResolveDrawer assetId={selectedId} assetClass={selectedClass} onClose={() => { setSelectedId(null); setSelectedClass(null); }} />
+
+      {/* V394：场景运行沉淀抽屉（创建 DRAFT 草稿） */}
+      {sedimentOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/30" role="dialog" aria-modal="true">
+          <aside className={`w-full max-w-md h-full overflow-y-auto p-4 space-y-3 ${styles.cardBg}`}>
+            <div className="flex items-center justify-between">
+              <h3 className={`text-sm font-semibold flex items-center gap-1.5 ${styles.cardText}`}>
+                <Sprout className="w-4 h-4" />{t('knowledge.cognitiveAsset.sediment_title')}
+              </h3>
+              <button type="button" onClick={() => setSedimentOpen(false)} className={styles.cardTextMuted} aria-label="close">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className={`text-[11px] opacity-60`}>{t('knowledge.cognitiveAsset.sediment_hint')}</p>
+
+            <label className={`block text-[11px] ${styles.cardTextMuted}`}>{t('knowledge.cognitiveAsset.sediment_run_id')}</label>
+            <input
+              className={`w-full px-2 py-1.5 rounded-md border text-xs ${styles.cardBorder} ${styles.inputBg} ${styles.inputText}`}
+              value={sedRunId}
+              onChange={(e) => setSedRunId(e.target.value)}
+              placeholder="run-..."
+            />
+
+            <label className={`block text-[11px] ${styles.cardTextMuted}`}>{t('knowledge.cognitiveAsset.sediment_scenario_id')}</label>
+            <input
+              className={`w-full px-2 py-1.5 rounded-md border text-xs ${styles.cardBorder} ${styles.inputBg} ${styles.inputText}`}
+              value={sedScenarioId}
+              onChange={(e) => setSedScenarioId(e.target.value)}
+            />
+
+            <label className={`block text-[11px] ${styles.cardTextMuted}`}>{t('knowledge.cognitiveAsset.sediment_type')}</label>
+            <select
+              className={`w-full px-2 py-1.5 rounded-md border text-xs ${styles.cardBorder} ${styles.inputBg} ${styles.inputText}`}
+              value={sedType}
+              onChange={(e) => setSedType(e.target.value as typeof sedType)}
+            >
+              {(['DIAGNOSE', 'FORECAST', 'SIMULATE', 'STRATEGY', 'ADVICE'] as const).map((x) => (
+                <option key={x} value={x}>{t(`knowledge.cognitiveAsset.sediment_type_${x.toLowerCase()}`)}</option>
+              ))}
+            </select>
+
+            <label className={`block text-[11px] ${styles.cardTextMuted}`}>{t('knowledge.cognitiveAsset.sediment_title_field')}</label>
+            <input
+              className={`w-full px-2 py-1.5 rounded-md border text-xs ${styles.cardBorder} ${styles.inputBg} ${styles.inputText}`}
+              value={sedTitle}
+              onChange={(e) => setSedTitle(e.target.value)}
+            />
+
+            <label className={`block text-[11px] ${styles.cardTextMuted}`}>{t('knowledge.cognitiveAsset.sediment_summary')}</label>
+            <textarea
+              rows={3}
+              className={`w-full px-2 py-1.5 rounded-md border text-xs ${styles.cardBorder} ${styles.inputBg} ${styles.inputText}`}
+              value={sedSummary}
+              onChange={(e) => setSedSummary(e.target.value)}
+            />
+
+            <div className="flex items-center gap-2 justify-end">
+              <button
+                type="button"
+                disabled={sedimentBusy || !sedRunId.trim() || !sedTitle.trim()}
+                onClick={() => void submitSediment()}
+                className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg border disabled:opacity-50 ${styles.accentBorder} ${styles.accentText}`}
+              >
+                {sedimentBusy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Sprout className="w-3.5 h-3.5" />}
+                {t('knowledge.cognitiveAsset.sediment_submit')}
+              </button>
+            </div>
+            {sedimentError && <div className={`text-[11px] ${styles.dangerText}`}>{sedimentError}</div>}
+            {sedimentOk && <div className={`text-[11px] ${styles.successText}`}>{sedimentOk}</div>}
+          </aside>
+        </div>
+      )}
     </div>
   );
 }

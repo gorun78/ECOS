@@ -106,6 +106,24 @@ export async function invalidateHypothesis(id: string, reason?: string) {
   });
 }
 
+/**
+ * V394（知识工作台重组）：场景运行结果沉淀为认知资产草稿（DRAFT）。
+ * 幂等键 = runId + resultType（后端拼 SED-{runId}-{type}）。
+ */
+export async function sedimentFromRun(body: {
+  runId: string;
+  scenarioId?: string;
+  resultType: 'DIAGNOSE' | 'FORECAST' | 'SIMULATE' | 'STRATEGY' | 'ADVICE';
+  title: string;
+  summary?: string;
+  evidenceRefs?: string[];
+}) {
+  return apiFetchData(`${COGNITIVE_BASE}/assets/from-run`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
 // ── Evidence ─────────────────────────────────────────────
 
 export async function fetchEvidence(params?: { domain?: string; status?: string; sourceType?: string }) {

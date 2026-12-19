@@ -151,6 +151,37 @@ export async function ingestDocument(
   return (await res.json()) as Record<string, unknown>;
 }
 
+/**
+ * V394（知识工作台重组）：软删文档（kb_doc.is_deleted=1 + 分块/向量清理）。
+ * 走契约端点 {@code DELETE /api/v1/knowledge/ingest/documents/{id}}。
+ */
+export async function deleteIngestDocument(docId: string): Promise<void> {
+  const res = await rawAuthedUrlFetch(
+    `${KNOWLEDGE_BASE}/ingest/documents/${encodeURIComponent(docId)}`,
+    { method: 'DELETE' },
+  );
+  if (!res.ok) throw new Error(`delete document failed: ${res.status}`);
+}
+
+/**
+ * V394：上传新版本 = 以同一 docId 重发 docs/ingest（后端 runStages 登记新版本 + 旧版本退位）。
+ * 与 {@link ingestDocument} 的差异仅在透传 docId。
+ */
+export async function ingestDocumentVersion(
+  file: File,
+  docId: string,
+  opts?: { source?: string; chunkSize?: number },
+): Promise<Record<string, unknown>> {
+  const fd = new FormData();
+  fd.append('file', file);
+  fd.append('docId', docId);
+  if (opts?.source) fd.append('source', opts.source);
+  if (opts?.chunkSize) fd.append('chunkSize', String(opts.chunkSize));
+  const res = await rawAuthedUrlFetch(`${KNOWLEDGE_BASE}/docs/ingest`, { method: 'POST', body: fd });
+  if (!res.ok) throw new Error(`docs/ingest(version) failed: ${res.status}`);
+  return (await res.json()) as Record<string, unknown>;
+}
+
 export async function fetchExtractCandidates(fileId: string): Promise<{ candidates: Record<string, unknown>[] } | null> {  try {
     const data = await apiFetchData<{ candidates?: Record<string, unknown>[] } | null>(`${KNOWLEDGE_BASE}/extract/candidates/${encodeURIComponent(fileId)}`);
     if (!data) return null;
@@ -260,6 +291,8 @@ export interface StructuredExtractTriggerResp {
 export async function triggerStructuredExtract(req: {
   dryRun: boolean;
   mode: string;
+  /** 本体级抽取范围（ontologyId 空/缺省 = 全量快照）；后端 StructuredExtractRequest.ontologyId */
+  ontologyId?: string;
 }): Promise<StructuredExtractTriggerResp> {
   const data = await apiFetchData<StructuredExtractTriggerResp>(
     `${KNOWLEDGE_BASE}/extract/structured`,
@@ -745,6 +778,18 @@ export async function fetchDocVersions(docId: string, limit = 20): Promise<DocVe
   return apiFetchData<DocVersion[]>(
     `${KNOWLEDGE_BASE}/docs/${encodeURIComponent(docId)}/versions?limit=${limit}`,
   );
+}
+
+/** 当前版本文档正文（V394 补接；chunk 拼接产物，无切块时 content 为空串）。 */
+export interface DocContent {
+  docId?: string;
+  versionNo?: number | string;
+  chunkCount?: number;
+  content?: string;
+}
+
+export async function fetchDocContent(docId: string): Promise<DocContent> {
+  return apiFetchData<DocContent>(`${KNOWLEDGE_BASE}/docs/${encodeURIComponent(docId)}/content`);
 }
 
 /** 登记新版本（旧版本自动退位；同一事务）。 */

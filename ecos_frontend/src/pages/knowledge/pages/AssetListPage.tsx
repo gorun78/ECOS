@@ -24,6 +24,7 @@ import { Search, RefreshCw, Check, Loader2, Minus, AlertCircle } from 'lucide-re
 import { useLanguage } from '../../../components/LanguageContext';
 import { useTheme } from '../../../components/ThemeContext';
 import { fetchNavDomains, fetchNavProducts, fetchAssetStatuses, type NavProductItemVO, type AssetStatusItem } from '../../../services/knowledgeNavApi';
+import AssetRegistryTab from './components/govern/AssetRegistryTab';
 import KnowledgeCategoryFilter from '../components/KnowledgeCategoryFilter';
 import KnowledgeArticleCreateForm from '../components/KnowledgeArticleCreateForm';
 import KnowledgeArticleCategoryEditor from '../components/KnowledgeArticleCategoryEditor';
@@ -77,6 +78,9 @@ export default function AssetListPage() {
 
   // 选中资产（右详情面板）
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  /** V394：清单（NAV 产品）/ 注册表（ecos_knowledge_asset 四表 + 血缘）双视图 */
+  const [assetView, setAssetView] = useState<'list' | 'registry'>('list');
 
   /** 状态徽章 → 语义主题 token 类（替代悬空 kb-status-* 自定义类） */
   const statusBadgeClass = (raw: string): string => {
@@ -232,6 +236,24 @@ export default function AssetListPage() {
 
   return (
     <div className={`flex flex-col gap-3 ${styles.cardText}`}>
+      {/* V394：视图切换（清单 / 注册表+血缘） */}
+      <div className="flex items-center gap-0.5 p-0.5 rounded border self-start">
+        {(['list', 'registry'] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            onClick={() => setAssetView(v)}
+            className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer transition ${
+              assetView === v ? `${styles.accentBg} ${styles.accentText}` : `${styles.cardTextMuted} hover:opacity-80`
+            }`}
+          >
+            {t(v === 'list' ? 'knowledge.asset.view_list' : 'knowledge.asset.view_registry')}
+          </button>
+        ))}
+      </div>
+      {assetView === 'registry' ? <AssetRegistryTab /> : null}
+      {assetView === 'list' && (
+      <>
       {/* 顶工具栏 */}
       <div
         className={`rounded-md border p-3 flex flex-wrap items-center gap-3 ${styles.cardBorder} ${styles.cardBg}`}
@@ -311,12 +333,20 @@ export default function AssetListPage() {
         </div>
       )}
 
-      {/* 七分类筛选（#147U）：独立读端 /articles/by-category，不复用本页客户端过滤 */}
-      <KnowledgeCategoryFilter />
-      {/* 新建知识条目（含七分类 + Rule 必带 rule_ref）（#147U 写腿） */}
-      <KnowledgeArticleCreateForm />
-      {/* 修改既有条目分类（#147U 编辑腿） */}
-      <KnowledgeArticleCategoryEditor />
+      {/* 七分类筛选 + 新建 + 改分类：折叠工具区（默认收起，避免常驻表单撑高） */}
+      <details className={`rounded-md border ${styles.cardBorder} ${styles.cardBg}`}>
+        <summary className={`px-3 py-2 text-[11px] font-bold cursor-pointer select-none ${styles.cardTextMuted}`}>
+          {t('knowledge.asset.tools_title')}
+        </summary>
+        <div className="px-2 pb-2 space-y-2">
+          {/* 七分类筛选（#147U）：独立读端 /articles/by-category */}
+          <KnowledgeCategoryFilter />
+          {/* 新建知识条目（含七分类 + Rule 必带 rule_ref）（#147U 写腿） */}
+          <KnowledgeArticleCreateForm />
+          {/* 修改既有条目分类（#147U 编辑腿） */}
+          <KnowledgeArticleCategoryEditor />
+        </div>
+      </details>
 
       {/* 主区：左列表 + 右详情（≥1280px 视图） */}
       <div className="flex flex-col xl:flex-row gap-3">
@@ -495,6 +525,8 @@ export default function AssetListPage() {
       {/* Loaded-once 提示（避免首屏 tab 切换空白闪烁） */}
       {!loadedOnce && (
         <div className="text-[11px] opacity-40 text-center py-1">{t('knowledge.asset.loading')}</div>
+      )}
+      </>
       )}
     </div>
   );
