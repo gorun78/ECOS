@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,6 +32,7 @@ import java.io.IOException;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -279,6 +281,33 @@ public class KnowledgeDocumentIngestController {
                 taskId, doc.getDocId(), doc.getObjectKey(), doc.getParseStatus());
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .body(ApiResponse.success(vo).withTraceIdFromMdc());
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // DELETE /documents/{id} — 软删文档（V394 知识工作台重组）
+    // ─────────────────────────────────────────────────────────────────────
+
+    /**
+     * 软删文档（档 D）：kb_doc 行置 is_deleted=1（行保留可追溯），同批删分块与向量行。
+     *
+     * <p>无行/已删 ⇒ 404 显式承载（禁 200 假成功）；删除语义 = 列表/检索面立即不可见。</p>
+     */
+    @DeleteMapping("/documents/{id}")
+    @RequirePermission(value = "删除文档接入", permission = "knowledge:ingest:write")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> deleteDocument(@PathVariable("id") String docId) {
+        if (docId == null || docId.isBlank()) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(ApiResponse.<Map<String, Object>>badRequest("docId 不能为空"));
+        }
+        boolean deleted = docIngestService.softDeleteDocument(docId);
+        if (!deleted) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(ApiResponse.<Map<String, Object>>notFound("未找到接入记录或已删除: docId=" + docId));
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("docId", docId);
+        out.put("deleted", true);
+        return ResponseEntity.ok(ApiResponse.success(out).withTraceIdFromMdc());
     }
 
     // ─────────────────────────────────────────────────────────────────────

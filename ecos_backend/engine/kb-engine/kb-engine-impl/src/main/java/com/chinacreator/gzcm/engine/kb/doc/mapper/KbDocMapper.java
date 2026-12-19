@@ -1,6 +1,7 @@
 package com.chinacreator.gzcm.engine.kb.doc.mapper;
 
 import com.chinacreator.gzcm.engine.kb.doc.model.KbDoc;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -45,12 +46,12 @@ public interface KbDocMapper {
                      @Param("errorMessage") String errorMessage);
 
     /**
-     * 按 doc_id 查询文档（含状态）。
+     * 按 doc_id 查询文档（含状态）。V394：软删行不可见（重放腿据此 404）。
      */
     @Select("SELECT doc_id, source, original_file_name, object_key, content_type, size_bytes, "
             + " parse_status, chunk_size, chunk_overlap, chunk_count, text_source_path, "
             + " error_message, created_at, updated_at "
-            + "FROM ecos_knowledge.kb_doc WHERE doc_id = #{docId}")
+            + "FROM ecos_knowledge.kb_doc WHERE doc_id = #{docId} AND is_deleted = 0")
     KbDoc findById(@Param("docId") String docId);
 
     /** 接入记录分页列表（#146z 契约行 {@code GET /api/v1/knowledge/ingest/documents}）。
@@ -64,7 +65,8 @@ public interface KbDocMapper {
             + " error_message, created_at, updated_at "
             + "FROM ecos_knowledge.kb_doc "
             + "<where>"
-            + "  <if test=\"status != null and status != ''\"> parse_status = #{status} </if>"
+            + "  is_deleted = 0"
+            + "  <if test=\"status != null and status != ''\"> AND parse_status = #{status} </if>"
             + "</where>"
             + "ORDER BY updated_at DESC, doc_id ASC "
             + "LIMIT #{limit} OFFSET #{offset}"
@@ -77,10 +79,20 @@ public interface KbDocMapper {
     @Select("<script>"
             + "SELECT COUNT(*) FROM ecos_knowledge.kb_doc "
             + "<where>"
-            + "  <if test=\"status != null and status != ''\"> parse_status = #{status} </if>"
+            + "  is_deleted = 0"
+            + "  <if test=\"status != null and status != ''\"> AND parse_status = #{status} </if>"
             + "</where>"
             + "</script>")
     long countByStatus(@Param("status") String status);
+
+    /** V394：软删文档行（is_deleted=1 + deleted_at；行保留可追溯）。 */
+    @Update("UPDATE ecos_knowledge.kb_doc SET is_deleted = 1, deleted_at = NOW(), updated_at = NOW() "
+            + "WHERE doc_id = #{docId} AND is_deleted = 0")
+    int softDelete(@Param("docId") String docId);
+
+    /** V394：删除文档全部分块（向量由 embedding 清理腿同批执行）。 */
+    @Delete("DELETE FROM ecos_knowledge.kb_doc_chunk WHERE doc_id = #{docId}")
+    int deleteChunksByDocId(@Param("docId") String docId);
 
     /**
      * 按知识库（{@code domain} 列）聚合的真实统计行（Context Builder KNOWLEDGE_BASE reader 用）。

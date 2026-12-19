@@ -22,6 +22,10 @@ public interface KnowledgeEmbeddingMapper {
     @Select("SELECT COUNT(*) FROM ecos_knowledge.knowledge_embedding")
     long count();
 
+    /** V394：删除某文档的全部向量行（文档软删时的向量清理腿）。 */
+    @Delete("DELETE FROM ecos_knowledge.knowledge_embedding WHERE document_id = #{documentId}")
+    int deleteByDocumentId(@Param("documentId") String documentId);
+
     /**
      * pgvector 余弦相似度 Top-K 检索（B4：走 pgvector 向量列 embedding_vec + HNSW 索引）。
      * 使用 pgvector {@code <=>} 运算符 (cosine distance)，相似度 = 1 - distance。

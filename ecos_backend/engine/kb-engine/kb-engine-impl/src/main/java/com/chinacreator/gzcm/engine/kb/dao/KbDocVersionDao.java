@@ -57,6 +57,19 @@ public class KbDocVersionDao extends JdbcTemplateDaoSupport {
         return n == null ? 0 : n;
     }
 
+    /** 当前版本的切块正文（按 chunk_index 升序；预览回放用）。 */
+    public List<Map<String, Object>> currentVersionChunks(String docId) {
+        // V394 前入库的文档可能无版本行：回落到 chunk 表自身的最大 doc_version，
+        // 避免对存量文档恒返回空（预览假空态）。
+        return jdbcTemplate.queryForList(
+                "SELECT chunk_index, content, char_start, char_end, doc_version "
+                        + "FROM ecos_knowledge.kb_doc_chunk WHERE doc_id = ? AND doc_version = COALESCE("
+                        + "  (SELECT MAX(v.version_no) FROM " + T + " v WHERE v.doc_id = ?),"
+                        + "  (SELECT MAX(c2.doc_version) FROM ecos_knowledge.kb_doc_chunk c2 WHERE c2.doc_id = ?)) "
+                        + "ORDER BY chunk_index ASC",
+                docId, docId, docId);
+    }
+
     /** 失效向量：向量所属 chunk 属于旧版本（doc_version &lt; 当前版本）。 */
     public List<Map<String, Object>> findStaleEmbeddings(String docId) {
         return jdbcTemplate.queryForList(

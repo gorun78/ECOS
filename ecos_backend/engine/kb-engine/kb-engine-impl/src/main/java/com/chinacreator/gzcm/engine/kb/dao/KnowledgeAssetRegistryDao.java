@@ -100,4 +100,51 @@ public class KnowledgeAssetRegistryDao extends JdbcTemplateDaoSupport {
                         + "ORDER BY version_no DESC LIMIT ?",
                 assetId, limit);
     }
+
+    // ── V394：注册表写入腿（此前 _version/_event 只有读面，无写入路径） ──
+
+    /** 读取当前版本号（资产不存在返回 -1）。 */
+    public int currentVersion(String assetId) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT current_version FROM " + schema + ".ecos_knowledge_asset "
+                        + "WHERE asset_id = ? AND is_deleted = 0", assetId);
+        if (rows.isEmpty()) {
+            return -1;
+        }
+        Object v = rows.get(0).get("current_version");
+        return v instanceof Number n ? n.intValue() : 1;
+    }
+
+    /** 写一条版本快照并递增资产 current_version（同一调用方事务内两步，禁分叉）。 */
+    public int insertVersionAndBump(String assetId, int versionNo, String snapshot, String changeNote,
+                                    String operatorId) {
+        jdbcTemplate.update(
+                "INSERT INTO " + schema + ".ecos_knowledge_asset_version "
+                        + "(asset_id, version_no, snapshot, change_note, operator_id, create_time) "
+                        + "VALUES (?, ?, ?, ?, ?, now())",
+                assetId, versionNo, snapshot, changeNote, operatorId);
+        return jdbcTemplate.update(
+                "UPDATE " + schema + ".ecos_knowledge_asset SET current_version = ?, update_time = now() "
+                        + "WHERE asset_id = ? AND is_deleted = 0",
+                versionNo, assetId);
+    }
+
+    /** 写一条生命周期事件（_event 写入腿）。 */
+    public int insertEvent(String eventId, String assetId, String assetType, String eventType,
+                           String fromStatus, String toStatus, String operatorId, String reason,
+                           int versionNo) {
+        return jdbcTemplate.update(
+                "INSERT INTO " + schema + ".ecos_knowledge_asset_event "
+                        + "(event_id, asset_id, asset_type, event_type, from_status, to_status, "
+                        + "operator_id, reason, version_no, event_time) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())",
+                eventId, assetId, assetType, eventType, fromStatus, toStatus, operatorId, reason, versionNo);
+    }
+
+    /** 生命周期迁移（资产行状态更新；调用方先行 get() 校验存在与合法迁移）。 */
+    public int updateLifecycle(String assetId, String toStatus) {
+        return jdbcTemplate.update(
+                "UPDATE " + schema + ".ecos_knowledge_asset SET lifecycle_status = ?, update_time = now() "
+                        + "WHERE asset_id = ? AND is_deleted = 0", toStatus, assetId);
+    }
 }

@@ -150,4 +150,48 @@ class KnowledgeDocVersionPgTest {
             cleanup(doc);
         }
     }
+
+    @Test
+    @EnabledIf("pgAvailable")
+    @DisplayName("正文回放：当前版本 chunk 按 chunk_index 升序拼接，旧版本正文不混入")
+    void docContentJoinsCurrentVersionChunks() {
+        String doc = newDocId();
+        try {
+            KnowledgeDocVersionService svc = service();
+            svc.registerNewVersion(doc, "obj/d.pdf", "d.pdf", "h1", "legal", "admin");
+            jdbc.update("INSERT INTO ecos_knowledge.kb_doc_chunk (id, doc_id, source, chunk_index, content, doc_version, created_at) "
+                    + "VALUES (?, ?, 'upload', 1, 'SECOND', 1, now())", doc + "-c2", doc);
+            jdbc.update("INSERT INTO ecos_knowledge.kb_doc_chunk (id, doc_id, source, chunk_index, content, doc_version, created_at) "
+                    + "VALUES (?, ?, 'upload', 0, 'FIRST', 1, now())", doc + "-c1", doc);
+            svc.registerNewVersion(doc, "obj/d-v2.pdf", "d.pdf", "h2", "legal", "admin");
+            jdbc.update("INSERT INTO ecos_knowledge.kb_doc_chunk (id, doc_id, source, chunk_index, content, doc_version, created_at) "
+                    + "VALUES (?, ?, 'upload', 0, 'V2-A', 2, now())", doc + "-c3", doc);
+
+            Map<String, Object> content = svc.docContent(doc);
+            assertEquals(2, ((Number) content.get("versionNo")).intValue());
+            assertEquals(1, ((Number) content.get("chunkCount")).intValue(), "旧版本 chunk 不混入正文");
+            assertEquals("V2-A", content.get("content"));
+        } finally {
+            cleanup(doc);
+        }
+    }
+
+    @Test
+    @EnabledIf("pgAvailable")
+    @DisplayName("正文回放：无版本行的存量文档回落 chunk 表最大版本，不返回假空")
+    void docContentFallsBackWithoutVersionRows() {
+        String doc = newDocId();
+        try {
+            jdbc.update("INSERT INTO ecos_knowledge.kb_doc_chunk (id, doc_id, source, chunk_index, content, doc_version, created_at) "
+                    + "VALUES (?, ?, 'upload', 0, 'LEGACY-BODY', 1, now())", doc + "-c1", doc);
+            jdbc.update("INSERT INTO ecos_knowledge.kb_doc_chunk (id, doc_id, source, chunk_index, content, doc_version, created_at) "
+                    + "VALUES (?, ?, 'upload', 1, '+MORE', 1, now())", doc + "-c2", doc);
+
+            Map<String, Object> content = service().docContent(doc);
+            assertEquals(2, ((Number) content.get("chunkCount")).intValue());
+            assertEquals("LEGACY-BODY\n\n+MORE", content.get("content"));
+        } finally {
+            cleanup(doc);
+        }
+    }
 }

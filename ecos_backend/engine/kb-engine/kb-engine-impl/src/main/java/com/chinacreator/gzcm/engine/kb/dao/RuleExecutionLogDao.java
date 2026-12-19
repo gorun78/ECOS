@@ -43,4 +43,19 @@ public class RuleExecutionLogDao extends JdbcTemplateDaoSupport {
                         + "WHERE rule_id = ? ORDER BY executed_at DESC LIMIT ?",
                 ruleId, cap);
     }
+
+    /**
+     * 按规则聚合执行统计（V394 规则中心详情抽屉用）。
+     * 每行：rule_id / exec_count / fired_count / avg_elapsed_ms / last_executed_at。
+     */
+    public List<Map<String, Object>> statsByRule(int limit) {
+        int cap = Math.min(Math.max(limit, 1), 500);
+        return jdbcTemplate.queryForList(
+                "SELECT rule_id, COUNT(*) AS exec_count, "
+                        + "SUM(CASE WHEN is_fired THEN 1 ELSE 0 END) AS fired_count, "
+                        + "ROUND(AVG(elapsed_ms)) AS avg_elapsed_ms, MAX(executed_at) AS last_executed_at "
+                        + "FROM " + schema + ".rule_execution_log "
+                        + "GROUP BY rule_id ORDER BY MAX(executed_at) DESC LIMIT ?",
+                cap);
+    }
 }

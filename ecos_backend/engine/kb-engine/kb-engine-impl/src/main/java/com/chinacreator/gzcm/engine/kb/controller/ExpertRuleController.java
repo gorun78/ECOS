@@ -67,6 +67,13 @@ public class ExpertRuleController {
         return ApiResponse.success(expertRuleService.listExecutions(ruleId, limit));
     }
 
+    /** V394：按规则聚合执行统计（次数/命中/平均耗时/最近执行），规则中心统一列表消费。 */
+    @GetMapping("/stats")
+    public ApiResponse<List<Map<String, Object>>> executionStats(
+            @RequestParam(defaultValue = "100") int limit) {
+        return ApiResponse.success(expertRuleService.executionStats(limit));
+    }
+
     @PostMapping("/batch-import")
     public ApiResponse<Map<String, Object>> batchImport(@RequestBody List<ExpertRule> rules) {
         int count = expertRuleService.batchImport(rules);

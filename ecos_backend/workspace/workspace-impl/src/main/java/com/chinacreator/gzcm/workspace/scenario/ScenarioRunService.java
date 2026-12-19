@@ -35,6 +35,13 @@ public class ScenarioRunService {
     private final DcchengClient dcchengClient;
     private final ScenarioService scenarioService;
     private final SandboxWriteGuard sandboxWriteGuard;
+    /** V394：运行成功自动生成认知资产草稿（可选注入，测试不装）。 */
+    private volatile CognitiveAutoDraftService autoDraftService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAutoDraftService(CognitiveAutoDraftService autoDraftService) {
+        this.autoDraftService = autoDraftService;
+    }
 
     public ScenarioRunService(WorkspaceDataDao dao, ObjectMapper objectMapper,
                               DcchengClient dcchengClient, ScenarioService scenarioService) {
@@ -192,6 +199,14 @@ public class ScenarioRunService {
         log.info("场景运行完成 runId={} scenario={} status={} runMode={} runTypes={} degraded={}",
                 runId, scenarioId, status, runMode, runTypes, degraded);
 
+        // V394：自动草稿开关（默认关闭，幂等；失败留痕不阻断）。取首个实际产出结果的运行类型。
+        CognitiveAutoDraftService draft = autoDraftService;
+        if (draft != null && !degraded && runMode != RunMode.SANDBOX) {
+            String draftType = pickDraftType(runTypes);
+            draft.maybeDraftFromRun(runId, scenarioId, draftType,
+                    "场景运行沉淀：" + scenarioId + " / " + draftType);
+        }
+
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("runId", runId);
         resp.put("scenarioId", scenarioId);
@@ -264,6 +279,16 @@ public class ScenarioRunService {
     }
 
     // ── 私有辅助 ──
+
+    /** 自动草稿 resultType：取运行类型序列中首个 sediment 支持的类别（固定优先级）。 */
+    private static String pickDraftType(List<String> runTypes) {
+        for (String t : List.of("DIAGNOSE", "FORECAST", "SIMULATE", "STRATEGY")) {
+            if (runTypes.contains(t)) {
+                return t;
+            }
+        }
+        return "ADVICE";
+    }
 
     private List<String> normalizeRunTypes(Map<String, Object> param) {
         Object raw = param == null ? null : param.get("runTypes");

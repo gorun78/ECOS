@@ -44,6 +44,9 @@ public class KbDocChunk {
     /** 关联向量行 ID（ecos_knowledge.knowledge_embedding.id），可空 */
     private String embeddingId;
 
+    /** 切块所属文档版本（V385；文档更新后旧版本分块保留可追踪） */
+    private Integer docVersion;
+
     /** 创建时间 */
     private LocalDateTime createdAt;
 

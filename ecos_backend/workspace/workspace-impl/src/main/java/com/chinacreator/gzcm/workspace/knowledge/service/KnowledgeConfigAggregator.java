@@ -52,6 +52,12 @@ public class KnowledgeConfigAggregator {
     private static final String[] SCOPES = {"knowledge", "cognitive", "all"};
     private static final String KNOWLEDGE_GROUP = "knowledge";
     private static final String COGNITIVE_GROUP = "cognitive-engine";
+    /** V394 存储段只读面：图谱/文件存储键所在分组 */
+    private static final String ONTOLOGY_GROUP = "ontology-engine";
+    private static final String STORAGE_GROUP = "storage";
+    /** 凭据类键后缀（password/secret/access_key/token/api-key）— 服务端过滤，禁进响应 */
+    private static final java.util.regex.Pattern CONFIG_CREDENTIAL_RE =
+            java.util.regex.Pattern.compile("(?i)(password|secret|access[_-]?key|token|api[_-]?key)");
 
     private final WorkspaceDataDao dao;
     /** kb settings 客户端（rootUri = dccheng 基址 + /api/v1，1500ms 短超时）。 */
@@ -88,16 +94,25 @@ public class KnowledgeConfigAggregator {
         }
         if (scope.equals("all")) {
             // 本地 sys_config 双重保险：远端单引擎不可用时仍有可见项
-            Map<String, String> local = fetchLocal(KNOWLEDGE_GROUP, COGNITIVE_GROUP);
+            // V394：并入 ontology-engine/storage 两组，供引擎配置页「存储配置」只读段回显
+            // （凭据类键由前端 CREDENTIAL_RE 掩码，读面自身不做过滤）
+            Map<String, String> local = fetchLocal(
+                    KNOWLEDGE_GROUP, COGNITIVE_GROUP, ONTOLOGY_GROUP, STORAGE_GROUP);
             mergeRemote(config, "cognitive", local, false);
             // 用本地覆盖（如果远端没拿到 _remote_failed，本地是兜底）；
             // 若远端拿到真值（非 _remote_failed），保留远端版本
             for (Map.Entry<String, String> e : local.entrySet()) {
+                if (CONFIG_CREDENTIAL_RE.matcher(e.getKey()).find()) {
+                    continue; // 凭据类键不进接口响应（密码/密钥明文禁回显）
+                }
                 if (!config.containsKey(e.getKey())) {
                     config.put(e.getKey(), e.getValue());
                 }
             }
         }
+        // 最终出口统一过滤：远端（ontology/cognitive settings 列表）也可能带凭据键（如
+        // ontology.graph.neo4j.password），只在本地循环过滤不够 —— 读面任何来源均禁回显。
+        config.keySet().removeIf(k -> CONFIG_CREDENTIAL_RE.matcher(k).find());
         vo.setConfig(config);
         vo.setCount(config.size());
         return vo;

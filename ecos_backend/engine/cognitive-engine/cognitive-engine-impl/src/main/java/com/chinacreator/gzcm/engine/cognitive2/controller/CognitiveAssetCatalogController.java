@@ -4,6 +4,7 @@ import com.chinacreator.gzcm.common.base.ApiResponse;
 import com.chinacreator.gzcm.engine.cognitive.api.CognitiveApiPaths;
 import com.chinacreator.gzcm.engine.cognitive2.dto.AssetProposalDTO;
 import com.chinacreator.gzcm.engine.cognitive2.service.asset.CognitiveAssetLifecycleService;
+import com.chinacreator.gzcm.engine.cognitive2.service.asset.CognitiveRunSedimentService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -41,9 +43,43 @@ import java.util.Map;
 public class CognitiveAssetCatalogController {
 
     private final CognitiveAssetLifecycleService lifecycleService;
+    private final CognitiveRunSedimentService runSedimentService;
 
-    public CognitiveAssetCatalogController(CognitiveAssetLifecycleService lifecycleService) {
+    public CognitiveAssetCatalogController(CognitiveAssetLifecycleService lifecycleService,
+                                           CognitiveRunSedimentService runSedimentService) {
         this.lifecycleService = lifecycleService;
+        this.runSedimentService = runSedimentService;
+    }
+
+    /**
+     * POST from-run（V394 知识工作台重组）：场景运行结果沉淀为认知资产草稿（DRAFT）。
+     *
+     * <p>幂等键 = sourceRunId + resultType（内部拼为 hypothesis_code=SED-{runId}-{type}）。
+     * 正文源仍在认知域 12 态机（DRAFT 首态），不落知识条目（C/K 互斥守护）。</p>
+     */
+    @PostMapping(CognitiveApiPaths.ASSETS_FROM_RUN_REL)
+    public ApiResponse<Map<String, Object>> sedimentFromRun(@RequestBody Map<String, Object> body) {
+        List<String> evidenceRefs = null;
+        Object rawRefs = body == null ? null : body.get("evidenceRefs");
+        if (rawRefs instanceof List<?> list) {
+            evidenceRefs = list.stream().filter(java.util.Objects::nonNull)
+                    .map(String::valueOf).toList();
+        }
+        return ApiResponse.success(runSedimentService.sediment(
+                str(body, "runId"),
+                str(body, "scenarioId"),
+                str(body, "resultType"),
+                str(body, "title"),
+                str(body, "summary"),
+                evidenceRefs));
+    }
+
+    private static String str(Map<String, Object> body, String key) {
+        if (body == null || body.get(key) == null) {
+            return null;
+        }
+        String v = String.valueOf(body.get(key));
+        return v.isBlank() ? null : v;
     }
 
     /** GET catalog（SUP-COG-01；只读、零 SQL）。*/

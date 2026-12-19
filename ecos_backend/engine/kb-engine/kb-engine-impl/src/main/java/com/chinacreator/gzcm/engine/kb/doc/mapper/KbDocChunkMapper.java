@@ -16,17 +16,18 @@ public interface KbDocChunkMapper {
 
     /**
      * 批量 upsert 分块（单条 SQL 多 VALUES，禁循环单条写库）。
-     * <p>按唯一键 {@code (doc_id, chunk_index)} 幂等，重复解析不产生重复行。
+     * <p>按唯一键 {@code (doc_id, doc_version, chunk_index)} 幂等（V388），
+     * 重解析不产生重复行；文档新版本可与旧版本同 chunk_index 共存。</p>
      */
     @Insert("<script>"
             + "INSERT INTO ecos_knowledge.kb_doc_chunk "
-            + "(id, doc_id, source, chunk_index, content, char_start, char_end, metadata, status, embedding_id, created_at, updated_at) "
+            + "(id, doc_id, source, chunk_index, doc_version, content, char_start, char_end, metadata, status, embedding_id, created_at, updated_at) "
             + "VALUES "
             + "<foreach collection='items' item='it' separator=','>"
-            + "(#{it.id}, #{it.docId}, #{it.source}, #{it.chunkIndex}, #{it.content}, "
+            + "(#{it.id}, #{it.docId}, #{it.source}, #{it.chunkIndex}, #{it.docVersion}, #{it.content}, "
             + " #{it.charStart}, #{it.charEnd}, CAST(#{it.metadata} AS jsonb), #{it.status}, #{it.embeddingId}, NOW(), NOW())"
             + "</foreach> "
-            + "ON CONFLICT (doc_id, chunk_index) DO UPDATE SET "
+            + "ON CONFLICT (doc_id, doc_version, chunk_index) DO UPDATE SET "
             + " id = EXCLUDED.id, content = EXCLUDED.content, char_start = EXCLUDED.char_start, "
             + " char_end = EXCLUDED.char_end, metadata = EXCLUDED.metadata, "
             + " status = EXCLUDED.status, embedding_id = EXCLUDED.embedding_id, updated_at = NOW()"

@@ -143,6 +143,15 @@ public class ScenarioQuestionRunService {
         this.eventStream = eventStream;
     }
 
+    /** V394：运行成功自动生成认知资产草稿（可选注入，单测不装即关闭）。 */
+    private volatile com.chinacreator.gzcm.workspace.scenario.CognitiveAutoDraftService autoDraftService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAutoDraftService(
+            com.chinacreator.gzcm.workspace.scenario.CognitiveAutoDraftService autoDraftService) {
+        this.autoDraftService = autoDraftService;
+    }
+
     private static String firstNonBlank(String... vals) {
         for (String v : vals) {
             if (v != null && !v.isBlank()) return v;
@@ -504,6 +513,12 @@ public class ScenarioQuestionRunService {
         // T-3.1（2026-12-01）：把本次运行的 step 轨迹逐条发布到事件流（seq 递增），
         // 末尾补一条 terminal 事件。事件流未装配（单测直构）时静默跳过，不影响运行结果。
         publishRunEvents(runId, trace, degraded);
+        // V394：运行成功自动生成认知资产草稿（开关默认关闭；幂等；失败留痕不阻断）
+        com.chinacreator.gzcm.workspace.scenario.CognitiveAutoDraftService draft = this.autoDraftService;
+        if (draft != null && !degraded) {
+            draft.maybeDraftFromRun(runId, scenarioId, "ADVICE",
+                    "场景问题运行沉淀：" + (question.length() > 60 ? question.substring(0, 60) : question));
+        }
         return out;
     }
 

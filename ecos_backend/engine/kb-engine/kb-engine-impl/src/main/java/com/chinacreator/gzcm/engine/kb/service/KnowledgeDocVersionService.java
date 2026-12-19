@@ -52,4 +52,34 @@ public class KnowledgeDocVersionService {
         out.put("items", stale);
         return out;
     }
+
+    /**
+     * 当前版本文档正文（切块按 chunk_index 升序拼接，供 Wiki 预览回放）。
+     *
+     * @return {docId, versionNo, chunkCount, content}；无任何切块时 content 为空串、
+     *         chunkCount=0（调用方据此渲染「尚未解析出正文」而非编造内容）
+     */
+    public Map<String, Object> docContent(String docId) {
+        List<Map<String, Object>> chunks = dao.currentVersionChunks(docId);
+        StringBuilder sb = new StringBuilder();
+        Object version = null;
+        for (Map<String, Object> c : chunks) {
+            if (version == null) {
+                version = c.get("doc_version");
+            }
+            Object text = c.get("content");
+            if (text != null) {
+                if (sb.length() > 0) {
+                    sb.append("\n\n");
+                }
+                sb.append(text);
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("docId", docId);
+        out.put("versionNo", version == null ? dao.currentVersionNo(docId) : version);
+        out.put("chunkCount", chunks.size());
+        out.put("content", sb.toString());
+        return out;
+    }
 }

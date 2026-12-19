@@ -75,6 +75,22 @@ public class KnowledgeDocVersionController {
         }
     }
 
+    /**
+     * 当前版本文档正文（V394 补接：Wiki 预览正文源）。
+     *
+     * <p>数据源 = {@code kb_doc_chunk} 当前版本切块拼接（解析管道产物，非再次调用解析器）。
+     * 无切块 ⇒ content 空串 + chunkCount=0，调用方按「尚未解析出正文」渲染，禁编造。</p>
+     */
+    @GetMapping("/{docId}/content")
+    public ApiResponse<Map<String, Object>> content(@PathVariable String docId) {
+        try {
+            return ApiResponse.success(service.docContent(docId));
+        } catch (Exception e) {
+            log.error("文档正文读取失败: docId={}, {}", docId, e.getMessage(), e);
+            return ApiResponse.internalError("文档正文读取失败");
+        }
+    }
+
     private static String str(Object v) {
         return v == null ? null : String.valueOf(v);
     }

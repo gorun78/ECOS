@@ -54,7 +54,11 @@ class KnowledgeDocIngestUploadGateTest {
                 .thenReturn(64);
         return new KnowledgeDocIngestService(kbDocMapper,
                 null, null, chunkSplitter, null,
-                minio, null, "", 512, 64, ALLOWED, maxSizeMb);
+                minio, null,
+                // V394：docVersionService / embeddingMapper / assetRegistryService 三枚新增依赖
+                // （版本登记走 registerDocVersionQuietly 的 catch 兜底，null 安全）
+                null, null, null,
+                "", 512, 64, ALLOWED, maxSizeMb);
     }
 
     private static MultipartFile file(String name, String contentType, int bytes) {

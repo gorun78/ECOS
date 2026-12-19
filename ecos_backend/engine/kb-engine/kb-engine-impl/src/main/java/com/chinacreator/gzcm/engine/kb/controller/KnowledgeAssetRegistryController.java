@@ -140,6 +140,38 @@ public class KnowledgeAssetRegistryController {
         }
     }
 
+    /** V394：记录资产版本快照（版本号 +1，旧版本保留）。 */
+    @PostMapping("/assets/{assetId}/versions")
+    public ApiResponse<Map<String, Object>> recordVersion(
+            @PathVariable String assetId,
+            @RequestBody Map<String, Object> body) {
+        try {
+            return ApiResponse.success(registryService.recordVersion(assetId,
+                    str(body, "snapshot"), str(body, "changeNote"), str(body, "operatorId")));
+        } catch (ValidationException e) {
+            return ApiResponse.badRequest(e.getMessage());
+        } catch (Exception e) {
+            log.error("版本记录失败: {}", e.getMessage(), e);
+            return ApiResponse.internalError("版本记录失败");
+        }
+    }
+
+    /** V394：资产生命周期迁移（写 _event 留痕 + 更新状态）。 */
+    @PostMapping("/assets/{assetId}/transition")
+    public ApiResponse<Map<String, Object>> transition(
+            @PathVariable String assetId,
+            @RequestBody Map<String, Object> body) {
+        try {
+            return ApiResponse.success(registryService.transition(assetId,
+                    str(body, "toStatus"), str(body, "reason"), str(body, "operatorId")));
+        } catch (ValidationException e) {
+            return ApiResponse.badRequest(e.getMessage());
+        } catch (Exception e) {
+            log.error("生命周期迁移失败: {}", e.getMessage(), e);
+            return ApiResponse.internalError("迁移失败");
+        }
+    }
+
     private static String str(Map<String, Object> body, String key) {
         if (body == null || body.get(key) == null) {
             return null;

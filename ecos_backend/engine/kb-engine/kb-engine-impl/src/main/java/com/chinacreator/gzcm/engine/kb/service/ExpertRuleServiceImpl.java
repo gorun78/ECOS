@@ -30,6 +30,8 @@ public class ExpertRuleServiceImpl implements ExpertRuleService {
     private final ExpertRuleMapper ruleMapper;
     private final RuleConditionEvaluator conditionEvaluator;
     private final RuleExecutionLogDao executionLogDao;
+    /** V394：创建后自动登记资产目录（可选注入，单测不装）。 */
+    private KnowledgeAssetRegistryService assetRegistry;
 
     public ExpertRuleServiceImpl(ExpertRuleMapper ruleMapper,
                                  RuleConditionEvaluator conditionEvaluator,
@@ -37,6 +39,11 @@ public class ExpertRuleServiceImpl implements ExpertRuleService {
         this.ruleMapper = ruleMapper;
         this.conditionEvaluator = conditionEvaluator;
         this.executionLogDao = executionLogDao;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAssetRegistry(KnowledgeAssetRegistryService assetRegistry) {
+        this.assetRegistry = assetRegistry;
     }
 
     @Override
@@ -57,7 +64,15 @@ public class ExpertRuleServiceImpl implements ExpertRuleService {
         rule.setUpdatedAt(System.currentTimeMillis());
         ruleMapper.insert(rule);
         log.info("Created expert rule: {} [{}]", rule.getId(), rule.getName());
+        if (assetRegistry != null) {
+            assetRegistry.autoRegisterQuietly("RULE", rule.getName(),
+                    blankDomain(rule.getDomain()), "RULE", rule.getId());
+        }
         return rule;
+    }
+
+    private static String blankDomain(String domain) {
+        return domain == null || domain.isBlank() ? "default" : domain;
     }
 
     @Override
@@ -172,6 +187,11 @@ public class ExpertRuleServiceImpl implements ExpertRuleService {
     @Override
     public List<Map<String, Object>> listExecutions(String ruleId, int limit) {
         return executionLogDao.listByRule(ruleId, limit);
+    }
+
+    @Override
+    public List<Map<String, Object>> executionStats(int limit) {
+        return executionLogDao.statsByRule(limit);
     }
 
     /** 创建/更新/导入前置校验：表达式必须可解析（非法表达式拒绝入库存假规则）。 */

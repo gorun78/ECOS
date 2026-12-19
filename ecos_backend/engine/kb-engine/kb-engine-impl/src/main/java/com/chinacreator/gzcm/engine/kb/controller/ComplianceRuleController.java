@@ -30,10 +30,19 @@ public class ComplianceRuleController {
 
     private final ComplianceRuleVersionService complianceRuleVersionService;
 
+    /** V394：创建后自动登记资产目录（可选注入）。 */
+    private com.chinacreator.gzcm.engine.kb.service.KnowledgeAssetRegistryService assetRegistry;
+
     public ComplianceRuleController(ComplianceRuleMapper complianceRuleMapper,
                                     ComplianceRuleVersionService complianceRuleVersionService) {
         this.complianceRuleMapper = complianceRuleMapper;
         this.complianceRuleVersionService = complianceRuleVersionService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAssetRegistry(
+            com.chinacreator.gzcm.engine.kb.service.KnowledgeAssetRegistryService assetRegistry) {
+        this.assetRegistry = assetRegistry;
     }
 
     // ── GET / — 查询所有规则 ──────────────────────
@@ -72,6 +81,10 @@ public class ComplianceRuleController {
 
         complianceRuleMapper.insert(rule);
         log.info("Created compliance rule: id={}, name={}", rule.getId(), rule.getName());
+        if (assetRegistry != null) {
+            String dom = rule.getDomain() == null || rule.getDomain().isBlank() ? "default" : rule.getDomain();
+            assetRegistry.autoRegisterQuietly("RULE", rule.getName(), dom, "RULE", rule.getId());
+        }
         return ApiResponse.success(rule);
     }
 

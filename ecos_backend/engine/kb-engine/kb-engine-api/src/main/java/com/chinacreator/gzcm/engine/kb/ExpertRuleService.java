@@ -24,5 +24,10 @@ public interface ExpertRuleService {
         return List.of();
     }
 
+    /** V394（只增不改）：按规则聚合执行统计（次数/命中/平均耗时/最近执行），规则中心详情抽屉消费。 */
+    default List<Map<String, Object>> executionStats(int limit) {
+        return List.of();
+    }
+
     int batchImport(List<ExpertRule> rules);
 }

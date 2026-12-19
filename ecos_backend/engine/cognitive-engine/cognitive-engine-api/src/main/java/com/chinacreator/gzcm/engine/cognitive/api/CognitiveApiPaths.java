@@ -94,6 +94,10 @@ public final class CognitiveApiPaths {
     /** §8.4 认知资产受控状态迁移（治理操作者通道；非法迁移 ⇒ 409 ECOS-COG-409S 原行不变）。 */
     public static final String ASSETS_TRANSITION = COGNITIVE + "/assets/{" + PARAM_ASSET_ID + "}/transitions";
 
+    /** V394（知识工作台重组）：场景运行结果沉淀为认知资产草稿（幂等 sourceRunId+resultType）。 */
+    public static final String ASSETS_FROM_RUN = COGNITIVE + "/assets/from-run";
+    public static final String ASSETS_FROM_RUN_REL = "/assets/from-run";
+
     // ── SUP-D 修补（2026-10-11，只追加本段，上方行零改写）──
 
     /**

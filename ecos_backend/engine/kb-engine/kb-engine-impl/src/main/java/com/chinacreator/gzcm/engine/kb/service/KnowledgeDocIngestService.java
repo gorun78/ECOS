@@ -14,6 +14,7 @@ import com.chinacreator.gzcm.engine.kb.dto.DatalakeUnstructuredRegisterRequest;
 import com.chinacreator.gzcm.engine.kb.dto.KnowledgeDocIngestResultVO;
 import com.chinacreator.gzcm.engine.kb.dto.KnowledgeVectorWriteItem;
 import com.chinacreator.gzcm.engine.kb.dto.KnowledgeVectorWriteResultVO;
+import com.chinacreator.gzcm.engine.kb.repository.KnowledgeEmbeddingMapper;
 import com.chinacreator.gzcm.engine.kb.support.KbAuditEventPublisher;
 import com.chinacreator.gzcm.engine.kb.support.KbErrorCodes;
 import com.chinacreator.gzcm.runtime.access.document.DocumentChunk;
@@ -108,6 +109,12 @@ public class KnowledgeDocIngestService {
     private final KnowledgeVectorWriteService vectorWriteService;
     private final MinioStorageService minioStorageService;
     private final RestTemplate restTemplate;
+    /** 文档版本登记（V394 批次：重上传/重解析生成新版本，旧版本退位）。 */
+    private final KnowledgeDocVersionService docVersionService;
+    /** 向量行清理腿（V394 软删：文档删除同批清理其向量）。 */
+    private final KnowledgeEmbeddingMapper embeddingMapper;
+    /** 资产注册表（V394：ingest 完成自动登记 DOCUMENT，失败不阻断主链）。 */
+    private final KnowledgeAssetRegistryService assetRegistryService;
     /** data-engine 跨引擎取数 base URL 覆写（可覆写显式配置，默认空 = 走 resolver；F02-15 ①）。 */
     private final String datanetBaseUrlOverride;
     private final int defaultChunkSize;
@@ -132,6 +139,9 @@ public class KnowledgeDocIngestService {
                                      KnowledgeVectorWriteService vectorWriteService,
                                      MinioStorageService minioStorageService,
                                      RestTemplate restTemplate,
+                                     KnowledgeDocVersionService docVersionService,
+                                     KnowledgeEmbeddingMapper embeddingMapper,
+                                     KnowledgeAssetRegistryService assetRegistryService,
                                      @Value("${ecos.route.datanet-base-url:}") String datanetBaseUrlOverride,
                                      @Value("${ecos.kb.doc.chunk-size:512}") int defaultChunkSize,
                                      @Value("${ecos.kb.doc.chunk-overlap:64}") int defaultChunkOverlap,
@@ -155,6 +165,9 @@ public class KnowledgeDocIngestService {
         this.vectorWriteService = vectorWriteService;
         this.minioStorageService = minioStorageService;
         this.restTemplate = restTemplate;
+        this.docVersionService = docVersionService;
+        this.embeddingMapper = embeddingMapper;
+        this.assetRegistryService = assetRegistryService;
         this.datanetBaseUrlOverride = datanetBaseUrlOverride;
         this.defaultChunkSize = defaultChunkSize;
         this.defaultChunkOverlap = defaultChunkOverlap;
@@ -346,6 +359,36 @@ public class KnowledgeDocIngestService {
         return UUID.randomUUID().toString().replace("-", "");
     }
 
+    /**
+     * V394：软删文档（删除 = 软删 kb_doc 行 + 删分块 + 删向量，行保留可追溯）。
+     *
+     * <p>顺序：先软删主行（0 行受影响 ⇒ 404 语义由控制器判）→ 删分块 → 删向量。
+     * 后两步失败只 warn 不回头（主行已软删，列表/检索面已不可见；残留通过
+     * staleEmbeddings 端点可观测）。审计事件同批发布。</p>
+     *
+     * @return true=本次软删成功；false=文档不存在或已删除
+     */
+    public boolean softDeleteDocument(String docId) {
+        if (docId == null || docId.isBlank()) {
+            throw new ValidationException("docId", "docId 不能为空");
+        }
+        int affected = kbDocMapper.softDelete(docId.trim());
+        if (affected == 0) {
+            return false;
+        }
+        try {
+            int chunks = kbDocMapper.deleteChunksByDocId(docId.trim());
+            int vectors = embeddingMapper.deleteByDocumentId(docId.trim());
+            emitAudit("kb_doc_delete", "docId=" + docId + " chunks=" + chunks + " vectors=" + vectors);
+            log.info("文档软删完成: docId={}, chunks={}, vectors={}", docId, chunks, vectors);
+        } catch (Exception e) {
+            log.warn("文档软删后清理失败（主行已软删，残留可经 stale 端点观测）: docId={}, err={}",
+                    docId, e.getMessage());
+            emitAudit("kb_doc_delete_partial", "docId=" + docId + " err=" + e.getMessage());
+        }
+        return true;
+    }
+
     /** 上传载体（三条腿之间传递的不可变参数组）。 */
     public record IngestUpload(String docId, String source, String objectKey, String fileName,
                                String contentType, long sizeBytes, int chunkSize, int chunkOverlap) {
@@ -372,6 +415,10 @@ public class KnowledgeDocIngestService {
                     upload.sizeBytes(), upload.contentType());
             result.setOriginalRegistered(true);
 
+            // 2.5) 文档版本登记（V394 批次：重上传/重解析生成新版本，旧版本退位；
+            //      content_hash 失败不阻断——版本登记本身绝不允许影响解析主链）
+            int docVersion = registerDocVersionQuietly(upload, bytes);
+
             // 3) 解析
             updateStatus(upload.docId(), STATUS_PARSING, null, null, null);
             tempFile = Files.createTempFile("ecos-kb-doc-", "-" + upload.fileName());
@@ -379,11 +426,11 @@ public class KnowledgeDocIngestService {
             DocumentParseResult parseResult = documentParserService.parse(tempFile);
             String text = parseResult.text() == null ? "" : parseResult.text();
 
-            // 4) 抽块（状态 extracting）
+            // 4) 抽块（状态 extracting）；切块携带版本号（V385/V388 版本分离）
             updateStatus(upload.docId(), STATUS_EXTRACTING, null, null, null);
             List<KbDocChunk> chunks = toKbChunks(
                     documentChunkSplitter.split(text, upload.chunkSize(), upload.chunkOverlap()),
-                    upload.docId(), upload.source());
+                    upload.docId(), upload.source(), docVersion);
             if (!chunks.isEmpty()) {
                 kbDocChunkMapper.batchUpsert(chunks);
             }
@@ -400,6 +447,9 @@ public class KnowledgeDocIngestService {
             updateStatus(upload.docId(), STATUS_DONE, chunks.size(), PARSED_TEXT_SOURCE_PATH, null);
             result.setParseStatus(STATUS_DONE);
             result.setChunkCount(chunks.size());
+            // 8) 资产注册表自动登记（V394；幂等 + 失败不阻断主链）
+            assetRegistryService.autoRegisterQuietly("DOCUMENT", upload.fileName(), upload.source(),
+                    "DOCUMENT", upload.docId());
             return new StagesOutcome(chunks.size(), System.currentTimeMillis() - startedAt);
         } finally {
             deleteQuietly(tempFile);
@@ -517,7 +567,7 @@ public class KnowledgeDocIngestService {
      * <p>切分逻辑唯一实现在 {@link DocumentChunkSplitter}（B6-2 上移），本方法只做字段映射，
      * 不再自带切分算法（避免两处实现漂移，铁律 §2.5-6）。
      */
-    private List<KbDocChunk> toKbChunks(List<DocumentChunk> source, String docId, String sourceTag) {
+    private List<KbDocChunk> toKbChunks(List<DocumentChunk> source, String docId, String sourceTag, int docVersion) {
         List<KbDocChunk> chunks = new ArrayList<>(source.size());
         for (DocumentChunk chunk : source) {
             KbDocChunk entity = new KbDocChunk();
@@ -525,6 +575,7 @@ public class KnowledgeDocIngestService {
             entity.setDocId(docId);
             entity.setSource(sourceTag);
             entity.setChunkIndex(chunk.chunkIndex());
+            entity.setDocVersion(docVersion);
             entity.setContent(chunk.content());
             entity.setCharStart(chunk.charStart());
             entity.setCharEnd(chunk.charEnd());
@@ -534,6 +585,39 @@ public class KnowledgeDocIngestService {
             chunks.add(entity);
         }
         return chunks;
+    }
+
+    /**
+     * 文档版本登记（V394 批次）：每次 ingest/重解析生成新版本行，旧版本 is_current 退位。
+     * <p>失败不阻断解析主链（版本登记是追溯增强，非解析前置）；返回当前版本号供切块携带。
+     * 若登记失败，按版本 1 处理（与 V385 列默认值对齐）。</p>
+     */
+    private int registerDocVersionQuietly(IngestUpload upload, byte[] bytes) {
+        try {
+            String contentHash = sha256Hex(bytes);
+            Map<String, Object> reg = docVersionService.registerNewVersion(
+                    upload.docId(), upload.objectKey(), upload.fileName(), contentHash,
+                    null, null);
+            Object cur = reg.get("currentVersion");
+            return cur instanceof Number n ? n.intValue() : 1;
+        } catch (Exception e) {
+            log.warn("文档版本登记失败（不阻断解析）: docId={}, err={}", upload.docId(), e.getMessage());
+            return 1;
+        }
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(bytes);
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                sb.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** 与 KnowledgeVectorWriteService 确定性主键同构（docId#chunkIndex → UUID），便于回填 embedding_id。 */

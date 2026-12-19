@@ -138,6 +138,22 @@ class KnowledgeConfigAggregatorCredentialRelayTest {
     }
 
     @Test
+    @DisplayName("读面出口过滤：远端 settings 带凭据键（neo4j.password 等）也必须被剥掉，禁明文回显")
+    void credentialKeysAreStrippedFromMergedOutput() {
+        stubOk(kbRest, List.of(
+                Map.of("config_key", "ontology.graph.neo4j.password", "config_value", "neo4j123"),
+                Map.of("config_key", "storage.minio.secret_key", "config_value", "minio-secret"),
+                Map.of("config_key", "extract.max_pages", "config_value", "200")));
+        KnowledgeEngineConfigVO vo = aggregator.read("knowledge");
+
+        assertFalse(vo.getConfig().containsKey("ontology.graph.neo4j.password"),
+                "远端来源的凭据键同样禁回显（2026-12-18 live 实测泄漏 neo4j123 的回归门）");
+        assertFalse(vo.getConfig().containsKey("storage.minio.secret_key"));
+        assertEquals("200", vo.getConfig().get("extract.max_pages"), "非凭据键不受影响");
+        assertEquals(1, vo.getCount(), "count 与实际回显条目一致");
+    }
+
+    @Test
     @DisplayName("类内无第二套取头实现（D-B4-61 口径：只经单源中继）")
     void noDuplicateCredentialImplementation() throws Exception {
         String src = new String(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(
