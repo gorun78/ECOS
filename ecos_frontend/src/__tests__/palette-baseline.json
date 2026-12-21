@@ -40,7 +40,7 @@
   "pages/object-explorer/InstanceDetailPanel.tsx": 17,
   "pages/scenario/ReplayTab.tsx": 17,
   "pages/knowledge/tabs/RagTab.tsx": 16,
-  "components/ontology-workbench/modals/TermSearchModal.tsx": 16,
+  "components/ontology-workbench/modals/TermSearchModal.tsx": 0,
   "components/ontology-workbench/OntologyDomainPanel.tsx": 16,
   "components/ontology/sidebar/domainColors.ts": 16,
   "pages/business-workbench/sidebar/domainColors.ts": 16,

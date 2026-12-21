@@ -20,6 +20,7 @@ import { fetchTerms } from "../../../services/glossary";
 import { useTheme } from "../../ThemeContext";
 import { useLanguage } from "../../LanguageContext";
 import type { GlossaryTerm, GlossaryFilter } from "../../../types/workbench";
+import { termStatusClass } from "../panels/glossaryTermDisplay";
 
 // ── 状态选项 ──────────────────────────────────────────────────
 
@@ -30,14 +31,6 @@ const STATUS_OPTIONS: { value: string; key: string }[] = [
   { value: "DEPRECATED", key: "ow.term.status.deprecated" },
   { value: "ARCHIVED", key: "ow.term.status.archived" },
 ];
-
-const STATUS_COLORS: Record<string, string> = {
-  active: "bg-emerald-500/15 text-emerald-400 border-emerald-500/20",
-  PUBLISHED: "bg-emerald-500/15 text-emerald-400 border-emerald-500/20",
-  DRAFT: "bg-amber-500/15 text-amber-400 border-amber-500/20",
-  DEPRECATED: "bg-red-500/15 text-red-400 border-red-500/20",
-  ARCHIVED: "bg-slate-500/15 text-slate-400 border-slate-500/20",
-};
 
 function getStatusLabel(status: string): string {
   const key: Record<string, string> = {
@@ -198,24 +191,25 @@ export default function TermSearchModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
+      className={`fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm ${styles.overlayBg}`}
       onKeyDown={handleKeyDown}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className="bg-[#1a1f2e] rounded-xl shadow-2xl w-full max-w-[520px] mx-4 border border-[#2a3040]
-        animate-in zoom-in-95 duration-200 max-h-[85vh] flex flex-col"
+        className={`rounded-xl shadow-2xl w-full max-w-[520px] mx-4 border
+          animate-in zoom-in-95 duration-200 max-h-[85vh] flex flex-col
+          ${styles.cardBg} ${styles.cardBorder}`}
       >
         {/* ── 标题栏 ── */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#2a3040] shrink-0">
+        <div className={`flex items-center justify-between px-5 py-4 border-b shrink-0 ${styles.cardBorder}`}>
           <div className="flex items-center gap-2.5">
-            <div className="p-1.5 rounded-lg bg-indigo-500/10">
-              <BookOpen size={16} className="text-indigo-400" />
+            <div className={`p-1.5 rounded-lg ${styles.badgeBg}`}>
+              <BookOpen size={16} className={styles.accentText} />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-white">{t("ow.term.title", "关联术语")}</h3>
+              <h3 className={`text-sm font-semibold ${styles.cardText}`}>{t("ow.term.title", "关联术语")}</h3>
               <p className={`text-[10px] ${styles.muted}`}>
                 {t("ow.term.subtitle", "从术语库中选择术语进行关联")}
               </p>
@@ -223,14 +217,14 @@ export default function TermSearchModal({
           </div>
           <button type="button"
             onClick={onClose}
-            className={`p-1.5 rounded-lg hover:bg-white/5 ${styles.cardTextMuted} hover:${styles.cardText} transition`}
+            className={`p-1.5 rounded-lg ${styles.cardTextMuted} hover:${styles.cardText} ${styles.sidebarHoverBg} transition`}
           >
             <X size={16} />
           </button>
         </div>
 
         {/* ── 搜索与筛选栏 ── */}
-        <div className="px-5 py-3 border-b border-[#2a3040] shrink-0 space-y-2">
+        <div className={`px-5 py-3 border-b shrink-0 space-y-2 ${styles.cardBorder}`}>
           {/* 搜索框 */}
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
@@ -242,18 +236,17 @@ export default function TermSearchModal({
                 value={searchKeyword}
                 onChange={(e) => setSearchKeyword(e.target.value)}
                 placeholder={t("ow.term.searchPlaceholder", "搜索术语名称或编码...")}
-                className="w-full bg-[#0b0e14] border border-[#2a3040] rounded-lg pl-9 pr-3 py-2
-                  text-xs text-white placeholder:${styles.muted}
-                  focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/30
-                  transition"
+                className={`w-full rounded-lg pl-9 pr-3 py-2 text-xs transition
+                  ${styles.inputBg} ${styles.inputBorder} ${styles.inputText} ${styles.placeholderText}
+                  border focus:outline-none ${styles.accentRing} focus:ring-1`}
               />
             </div>
             <button type="button"
               onClick={() => setShowFilters(!showFilters)}
               className={`p-2 rounded-lg border transition ${
                 showFilters
-                  ? "bg-indigo-500/15 border-indigo-500/30 text-indigo-400"
-                  : `bg-[#0b0e14] border-[#2a3040] ${styles.muted} hover:${styles.cardText}`
+                  ? `${styles.badgeBg} ${styles.accentBorder} ${styles.accentText}`
+                  : `${styles.inputBg} ${styles.cardBorder} ${styles.muted} hover:${styles.cardText}`
               }`}
               title={t("ow.term.filter", "筛选")}
             >
@@ -272,9 +265,9 @@ export default function TermSearchModal({
                 <select
                   value={domainFilter}
                   onChange={(e) => setDomainFilter(e.target.value)}
-                  className="w-full bg-[#0b0e14] border border-[#2a3040] rounded-lg px-2.5 py-1.5
-                    text-xs ${styles.cardText}
-                    focus:outline-none focus:border-indigo-500/50 transition"
+                  className={`w-full rounded-lg px-2.5 py-1.5 text-xs border
+                    ${styles.inputBg} ${styles.inputBorder} ${styles.inputText}
+                    focus:outline-none ${styles.accentRing} focus:ring-1 transition`}
                 >
                   <option value="">{t("ow.term.domain.all", "全部域")}</option>
                   {domainOptions.map((d) => (
@@ -293,9 +286,9 @@ export default function TermSearchModal({
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="w-full bg-[#0b0e14] border border-[#2a3040] rounded-lg px-2.5 py-1.5
-                    text-xs ${styles.cardText}
-                    focus:outline-none focus:border-indigo-500/50 transition"
+                  className={`w-full rounded-lg px-2.5 py-1.5 text-xs border
+                    ${styles.inputBg} ${styles.inputBorder} ${styles.inputText}
+                    focus:outline-none ${styles.accentRing} focus:ring-1 transition`}
                 >
                   {STATUS_OPTIONS.map((s) => (
                     <option key={s.value} value={s.value}>
@@ -317,10 +310,10 @@ export default function TermSearchModal({
             </div>
           ) : error ? (
             <div className={`flex flex-col items-center justify-center py-12 ${styles.muted}`}>
-              <p className="text-xs text-red-400">{error}</p>
+              <p className={`text-xs ${styles.dangerText}`}>{error}</p>
               <button type="button"
                 onClick={loadTerms}
-                className="mt-2 text-[10px] text-indigo-400 hover:text-indigo-300 transition"
+                className={`mt-2 text-[10px] ${styles.accentText} transition`}
               >
                 {t("ow.term.retry", "点击重试")}
               </button>
@@ -342,9 +335,7 @@ export default function TermSearchModal({
               {filteredTerms.map((term) => {
                 const isSelected = selectedIds.has(term.id);
                 const isBound = alreadyBoundIds?.has(term.id);
-                const statusColor =
-                  STATUS_COLORS[term.status] ||
-                  `${styles.badgeBg} ${styles.cardTextMuted} ${styles.cardBorder}`;
+                const statusColor = termStatusClass(term.status, styles);
 
                 return (
                   <label
@@ -352,20 +343,20 @@ export default function TermSearchModal({
                     onClick={() => toggleTerm(term.id)}
                     className={`flex items-center gap-3 px-3 py-2.5 rounded-lg border cursor-pointer transition ${
                       isSelected
-                        ? "border-indigo-500/40 bg-indigo-500/10"
-                        : "border-[#1E293B] hover:border-[#2a3040] bg-transparent hover:bg-white/[0.02]"
+                        ? `${styles.accentBorder} ${styles.badgeBg}`
+                        : `${styles.cardBorder} ${styles.sidebarHoverBg}`
                     } ${isBound ? "opacity-60" : ""}`}
                   >
                     {/* 复选框 */}
                     <div
                       className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 transition ${
                         isSelected || isBound
-                          ? "bg-indigo-600 border-indigo-600"
-                          : "border-[#2a3040] bg-[#0b0e14]"
+                          ? `${styles.accentBg} ${styles.accentBorder}`
+                          : `${styles.inputBorder} ${styles.inputBg}`
                       }`}
                     >
                       {(isSelected || isBound) && (
-                        <Check size={10} className="text-white" />
+                        <Check size={10} className={styles.accentSolidText} />
                       )}
                     </div>
 
@@ -402,7 +393,7 @@ export default function TermSearchModal({
         </div>
 
         {/* ── 底部操作栏 ── */}
-        <div className="flex items-center justify-between px-5 py-3 border-t border-[#2a3040] shrink-0">
+        <div className={`flex items-center justify-between px-5 py-3 border-t shrink-0 ${styles.cardBorder}`}>
           {/* 选中计数 */}
           <span className={`text-[10px] ${styles.muted}`}>
             {alreadyBoundIds
@@ -419,8 +410,8 @@ export default function TermSearchModal({
             <button
               type="button"
               onClick={onClose}
-              className={`px-4 py-2 rounded-lg text-xs font-medium ${styles.sidebarText}
-                bg-[#2a3040] hover:bg-[#3a4050] transition`}
+              className={`px-4 py-2 rounded-lg text-xs font-medium border transition
+                ${styles.cardBorder} ${styles.sidebarHoverBg} ${styles.cardText}`}
             >
               {t("common.cancel", "取消")}
             </button>
@@ -428,10 +419,9 @@ export default function TermSearchModal({
               type="button"
               onClick={handleConfirm}
               disabled={loading}
-              className="px-5 py-2 rounded-lg text-xs font-semibold text-white
-                bg-indigo-600 hover:bg-indigo-500
-                disabled:opacity-40 disabled:cursor-not-allowed
-                transition flex items-center gap-2"
+              className={`px-5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-2
+                ${styles.accentBg} ${styles.accentHover} ${styles.accentSolidText}
+                disabled:opacity-40 disabled:cursor-not-allowed`}
             >
               {loading && <Loader2 size={13} className="animate-spin" />}
               {t("ow.term.confirm", "确认关联")}
