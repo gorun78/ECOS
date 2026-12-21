@@ -1158,7 +1158,7 @@
   "ow.term.retry": "Click to retry",
   "ow.term.empty.noMatch": "No matching results",
   "ow.term.empty.noTerms": "No terms yet",
-  "ow.term.empty.tryOther": "Try other keywords",
+  "ow.term.empty.adjustFilters": "Try adjusting filters",
   "ow.term.empty.addHint": "Please add terms on the glossary page",
   "ow.term.bound": "Linked",
   "ow.term.count": "{bound} linked · {n} new",

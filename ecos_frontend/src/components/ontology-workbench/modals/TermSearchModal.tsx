@@ -76,7 +76,9 @@ export default function TermSearchModal({
   // ── 筛选状态 ─────────────────────────────────────────────────
   const [searchKeyword, setSearchKeyword] = useState("");
   const [domainFilter, setDomainFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("PUBLISHED");
+  // 默认「全部状态」：后端新建词条强制 DRAFT，若默认按 PUBLISHED 过滤，
+  // 草稿词条会被隐藏的筛选条件全部吞掉，表现为「未接通术语库」
+  const [statusFilter, setStatusFilter] = useState("");
   const [showFilters, setShowFilters] = useState(false);
 
   // ── 选中状态 ─────────────────────────────────────────────────
@@ -122,7 +124,7 @@ export default function TermSearchModal({
     if (open) {
       setSearchKeyword("");
       setDomainFilter("");
-      setStatusFilter("PUBLISHED");
+      setStatusFilter("");
       setShowFilters(false);
       setError("");
 
@@ -146,6 +148,10 @@ export default function TermSearchModal({
         (t.code && t.code.toLowerCase().includes(kw))
     );
   }, [allTerms, searchKeyword]);
+
+  /** 是否存在生效的筛选条件（决定空态文案：筛选无结果 vs 术语库真空） */
+  const hasActiveFilter =
+    searchKeyword.trim() !== "" || domainFilter !== "" || statusFilter !== "";
 
   // ── 勾选/取消勾选 ────────────────────────────────────────────
   const toggleTerm = useCallback(
@@ -322,11 +328,11 @@ export default function TermSearchModal({
             <div className={`flex flex-col items-center justify-center py-12 ${styles.muted}`}>
               <BookOpen size={28} className="mb-2 opacity-20" />
               <p className="text-xs">
-                {searchKeyword ? t("ow.term.empty.noMatch", "无匹配结果") : t("ow.term.empty.noTerms", "暂无术语")}
+                {hasActiveFilter ? t("ow.term.empty.noMatch", "无匹配结果") : t("ow.term.empty.noTerms", "暂无术语")}
               </p>
               <p className="text-[10px] mt-0.5 opacity-50">
-                {searchKeyword
-                  ? t("ow.term.empty.tryOther", "尝试其他关键词")
+                {hasActiveFilter
+                  ? t("ow.term.empty.adjustFilters", "尝试调整筛选条件")
                   : t("ow.term.empty.addHint", "请在术语管理页面添加术语")}
               </p>
             </div>

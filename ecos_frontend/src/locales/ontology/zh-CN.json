@@ -1158,7 +1158,7 @@
   "ow.term.retry": "点击重试",
   "ow.term.empty.noMatch": "无匹配结果",
   "ow.term.empty.noTerms": "暂无术语",
-  "ow.term.empty.tryOther": "尝试其他关键词",
+  "ow.term.empty.adjustFilters": "尝试调整筛选条件",
   "ow.term.empty.addHint": "请在术语管理页面添加术语",
   "ow.term.bound": "已关联",
   "ow.term.count": "已关联 {bound} 个 · 新增 {n} 个",
