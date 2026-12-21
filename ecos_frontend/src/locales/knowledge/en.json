@@ -2120,5 +2120,18 @@
   "knowledge.wiki.view_search": "Semantic Search",
   "knowledge.graph.view_extract": "Extract & Sync",
   "knowledge.graph.view_explore": "Explore",
-  "knowledge.graph.view_quality": "Quality"
+  "knowledge.graph.view_quality": "Quality",
+  "knowledge.rules.col_name": "Name",
+  "knowledge.rules.name_unavailable": "(unnamed)",
+  "knowledge.rules.action_view": "View",
+  "knowledge.rules.detail_title": "Rule detail",
+  "knowledge.rules.detail_id": "Rule ID",
+  "knowledge.rules.detail_description": "Description",
+  "knowledge.rules.detail_expression": "Expression",
+  "knowledge.rules.detail_condition": "Condition",
+  "knowledge.rules.detail_action": "Action",
+  "knowledge.rules.detail_required_facts": "Required facts",
+  "knowledge.rules.detail_domain": "Domain",
+  "knowledge.rules.detail_priority": "Priority",
+  "knowledge.rules.detail_fetch_failed": "Failed to load detail"
 }

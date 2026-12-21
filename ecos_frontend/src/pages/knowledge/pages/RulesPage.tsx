@@ -11,7 +11,7 @@
  * 主题 §4.1：0 硬编码色值（useTheme().styles）；i18n §4.3：0 硬编码中文。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Loader2, Play, RefreshCw, ScrollText, X } from 'lucide-react';
+import { AlertTriangle, Eye, Loader2, Play, RefreshCw, ScrollText, X } from 'lucide-react';
 import { apiFetchData } from '../../../api';
 import { API_BASE } from '../../../services/httpClient';
 import { useLanguage } from '../../../components/LanguageContext';
@@ -27,6 +27,7 @@ interface UnifiedRuleVO {
   source: RuleSource;
   code?: string;
   name?: string;
+  description?: string;
   ruleType?: string;
   ruleCarrier?: string;
   ruleLayer?: string;
@@ -41,6 +42,7 @@ interface UnifiedRuleVO {
 
 interface OntologyRuleVO {
   id: string;
+  entityId?: string;
   code?: string;
   name?: string;
   ruleType?: string;
@@ -51,6 +53,17 @@ interface OntologyRuleVO {
   gitRef?: string;
   status?: string;
   enabled?: number;
+  /** 主体内容：本体规则表达式 / 专家·合规规则条件 */
+  expression?: string;
+  condition?: string;
+  action?: string;
+  description?: string;
+  domain?: string;
+  priority?: number;
+  /** 合规规则扩展 */
+  requiredFactList?: string;
+  extractedRuleId?: string;
+  approvedBy?: string;
   [key: string]: unknown;
 }
 
@@ -119,6 +132,31 @@ export function hasExecutionRecords(source: RuleSource): boolean {
   return source === 'EXPERT';
 }
 
+/** 规则详情 URL（三来源各自详情端点，均有 live 数据）：
+ *   ONTOLOGY   → GET /api/v1/ecos/rules/{id}
+ *   EXPERT     → GET /api/v1/knowledge/rules/{id}
+ *   COMPLIANCE → GET /api/v1/knowledge/compliance-rules/{id}
+ */
+export function buildRuleDetailUrl(ruleId: string, source: RuleSource): string {
+  const base = source === 'ONTOLOGY' ? RULES_URL
+    : source === 'COMPLIANCE' ? COMPLIANCE_RULES_BASE
+    : EXPERT_RULES_URL;
+  return `${base}/${encodeURIComponent(ruleId)}`;
+}
+
+/** 详情视图（列表行 + 详情端点字段，全部可选消费） */
+interface RuleDetailVO extends UnifiedRuleVO {
+  entityId?: string;
+  expression?: string;
+  condition?: string;
+  action?: string;
+  domain?: string;
+  priority?: number;
+  requiredFactList?: string;
+  extractedRuleId?: string;
+  approvedBy?: string;
+}
+
 const LAYER_ORDER = ['STRUCTURAL', 'VALIDATION', 'BUSINESS', 'POLICY', 'COGNITIVE'] as const;
 
 export default function RulesPage() {
@@ -143,6 +181,13 @@ export default function RulesPage() {
   const [records, setRecords] = useState<ExecutionRecordVO[]>([]);
   const [recordsBusy, setRecordsBusy] = useState(false);
   const [recordsError, setRecordsError] = useState<string | null>(null);
+
+  // 规则浏览：详情抽屉（GET 各来源详情端点，展示主体内容）
+  const [detailFor, setDetailFor] = useState<UnifiedRuleVO | null>(null);
+  /** 详情抽屉数据：列表行回填 + 详情端点覆盖 */
+  const [detail, setDetail] = useState<RuleDetailVO | null>(null);
+  const [detailBusy, setDetailBusy] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -244,6 +289,22 @@ export default function RulesPage() {
     }
   }, []);
 
+  /** 查看规则主体内容（详情端点；列表载荷已带部分字段，先回填再以详情为准） */
+  const openDetail = useCallback(async (rule: UnifiedRuleVO) => {
+    setDetailFor(rule);
+    setDetail({ ...rule });
+    setDetailBusy(true);
+    setDetailError(null);
+    try {
+      const data = await apiFetchData<Partial<RuleDetailVO>>(buildRuleDetailUrl(rule.id, rule.source));
+      if (data && typeof data === 'object') setDetail({ ...rule, ...data });
+    } catch (e: unknown) {
+      setDetailError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDetailBusy(false);
+    }
+  }, []);
+
   const layerBuckets = useMemo(() => {
     const map: Record<string, number> = {};
     rules.forEach((r) => {
@@ -330,6 +391,7 @@ export default function RulesPage() {
               <tr className={`border-b ${styles.cardBorder}`}>
                 <th className="text-left px-3 py-2 font-semibold">{t('knowledge.rules.col_source')}</th>
                 <th className="text-left px-3 py-2 font-semibold">{t('knowledge.rules.col_code')}</th>
+                <th className="text-left px-3 py-2 font-semibold">{t('knowledge.rules.col_name')}</th>
                 <th className="text-left px-3 py-2 font-semibold">{t('knowledge.rules.col_layer')}</th>
                 <th className="text-left px-3 py-2 font-semibold">{t('knowledge.rules.col_carrier')}</th>
                 <th className="text-left px-3 py-2 font-semibold">{t('knowledge.rules.col_scope')}</th>
@@ -348,6 +410,16 @@ export default function RulesPage() {
                     </span>
                   </td>
                   <td className="px-3 py-2 font-mono">{r.code || r.id}</td>
+                  <td className="px-3 py-2">
+                    <button
+                      type="button"
+                      onClick={() => void openDetail(r)}
+                      className={`text-left hover:underline cursor-pointer ${styles.accentText}`}
+                      title={t('knowledge.rules.action_view')}
+                    >
+                      {r.name || t('knowledge.rules.name_unavailable')}
+                    </button>
+                  </td>
                   <td className="px-3 py-2">{r.ruleLayer || t('knowledge.rules.trace_not_available')}</td>
                   <td className="px-3 py-2">{r.ruleCarrier || t('knowledge.rules.trace_not_available')}</td>
                   <td className="px-3 py-2">{r.scope || t('knowledge.rules.trace_not_available')}</td>
@@ -356,6 +428,15 @@ export default function RulesPage() {
                   <td className="px-3 py-2">{r.status || '-'}</td>
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void openDetail(r)}
+                        className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded border cursor-pointer ${styles.cardBorder} hover:opacity-90`}
+                        title={t('knowledge.rules.action_view')}
+                      >
+                        <Eye className="w-3 h-3" />
+                        {t('knowledge.rules.action_view')}
+                      </button>
                       <button
                         type="button"
                         disabled={!isRuleExecutable(r.source)}
@@ -382,6 +463,132 @@ export default function RulesPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* 规则详情抽屉：展示主体内容（条件/表达式/动作），三来源同一形态 */}
+      {detailFor && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/30" role="dialog" aria-modal="true">
+          <aside className={`w-full max-w-md h-full overflow-y-auto p-4 space-y-3 ${styles.cardBg}`}>
+            <div className="flex items-center justify-between">
+              <h3 className={`text-sm font-semibold ${styles.cardText}`}>
+                {t('knowledge.rules.detail_title')}: {detail?.name || detailFor.name || detailFor.id}
+              </h3>
+              <button type="button" onClick={() => setDetailFor(null)} className={styles.cardTextMuted} aria-label="close">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${styles.badgeBg} ${styles.badgeText}`}>
+                {sourceLabel(detailFor.source)}
+              </span>
+              {detail?.ruleType && (
+                <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${styles.cardBorder} ${styles.cardTextMuted}`}>
+                  {detail.ruleType}
+                </span>
+              )}
+              {detail?.status && (
+                <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${styles.cardBorder} ${styles.cardTextMuted}`}>
+                  {detail.status}
+                </span>
+              )}
+            </div>
+            {detailBusy ? (
+              <div className={`flex items-center gap-2 text-xs ${styles.cardTextMuted}`}>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                {t('knowledge.rules.loading')}
+              </div>
+            ) : (
+              <>
+                {detailError && (
+                  <div className={`text-[11px] ${styles.dangerText}`}>
+                    {t('knowledge.rules.detail_fetch_failed')}: {detailError}
+                  </div>
+                )}
+                <dl className={`rounded-lg border p-2 space-y-2 text-[11px] ${styles.cardBorder} ${styles.cardText}`}>
+                  <div>
+                    <dt className={`text-[10px] ${styles.cardTextMuted}`}>{t('knowledge.rules.detail_id')}</dt>
+                    <dd className="font-mono break-all">{detail?.id || detailFor.id}</dd>
+                  </div>
+                  {detail?.description && (
+                    <div>
+                      <dt className={`text-[10px] ${styles.cardTextMuted}`}>{t('knowledge.rules.detail_description')}</dt>
+                      <dd className="whitespace-pre-wrap">{detail.description}</dd>
+                    </div>
+                  )}
+                  {/* 主体：本体规则用 expression，专家/合规用 condition */}
+                  {(detail?.expression || detail?.condition) && (
+                    <div>
+                      <dt className={`text-[10px] ${styles.cardTextMuted}`}>
+                        {detail?.expression ? t('knowledge.rules.detail_expression') : t('knowledge.rules.detail_condition')}
+                      </dt>
+                      <dd className={`font-mono whitespace-pre-wrap rounded p-1.5 ${styles.sidebarBg}`}>
+                        {detail?.expression || detail?.condition}
+                      </dd>
+                    </div>
+                  )}
+                  {detail?.action && (
+                    <div>
+                      <dt className={`text-[10px] ${styles.cardTextMuted}`}>{t('knowledge.rules.detail_action')}</dt>
+                      <dd className="font-mono">{detail.action}</dd>
+                    </div>
+                  )}
+                  {detail?.requiredFactList && (
+                    <div>
+                      <dt className={`text-[10px] ${styles.cardTextMuted}`}>{t('knowledge.rules.detail_required_facts')}</dt>
+                      <dd className="font-mono whitespace-pre-wrap">{detail.requiredFactList}</dd>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-2">
+                    {detail?.ruleLayer && (
+                      <div><dt className={`text-[10px] ${styles.cardTextMuted}`}>{t('knowledge.rules.col_layer')}</dt><dd>{detail.ruleLayer}</dd></div>
+                    )}
+                    {detail?.ruleCarrier && (
+                      <div><dt className={`text-[10px] ${styles.cardTextMuted}`}>{t('knowledge.rules.col_carrier')}</dt><dd>{detail.ruleCarrier}</dd></div>
+                    )}
+                    {detail?.scope && (
+                      <div><dt className={`text-[10px] ${styles.cardTextMuted}`}>{t('knowledge.rules.col_scope')}</dt><dd>{detail.scope}</dd></div>
+                    )}
+                    {detail?.versionNo && (
+                      <div><dt className={`text-[10px] ${styles.cardTextMuted}`}>{t('knowledge.rules.col_version')}</dt><dd className="font-mono">{detail.versionNo}</dd></div>
+                    )}
+                    {detail?.gitRef && (
+                      <div className="col-span-2"><dt className={`text-[10px] ${styles.cardTextMuted}`}>{t('knowledge.rules.col_git_ref')}</dt><dd className="font-mono break-all">{detail.gitRef}</dd></div>
+                    )}
+                    {detail?.domain && (
+                      <div><dt className={`text-[10px] ${styles.cardTextMuted}`}>{t('knowledge.rules.detail_domain')}</dt><dd className="font-mono">{detail.domain}</dd></div>
+                    )}
+                    {typeof detail?.priority === 'number' && (
+                      <div><dt className={`text-[10px] ${styles.cardTextMuted}`}>{t('knowledge.rules.detail_priority')}</dt><dd className="font-mono">{detail.priority}</dd></div>
+                    )}
+                  </div>
+                </dl>
+                {/* 详情抽屉内直达执行 / 执行记录（来源许可时） */}
+                <div className="flex items-center gap-2 justify-end">
+                  {isRuleExecutable(detailFor.source) && (
+                    <button
+                      type="button"
+                      onClick={() => { setExecTarget(detailFor); setExecResult(null); setExecError(null); }}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg border ${styles.cardBorder} ${styles.cardText}`}
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      {t('knowledge.rules.action_test')}
+                    </button>
+                  )}
+                  {hasExecutionRecords(detailFor.source) && (
+                    <button
+                      type="button"
+                      onClick={() => void openRecords(detailFor)}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg border ${styles.cardBorder} ${styles.cardText}`}
+                    >
+                      <ScrollText className="w-3.5 h-3.5" />
+                      {t('knowledge.rules.action_records')}
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </aside>
         </div>
       )}
 

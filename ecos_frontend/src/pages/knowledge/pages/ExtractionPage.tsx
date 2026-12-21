@@ -15,7 +15,6 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { KNOWLEDGE_BASE } from '../../../api/knowledgeClient';
-import { API_BASE } from '../../../services/httpClient';
 import {
   AlertCircle, Check, ExternalLink, FileUp, Loader2, Play, Send, Sparkles,
 } from 'lucide-react';
@@ -24,9 +23,7 @@ import { useTheme } from '../../../components/ThemeContext';
 import { apiFetchData } from '../../../api';
 import { knowledgeApi } from '../services/knowledgeApi';
 import { triggerStructuredExtract } from '../services/extract';
-
-/** 本体列表基址（ontology-engine 本体 CRUD 族） */
-const ONTOLOGIES_URL = `${API_BASE}/v1/ecos/ontologies`;
+import { fetchOntologies } from '../../../services/ontology/ontologyModelApi';
 
 /** 本体条目（GET /api/v1/ecos/ontologies 子集） */
 interface OntologyOption {
@@ -70,8 +67,10 @@ export default function ExtractionPage() {
     setOntologiesLoading(true);
     setOntologiesError(null);
     try {
-      const data = await apiFetchData<OntologyOption[]>(ONTOLOGIES_URL);
-      const list = Array.isArray(data) ? data.filter((o) => o && o.id) : [];
+      const data = await fetchOntologies();
+      const list: OntologyOption[] = Array.isArray(data)
+        ? data.filter((o) => o && o.id).map((o) => ({ id: o.id, code: o.code, name: o.name, status: o.status }))
+        : [];
       setOntologies(list);
       setSelectedOntologyId((prev) => prev || (list[0]?.id ?? ''));
     } catch (e) {

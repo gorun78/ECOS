@@ -102,7 +102,7 @@ const CANONICAL = 'services/httpClient.ts';
  * 全量 run 实走面值 686→**691**，只增；五枚均经 `KNOWLEDGE_BASE`/服务层取址，
  * 代码面零 `/api` 字面量与零 `${API_BASE}` 派生。
  */
-const PROD_FILES = 732; // 2026-12-16 实跑订正（699→731，仅增；本会话本体四类元素批 +5：hooks/useOntologyWorkbenchObjects.ts、hooks/useOntologyElementActions.ts、services/ontology/ontologyWorkbenchObjectApi.ts、pages/ontology/interface/InterfaceView.tsx、pages/ontology/sharedProperty/SharedPropertyView.tsx（均零裸面零派生）；其余 +27 系并行会话在途文件）；2026-12-18 V394 批 +1：pages/knowledge/pages/GraphWorkbenchPage.tsx（零裸面零派生）
+const PROD_FILES = 733; // 2026-12-21 实跑订正（732→733，GraphWorkbenchPage 新增已计，见文末批注）；2026-12-16 实跑订正（699→731，仅增；本会话本体四类元素批 +5：hooks/useOntologyWorkbenchObjects.ts、hooks/useOntologyElementActions.ts、services/ontology/ontologyWorkbenchObjectApi.ts、pages/ontology/interface/InterfaceView.tsx、pages/ontology/sharedProperty/SharedPropertyView.tsx（均零裸面零派生）；其余 +27 系并行会话在途文件）；2026-12-18 V394 批 +1：pages/knowledge/pages/GraphWorkbenchPage.tsx（零裸面零派生）
 // 2026-11-27 本会话两批：L2 四按钮 +1（ScenarioHeaderActions.tsx）；场景引擎配置批 −2（config/templates）+4（scenario-engine/）⇒ 676→679 实跑重设
 // structured/RunProgress/EvidenceDrawer 2 枚，692→684→682 实跑重设
 // 2026-11-24 AI 工作台本体绑定真值化批 +2：新增 OntologyBindingTab.tsx（本体与逻辑绑定页独立组件）
@@ -136,7 +136,9 @@ const FILES: ReadonlyArray<{ rel: string; importPath: string; sites: number }> =
   { rel: 'pages/TenantManager.tsx', importPath: '../services/httpClient', sites: 2 },
   { rel: 'pages/TokenDashboard.tsx', importPath: '../services/httpClient', sites: 1 },
   { rel: 'pages/data-quality/api/_base.ts', importPath: '../../../services/httpClient', sites: 2 },
-  { rel: 'pages/knowledge/pages/ExtractionPage.tsx', importPath: '../../../services/httpClient', sites: 1 },
+  // 2026-12-21 知识工作台 UI 批：ExtractionPage 映射下拉随死控件清理删除，
+  // 该页唯一站点（`/api/v1/ontology/mappings` 族根）与 ONTOLOGY_MAPPINGS_BASE 导入同批消失，
+  // 本体列表改走 services/ontology/ontologyModelApi.ts 的 fetchOntologies 单源函数 ⇒ 该页退出本门 FILES 面。
   // 5 点里 1 点是跨行模板（见 MULTILINE_REL），行级还原只吃到 4 点
   { rel: 'pages/knowledge/pages/components/govern/RuleRepoTable.tsx', importPath: '../../../../../services/httpClient', sites: 5 },
   { rel: 'pages/knowledge/tabs/DataWorkbenchImportTab.tsx', importPath: '../../../services/httpClient', sites: 1 },
@@ -161,10 +163,8 @@ const JSX_REL = 'pages/knowledge/tabs/GraphBuilderTab.tsx';
  * `derivedValues` 换成 `faceValues`——差额仍是那 1 枚跨行站，一点不多一点不少。</p>
  */
 const FAMILY_OWNER: ReadonlyMap<string, { name: string; ownerRe: RegExp }> = new Map([
-  [
-    'pages/knowledge/pages/ExtractionPage.tsx',
-    { name: 'ONTOLOGY_MAPPINGS_BASE', ownerRe: /from '[^']*services\/ontology\/ontologyMappingApi'/ },
-  ],
+  // 2026-12-21 知识工作台 UI 批：ExtractionPage 映射下拉随死控件清理删除，该页唯一上收腿
+  // （ONTOLOGY_MAPPINGS_BASE）同批消失 ⇒ 上收面 3 枚 → 2 枚（本条与 FILES 同步订正，实跑读出）。
   [
     MULTILINE_REL,
     { name: 'COMPLIANCE_RULES_BASE', ownerRe: /from '[^']*services\/wiki'/ },
@@ -317,7 +317,6 @@ const LINE_SNAP: readonly string[] = [
   '`/api/telemetry/tokens/summary?range=${range}`',
   '"/api/v1/dq"',
   '"/api/v1/ecos/dq"',
-  "'/api/v1/ontology/mappings'",
   "'/api/v1/knowledge/compliance-rules'",
   '`/api/v1/knowledge/compliance-rules/${editingId}`',
   '`/api/v1/knowledge/compliance-rules/${r.id}`',
@@ -355,22 +354,21 @@ describe('C1 基址单源末批散点 15 文件 — 私设基址派生化 (#143/
       }
     }
     // 上收面必须钉死：多一个说明有文件被静默改成零来源以外的形状，少一个说明本批把某枚上收漏判成
-    // 私设基址残留（假红/假绿双向）。#145/B6-7 起该面从 1 枚变 2 枚，按名字排序逐字钉。
+    // 私设基址残留（假红/假绿双向）。#145/B6-7 起该面从 1 枚变 2 枚；2026-12-21 映射下拉删除 ⇒ 2 枚。
     expect([...FAMILY_OWNER.keys()].sort()).toEqual([
-      'pages/knowledge/pages/ExtractionPage.tsx',
       MULTILINE_REL,
       'pages/knowledge/tabs/DataWorkbenchImportTab.tsx',
     ].sort());
   });
 
-  it('面值逐字不变：19 条行内站点（API_BASE 派生态 + 族单源常量两形态）还原后 = 改前裸形态快照（排序多重集 + 逐文件条数）', () => {
+  it('面值逐字不变：18 条行内站点（API_BASE 派生态 + 族单源常量两形态）还原后 = 改前裸形态快照（排序多重集 + 逐文件条数）', () => {
     const all: string[] = [];
     for (const { rel, sites } of LINE_VISIBLE) {
       const vals = faceValues(read(rel));
       expect(vals.length, `${rel} 行内派生态条数不符`).toBe(sites);
       all.push(...vals);
     }
-    expect(all.length).toBe(19);
+    expect(all.length).toBe(18);
     expect([...all].sort()).toEqual([...UNWRAPPED].sort());
   });
 
@@ -544,15 +542,15 @@ describe('C1 基址单源末批散点 15 文件 — 私设基址派生化 (#143/
     expect(revived, `幻影族复活：\n${revived.join('\n')}`).toEqual([]);
   });
 
-  it('快照自身可校验：21 条 = 8 单引号 + 2 双引号 + 11 反引号且全部以 /api 开头（防快照清空成恒真）', () => {
+  it('快照自身可校验：20 条 = 7 单引号 + 2 双引号 + 11 反引号且全部以 /api 开头（防快照清空成恒真）', () => {
     const allRaw = [...LINE_SNAP, MULTILINE_SNAP_HEAD, JSX_SNAP];
-    expect(allRaw.length).toBe(21);
-    expect(allRaw.filter((s) => s.startsWith("'")).length).toBe(8);
+    expect(allRaw.length).toBe(20);
+    expect(allRaw.filter((s) => s.startsWith("'")).length).toBe(7);
     expect(allRaw.filter((s) => s.startsWith('"')).length).toBe(2);
     expect(allRaw.filter((s) => s.startsWith('`')).length).toBe(11);
     for (const v of allRaw.map((s) => s.replace(/^["'`]/, ''))) expect(v.startsWith('/api')).toBe(true);
-    expect(FILES.reduce((acc, f) => acc + f.sites, 0)).toBe(21);
-    expect(LINE_VISIBLE.reduce((acc, f) => acc + f.sites, 0)).toBe(19);
+    expect(FILES.reduce((acc, f) => acc + f.sites, 0)).toBe(20);
+    expect(LINE_VISIBLE.reduce((acc, f) => acc + f.sites, 0)).toBe(18);
   });
 
   it('判据能变红：双前缀/不接斜杠/裸形态三类违例各被判出，合规源不命中；族单源三形态与跨行开口造腿亦各判出（防恒绿）', () => {

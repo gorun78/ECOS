@@ -2120,5 +2120,18 @@
   "knowledge.wiki.view_search": "语义检索",
   "knowledge.graph.view_extract": "抽取与同步",
   "knowledge.graph.view_explore": "图谱浏览",
-  "knowledge.graph.view_quality": "质量检查"
+  "knowledge.graph.view_quality": "质量检查",
+  "knowledge.rules.col_name": "名称",
+  "knowledge.rules.name_unavailable": "（未命名）",
+  "knowledge.rules.action_view": "查看",
+  "knowledge.rules.detail_title": "规则详情",
+  "knowledge.rules.detail_id": "规则 ID",
+  "knowledge.rules.detail_description": "描述",
+  "knowledge.rules.detail_expression": "规则表达式",
+  "knowledge.rules.detail_condition": "触发条件",
+  "knowledge.rules.detail_action": "执行动作",
+  "knowledge.rules.detail_required_facts": "必需事实（requiredFactList）",
+  "knowledge.rules.detail_domain": "领域",
+  "knowledge.rules.detail_priority": "优先级",
+  "knowledge.rules.detail_fetch_failed": "详情加载失败"
 }
