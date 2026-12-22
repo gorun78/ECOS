@@ -694,7 +694,11 @@ export async function fetchAgentSessions(agentId?: string): Promise<AgentSession
   const url = agentId
     ? `${API_BASE}/v1/agent-loop/sessions?agentId=${encodeURIComponent(agentId)}`
     : `${API_BASE}/v1/agent-loop/sessions`;
-  return apiFetchData<AgentSessionSaved[]>(url);
+  // 后端返回 data 为分页对象 { total, sessions: [] }（非裸数组）；两形态兼容，
+  // 直接透传会在调用方 [...list] 处抛 "list is not iterable"。
+  const raw = await apiFetchData<AgentSessionSaved[] | { sessions?: AgentSessionSaved[]; total?: number }>(url);
+  if (Array.isArray(raw)) return raw;
+  return Array.isArray(raw?.sessions) ? raw.sessions : [];
 }
 
 // ── Evals (AIP) — 真实端点 POST /api/v1/aip/eval/run + GET /api/v1/aip/eval/{id}/report ──
