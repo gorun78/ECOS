@@ -6,7 +6,7 @@
  * Displays bound ontology objects, actions, functions, and guardrails
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AIPAgent } from '../../../types/aiworkbench';
 import * as Icons from 'lucide-react';
 import { useLanguage } from '../../../components/LanguageContext';
@@ -29,6 +29,15 @@ export default function OntologyContextPanel({
 }: OntologyContextPanelProps) {
   const { t } = useLanguage();
   const [collapsed, setCollapsed] = useState(false);
+  // 绑定函数 / 动作默认收起（2026-12-22 用户裁决：点击智能体后右侧栏两段不铺开）
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [functionsOpen, setFunctionsOpen] = useState(false);
+
+  // 切换智能体即复位为默认收起，避免沿用上一智能体的展开态
+  useEffect(() => {
+    setActionsOpen(false);
+    setFunctionsOpen(false);
+  }, [activeChatbot.id]);
 
   /** 已绑定本体对象（真值 = metadata.ontologyBinding.objects）；空即不展示，禁预置演示实体 */
   const boundObjectCodes = activeChatbot.ontologyBinding?.objects ?? [];
@@ -115,13 +124,19 @@ export default function OntologyContextPanel({
           </div>
         </div>
 
-        {/* Bound Actions */}
+        {/* Bound Actions — 默认收起，组头可点开 */}
         <div>
-          <div className={`flex items-center gap-1.5 mb-1.5 text-[9px] font-extrabold ${styles.cardTextMuted}`}>
+          <button
+            type="button"
+            onClick={() => setActionsOpen(v => !v)}
+            aria-expanded={actionsOpen}
+            className={`w-full flex items-center gap-1.5 mb-1.5 text-[9px] font-extrabold ${styles.cardTextMuted} cursor-pointer text-left`}
+          >
+            <Icon name={actionsOpen ? 'ChevronDown' : 'ChevronRight'} size={9} />
             <Icon name="Settings" size={10} />
             <span>{t('aiworkbench.chatbot.ocpActionsHeader').replace('{count}', String(actionCount))}</span>
-          </div>
-          {actionCount > 0 ? (
+          </button>
+          {actionsOpen && (actionCount > 0 ? (
             <div className="space-y-1">
               {activeChatbot.assignedTools.actionIds.map(actionId => {
                 return (
@@ -141,16 +156,22 @@ export default function OntologyContextPanel({
             <div className={`text-[8px] ${styles.cardTextMuted} italic px-2`}>
               {t('aiworkbench.chatbot.ocpNoActions')}
             </div>
-          )}
+          ))}
         </div>
 
-        {/* Bound Functions */}
+        {/* Bound Functions — 默认收起，组头可点开 */}
         <div>
-          <div className={`flex items-center gap-1.5 mb-1.5 text-[9px] font-extrabold ${styles.cardTextMuted}`}>
+          <button
+            type="button"
+            onClick={() => setFunctionsOpen(v => !v)}
+            aria-expanded={functionsOpen}
+            className={`w-full flex items-center gap-1.5 mb-1.5 text-[9px] font-extrabold ${styles.cardTextMuted} cursor-pointer text-left`}
+          >
+            <Icon name={functionsOpen ? 'ChevronDown' : 'ChevronRight'} size={9} />
             <Icon name="FunctionSquare" size={10} />
             <span>{t('aiworkbench.chatbot.ocpFunctionsHeader').replace('{count}', String(functionCount))}</span>
-          </div>
-          {functionCount > 0 ? (
+          </button>
+          {functionsOpen && (functionCount > 0 ? (
             <div className="space-y-1">
               {activeChatbot.assignedTools.functionIds.map(funcId => {
                 return (
@@ -170,7 +191,7 @@ export default function OntologyContextPanel({
             <div className={`text-[8px] ${styles.cardTextMuted} italic px-2`}>
               {t('aiworkbench.chatbot.ocpNoFunctions')}
             </div>
-          )}
+          ))}
         </div>
 
         {/* Active Guardrails */}
