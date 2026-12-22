@@ -47,22 +47,31 @@ public interface KbDocMapper {
 
     /**
      * 按 doc_id 查询文档（含状态）。V394：软删行不可见（重放腿据此 404）。
+     *
+     * <p>列显式 {@code AS "camelCase"} 别名：runtime-core 的 MyBatisConfig 手工构造
+     * Configuration 时未开启 mapUnderscoreToCamelCase（yml 配置在该工厂下不生效），
+     * 依赖自动驼峰映射会使 KbDoc 字段全读成 null（GET /ingest/documents 实测复现）。
+     * 与 MasterDataCompletenessMapper 同型处置，不全局改配置以避老实体回归。</p>
      */
-    @Select("SELECT doc_id, source, original_file_name, object_key, content_type, size_bytes, "
-            + " parse_status, chunk_size, chunk_overlap, chunk_count, text_source_path, "
-            + " error_message, created_at, updated_at "
+    @Select("SELECT doc_id AS \"docId\", source, original_file_name AS \"originalFileName\", "
+            + " object_key AS \"objectKey\", content_type AS \"contentType\", size_bytes AS \"sizeBytes\", "
+            + " parse_status AS \"parseStatus\", chunk_size AS \"chunkSize\", chunk_overlap AS \"chunkOverlap\", "
+            + " chunk_count AS \"chunkCount\", text_source_path AS \"textSourcePath\", "
+            + " error_message AS \"errorMessage\", created_at AS \"createdAt\", updated_at AS \"updatedAt\" "
             + "FROM ecos_knowledge.kb_doc WHERE doc_id = #{docId} AND is_deleted = 0")
     KbDoc findById(@Param("docId") String docId);
 
     /** 接入记录分页列表（#146z 契约行 {@code GET /api/v1/knowledge/ingest/documents}）。
      *
      * <p>{@code status} 为真谓词（null/空 = 全部状态），按 {@code updated_at} 倒序；
-     * 只读 {@code ecos_knowledge.kb_doc} 在册列，不合成字段。</p>
+     * 只读 {@code ecos_knowledge.kb_doc} 在册列，不合成字段。列别名理由见 {@link #findById}。</p>
      */
     @Select("<script>"
-            + "SELECT doc_id, source, original_file_name, object_key, content_type, size_bytes, "
-            + " parse_status, chunk_size, chunk_overlap, chunk_count, text_source_path, "
-            + " error_message, created_at, updated_at "
+            + "SELECT doc_id AS \"docId\", source, original_file_name AS \"originalFileName\", "
+            + " object_key AS \"objectKey\", content_type AS \"contentType\", size_bytes AS \"sizeBytes\", "
+            + " parse_status AS \"parseStatus\", chunk_size AS \"chunkSize\", chunk_overlap AS \"chunkOverlap\", "
+            + " chunk_count AS \"chunkCount\", text_source_path AS \"textSourcePath\", "
+            + " error_message AS \"errorMessage\", created_at AS \"createdAt\", updated_at AS \"updatedAt\" "
             + "FROM ecos_knowledge.kb_doc "
             + "<where>"
             + "  is_deleted = 0"

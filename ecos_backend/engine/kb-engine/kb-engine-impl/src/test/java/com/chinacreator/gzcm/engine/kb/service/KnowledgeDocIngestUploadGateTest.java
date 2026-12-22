@@ -93,6 +93,17 @@ class KnowledgeDocIngestUploadGateTest {
     }
 
     @Test
+    @DisplayName("浏览器发 application/octet-stream 时按扩展名推断 MIME 放行（.md ⇒ text/markdown）")
+    void octetStreamIsInferredFromExtension() {
+        KnowledgeDocIngestService svc = service(50);
+        KnowledgeDocIngestService.IngestUpload u =
+                svc.prepareUpload(file("说明文档.md", "application/octet-stream", 10),
+                        "wiki", null, null, null);
+        assertEquals("text/markdown", u.contentType(), "推断值须作为 kb_doc.content_type 落库");
+        assertNotNull(u.objectKey());
+    }
+
+    @Test
     @DisplayName("超 ecos.kb.doc.max-size-mb ⇒ 413 + 同一机读码 ECOS-KB-031，禁落行")
     void rejectsOversizeWith413() {
         KnowledgeDocIngestService svc = service(1);   // 1MB

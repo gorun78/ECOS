@@ -476,13 +476,82 @@ public class GuardrailsServiceImpl implements GuardrailsService {
             dao.insertPolicy(id, name,
                     String.valueOf(result.get("type")),
                     String.valueOf(result.get("severity")),
-                    Boolean.TRUE.equals(result.get("isEnabled")));
+                    Boolean.TRUE.equals(result.get("isEnabled")),
+                    toJson(result.get("parameters")));
         } catch (Exception e) {
             log.warn("护栏策略落库失败（仅内存返回，管理面需修正）: id={} err={}", id, e.getMessage(), e);
         }
 
         log.info("Guardrails policy created: id={} name={}", id, name);
         return result;
+    }
+
+    @Override
+    public Map<String, Object> updatePolicy(String id, Map<String, Object> policy) {
+        if (id == null || id.isBlank()) {
+            throw new com.chinacreator.gzcm.common.exception.ValidationException("id is required");
+        }
+        if (policy == null) {
+            throw new com.chinacreator.gzcm.common.exception.ValidationException("policy is required");
+        }
+        Map<String, Object> existing = findPolicy(id);
+        if (existing == null) {
+            throw com.chinacreator.gzcm.common.exception.NotFoundException.entity("Guardrail policy", id);
+        }
+        String name = policy.containsKey("name") ? String.valueOf(policy.get("name")) : String.valueOf(existing.get("name"));
+        if (name == null || name.isBlank() || "null".equals(name)) {
+            throw new com.chinacreator.gzcm.common.exception.ValidationException("name is required");
+        }
+        String type = String.valueOf(policy.containsKey("type") ? policy.get("type") : existing.get("type"));
+        String severity = String.valueOf(policy.containsKey("severity") ? policy.get("severity") : existing.get("severity"));
+        boolean isEnabled = policy.containsKey("isEnabled")
+                ? Boolean.TRUE.equals(policy.get("isEnabled"))
+                : !Boolean.FALSE.equals(existing.get("is_enabled")) && !Boolean.FALSE.equals(existing.get("isEnabled"));
+        Object parameters = policy.containsKey("parameters") ? policy.get("parameters") : existing.get("parameters");
+
+        // 落库失败不吞：DataAccessException 上抛由 AiErrorAdvice 归持久化面（5xx），
+        // 不得把写失败伪装成 400 校验错误。
+        int rows = dao.updatePolicy(id, name, type, severity, isEnabled, toJson(parameters));
+        if (rows == 0) {
+            throw com.chinacreator.gzcm.common.exception.NotFoundException.entity("Guardrail policy", id);
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("id", id);
+        result.put("name", name);
+        result.put("type", type);
+        result.put("severity", severity);
+        result.put("isEnabled", isEnabled);
+        result.put("parameters", parameters == null ? Collections.emptyMap() : parameters);
+        result.put("createdAt", existing.get("created_at"));
+        result.put("updatedAt", Instant.now().toEpochMilli());
+        log.info("Guardrails policy updated: id={} name={}", id, name);
+        return result;
+    }
+
+    /** 按 id 取既有行（表不可用返回 null，交由调用方 404/校验）。 */
+    private Map<String, Object> findPolicy(String id) {
+        try {
+            for (Map<String, Object> row : dao.listPolicies()) {
+                if (row == null) continue;
+                Object rowId = row.get("id");
+                if (rowId != null && id.equals(String.valueOf(rowId))) return row;
+            }
+        } catch (Exception e) {
+            log.warn("护栏策略表不可用，无法定位既有行: id={} err={}", id, e.getMessage(), e);
+        }
+        return null;
+    }
+
+    /** 参数序列化：Jackson 不可用时退回空数组，不因序列化失败阻断管理面。 */
+    private static String toJson(Object value) {
+        if (value == null) return "{}";
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(value);
+        } catch (Exception e) {
+            log.warn("护栏策略 parameters 序列化失败，按空对象落库: {}", e.getMessage());
+            return "{}";
+        }
     }
 
     @Override

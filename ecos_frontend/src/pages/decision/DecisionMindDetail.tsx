@@ -161,7 +161,6 @@ export default function DecisionMindDetail() {
               {t("platform.mind.detail")}
               <span className="font-mono text-xs ml-2 opacity-70">{mindId}</span>
             </h1>
-            <p className={`text-[11px] ${styles.cardTextMuted} -mt-0.5`}>{t("platform.mind.subtitle")}</p>
           </div>
         </div>
         <button

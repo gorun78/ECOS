@@ -63,7 +63,6 @@ export default function KanbanBoard() {
       <div className={`flex items-center gap-2 px-6 py-4 border-b ${styles.cardBorder}`}>
         <LayoutDashboard size={20} className={styles.accentText} />
         <h1 className={`text-lg font-bold ${styles.appText}`}>{t("kanban.title")}</h1>
-        <span className={`text-xs ml-2 ${styles.cardTextMuted}`}>{t("kanban.subtitle")}</span>
       </div>
       {/* Kanban iframe + 加载态/失败回退 */}
       <div className="relative flex-1 min-h-0">

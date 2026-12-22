@@ -164,9 +164,6 @@ export default function OperationsDashboard() {
             <BarChart3 className={`w-5 h-5 ${styles.accentText}`} />
             {t("dashboard.ops.title")}
           </h1>
-          <p className={`text-xs ${styles.muted} mt-1`}>
-            {t("dashboard.ops.subtitle")}
-          </p>
         </div>
         <button type="button"
           onClick={loadData}

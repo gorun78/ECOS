@@ -58,7 +58,7 @@ export function normalizePolicy(raw: any): GuardrailPolicy {
     description: raw.description ?? raw.desc ?? '',
     type: (raw.type ?? raw.policyType ?? 'custom') as PolicyType,
     severity: (raw.severity ?? (raw.action === 'block' ? 'block' : 'warn')) as PolicySeverity,
-    isEnabled: raw.isEnabled ?? raw.enabled ?? raw.active ?? true,
+    isEnabled: raw.isEnabled ?? raw.is_enabled ?? raw.enabled ?? raw.active ?? true,
     status: (raw.status ?? (raw.compiled ? 'COMPILED' : 'DRAFT')) as PolicyStatus,
     table: raw.table ?? raw.tableName,
     column: raw.column ?? raw.columnName,

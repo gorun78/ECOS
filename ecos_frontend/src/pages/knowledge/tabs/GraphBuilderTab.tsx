@@ -119,7 +119,6 @@ export default function GraphBuilderTab({ showToast }: TabProps) {
             <Database size={16} className="text-blue-600" />
             {t('knowledge.graph_builder.title')}
           </h2>
-          <p className={`text-xs ${styles.cardTextMuted}`}>{t('knowledge.graph_builder.subtitle')}</p>
         </div>
         <div className="flex gap-2">
           <button type="button"

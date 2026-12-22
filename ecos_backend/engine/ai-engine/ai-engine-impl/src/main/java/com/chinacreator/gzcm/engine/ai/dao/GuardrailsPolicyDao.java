@@ -19,11 +19,20 @@ public class GuardrailsPolicyDao extends JdbcTemplateDaoSupport {
             "SELECT * FROM ecos_guardrail_policy ORDER BY created_at DESC");
     }
 
-    public int insertPolicy(String id, String name, String type, String severity, boolean isEnabled) {
+    public int insertPolicy(String id, String name, String type, String severity,
+                            boolean isEnabled, String parametersJson) {
         return jdbcTemplate.update(
             "INSERT INTO ecos_guardrail_policy (id, name, type, severity, is_enabled, parameters, created_at, updated_at) " +
-            "VALUES (?, ?, ?, ?, ?, ?::jsonb, NOW(), NOW())",
-            id, name, type, severity, isEnabled, "[]");
+            "VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), NOW(), NOW())",
+            id, name, type, severity, isEnabled, parametersJson);
+    }
+
+    public int updatePolicy(String id, String name, String type, String severity,
+                            boolean isEnabled, String parametersJson) {
+        return jdbcTemplate.update(
+            "UPDATE ecos_guardrail_policy SET name = ?, type = ?, severity = ?, is_enabled = ?, " +
+            "parameters = CAST(? AS jsonb), updated_at = NOW() WHERE id = ?",
+            name, type, severity, isEnabled, parametersJson, id);
     }
 
     public int deletePolicy(String id) {

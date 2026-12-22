@@ -132,6 +132,8 @@ const HEAD_FACES: Record<string, readonly string[]> = {
 const FACE_ADJUSTMENTS: ReadonlyArray<{
   kind: 'net-new-decl' | 'merged-root-decl';
   body: string;
+  /** 可选：新增腿的实际面值（缺省 = body 本身，仅族根声明场景） */
+  face?: string;
   file: string;
   name: string;
   why: string;
@@ -156,6 +158,16 @@ const FACE_ADJUSTMENTS: ReadonlyArray<{
     file: 'services/cognitiveEngineApi.ts',
     name: 'GUARDRAILS_POLICIES_BASE',
     why: '属主声明位净新增 ⇒ 该箱 +1（族根面从页面侧搬进服务侧，不是多出一条请求）',
+  },
+  // 2026-12-21 智能体编辑抽屉批：修补丁 PUT 护栏策略腿（`updateGuardrailPolicy`），
+  // 仍以单源常量拼 `${GUARDRAILS_POLICIES_BASE}/…/${policy.id}` ⇒ 该箱 +1，属主不变。
+  {
+    kind: 'net-new-decl',
+    body: '/api/v1/guardrails/policies',
+    face: '/api/v1/guardrails/policies/${encodeURIComponent(policy.id)}',
+    file: 'pages/aiworkbench/api.ts',
+    name: 'updateGuardrailPolicy',
+    why: '智能体侧护栏参数就地编辑，新增一条同族更细的写腿（不改族根、不新增基址声明）',
   },
 ];
 
@@ -497,8 +509,8 @@ describe('b6AgentMeshGuardrailsSingleSource — 两族单源化取证 (#145/B6-1
       const want = [...HEAD_FACES[key]];
       for (const adj of FACE_ADJUSTMENTS) {
         if (adj.file !== rel || adj.body !== body) continue;
-        if (adj.kind === 'net-new-decl') want.push(adj.body);
-        else want.splice(want.indexOf(adj.body), 1);
+        if (adj.kind === 'net-new-decl') want.push(adj.face ?? adj.body);
+        else want.splice(want.indexOf(adj.face ?? adj.body), 1);
       }
       // 一箱只吃本族作用域内的腿（`pages/aiworkbench/api.ts` 同文件跨两族，7 箱 6 文件靠这条分开）
       const got = facesOf(rel).filter((v) => v === body || v.startsWith(`${body}/`)).sort();
@@ -507,9 +519,9 @@ describe('b6AgentMeshGuardrailsSingleSource — 两族单源化取证 (#145/B6-1
       gotTotal += got.length;
     }
     expect(headTotal, '改前快照总面位不是实跑的 28 条 ⇒ 快照被剪过').toBe(28);
-    expect(delta, '三处差额的净效应必须是 −1（两处族根声明上收、一处属主声明净新增）').toBe(-1);
-    expect(gotTotal, '本批后面值总面位须等于 28 加净差额 −1').toBe(27);
-    expect(FACE_ADJUSTMENTS.length).toBe(3);
+    expect(delta, '差额净效应 = 原 −1（族根上收 2、属主净新增 1）＋ 2026-12-21 写腿 +1 ⇒ 0').toBe(0);
+    expect(gotTotal, '本批后面值总面位须等于 28 加净差额 0').toBe(28);
+    expect(FACE_ADJUSTMENTS.length).toBe(4);
     expect(BIN_KEYS.length).toBe(7);
     expect(FILES_IN_BINS.length).toBe(6);
   });
@@ -522,6 +534,7 @@ describe('b6AgentMeshGuardrailsSingleSource — 两族单源化取证 (#145/B6-1
       '/api/v1/agent-mesh/agents/${encodeURIComponent(id)}',
       '/api/v1/agent-mesh/agents/${encodeURIComponent(id)}',
       '/api/v1/guardrails/policies',
+      '/api/v1/guardrails/policies/${encodeURIComponent(policy.id)}',
     ]);
     const client = read('api/agentClient.ts');
     expect(familyRootBuilders(client, '/api/v1/agent-mesh')).toBe(1);

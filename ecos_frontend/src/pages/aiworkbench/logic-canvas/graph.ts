@@ -14,16 +14,13 @@ import type {
   LogicNodeConfig,
 } from '../../../types/aiworkbench';
 
-// ── Default configs per node type ──────────────────────────
+// ── Default configs per node type（单源迁至 nodeSchema；此处为兼容再导出） ──
 
-export const DEFAULT_CONFIGS: Record<LogicNodeType, LogicNodeConfig> = {
-  llm: { model: 'gemini-1.5-pro', temperature: 0.7, maxTokens: 4096, systemPrompt: '' },
-  tool: { toolName: 'http_request', parameters: '{}' },
-  ontology: { objectType: 'Flight', queryType: 'get', filter: 'id == ""' },
-  approval: { approver: 'admin', timeout: 300 },
-  condition: { conditionExpr: '$.status == "ok"', thenBranch: '通过', elseBranch: '拒绝' },
-  trigger: { cronExpr: '0 0 * * *', timezone: 'Asia/Shanghai' },
-};
+import { defaultConfigOf, NODE_TYPES as SCHEMA_TYPES, TYPE_LABELS as SCHEMA_LABELS, mergeConfigWithDefaults } from './nodeSchema';
+
+export const DEFAULT_CONFIGS: Record<LogicNodeType, LogicNodeConfig> = Object.fromEntries(
+  SCHEMA_TYPES.map((t) => [t, defaultConfigOf(t)]),
+) as unknown as Record<LogicNodeType, LogicNodeConfig>;
 
 export const NODE_COUNTS = { llm: 0, tool: 0, ontology: 0, approval: 0, condition: 0, trigger: 0 };
 
@@ -50,7 +47,8 @@ export function makeNode(type: LogicNodeType, label: string, position: { x: numb
       type,
       label,
       status: 'idle',
-      config: { ...DEFAULT_CONFIGS[type], ...overrides },
+      // 2026-12-21：走 schema 缺省（自动带 llm.inputKeys —— 修 V5 校验断点）
+      config: { ...defaultConfigOf(type), ...overrides } as LogicNodeConfig,
     },
   };
 }
@@ -141,6 +139,9 @@ export function graphToSnapshot(
   edges: Edge<LogicEdgeData>[],
 ): AipPipelineGraph {
   return {
+    // 2026-12-21：画布编辑天然是图 —— 显式写 executionMode='graph'，
+    // 否则后端缺省 linear（不透传 edges），condition 选路/approval 阻塞/边路由全部失效。
+    executionMode: 'graph',
     nodes: nodes.map(n => ({
       id: n.id,
       type: (n.data?.type ?? n.type ?? 'tool') as LogicNodeType,
@@ -165,12 +166,16 @@ export function snapshotToGraph(snapshot: AipPipelineGraph | null | undefined): 
     return { nodes: [], edges: [] };
   }
   resetNodeCounts();
-  const nodes: Node<LogicNodeData>[] = snapshot.nodes.map(n => ({
-    id: n.id,
-    type: n.data?.type ?? n.type,
-    position: n.position,
-    data: { ...n.data, status: 'idle' },
-  }));
+  const nodes: Node<LogicNodeData>[] = snapshot.nodes.map(n => {
+    const t = (n.data?.type ?? n.type) as LogicNodeType;
+    // 2026-12-21：老图缺新字段时由 schema 缺省补齐（老值优先，绝不丢数据）
+    return {
+      id: n.id,
+      type: t,
+      position: n.position,
+      data: { ...n.data, type: t, status: 'idle', config: mergeConfigWithDefaults(t, n.data?.config as unknown as Record<string, unknown>) as unknown as LogicNodeConfig },
+    };
+  });
   // 计数器对齐到已有最大序号，避免 nextNodeId 生成重复 ID
   for (const n of nodes) {
     const m = /^([a-z]+)-(\d+)$/.exec(n.id);
@@ -202,14 +207,7 @@ export function pipelineToCanvas(pipeline: AIPLogicPipeline | undefined): {
 
 // ── Helpers ────────────────────────────────────────────────
 
-export const TYPE_LABELS: Record<LogicNodeType, string> = {
-  llm: 'LLM',
-  tool: 'Tool',
-  ontology: 'Ontology',
-  approval: '审批',
-  condition: '条件',
-  trigger: '触发器',
-};
+export const TYPE_LABELS: Record<LogicNodeType, string> = SCHEMA_LABELS as Record<LogicNodeType, string>;
 
 export function typeLabel(type: LogicNodeType): string {
   return TYPE_LABELS[type];

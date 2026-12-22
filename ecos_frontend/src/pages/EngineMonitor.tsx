@@ -240,9 +240,6 @@ export default function EngineMonitor({ engine, initialHealth, initialStatus }: 
             <Icon className={`w-7 h-7 ${styles.accentText}`} />
             <div>
               <h1 className={`text-2xl font-bold ${styles.cardText}`}>{title}</h1>
-              <p className={`text-xs ${styles.muted} mt-0.5`}>
-                {t("platform.monitoring.em.subtitle")}
-              </p>
             </div>
           </div>
           <button type="button"

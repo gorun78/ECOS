@@ -123,7 +123,6 @@ export default function GatewayDiagnosticsPage() {
             <Server className={`w-5 h-5 ${styles.accentText}`} />
             <h1 className="font-bold text-xl tracking-tight">{t("platform.gateway.title")}</h1>
           </div>
-          <p className={`text-xs ${styles.cardTextMuted}`}>{t("platform.gateway.subtitle")}</p>
         </div>
         <button
           type="button"

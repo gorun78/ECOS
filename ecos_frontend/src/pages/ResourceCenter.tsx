@@ -67,7 +67,6 @@ export default function ResourceCenter() {
           </span>
           <div className="min-w-0">
             <h1 className={`text-lg font-bold tracking-tight ${styles.appText}`}>{t("platform.resource.title")}</h1>
-            <p className={`text-[11px] ${styles.cardTextMuted} -mt-0.5`}>{t("platform.resource.subtitle")}</p>
           </div>
           <div className="flex-1 min-w-2" />
           {/* pipeline 条带：本体 → 数据 → 知识 → 认知（移动端横滚） */}

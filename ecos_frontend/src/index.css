@@ -174,6 +174,68 @@
 [data-theme="slate-light"] .text-gray-300 {
   color: #0f172a !important;
 }
+/* 2026-12-21 全局展示修复：上面的 .text-white → 近黑反 patch 只适用于"底色被翻亮"的卡片。
+   实心强调底（品牌蓝/绿/红/琥珀/紫…）、恒深面板（#1a1f2e 等任意值、slate-950、
+   var(--card/--muted) 深色回退）和蓝底半透明白芯片上的白字必须保持白色，
+   否则石板雅白下出现"蓝底深字"（用户反馈：按钮看不到文字）。
+   双形态：元素自带实心底 + 后代继承（Gantt 彩条上的绝对定位标签）。
+   必须放在第 2 条"翻亮容器子白字回深墨"规则之前，后者对翻亮容器内的白字再覆盖。 */
+[data-theme="slate-light"] :is(.bg-indigo-500, .bg-indigo-600, .bg-indigo-950,
+    .bg-blue-500, .bg-blue-600,
+    .bg-emerald-500, .bg-emerald-600, .bg-green-500, .bg-teal-500, .bg-cyan-500,
+    .bg-red-500, .bg-red-600, .bg-rose-500, .bg-rose-600,
+    .bg-amber-500, .bg-amber-600, .bg-purple-500, .bg-purple-600,
+    .bg-violet-500, .bg-violet-600, .bg-slate-950,
+    .bg-white\/15, .bg-white\/20, .bg-black\/40, .bg-black\/50, .bg-black\/60,
+    .from-blue-600, .to-indigo-600,
+    [class*="var(--card"], [class*="var(--muted"],
+    [class*="bg-[#1a1f2e]" i], [class*="bg-[#1a2030]" i]) .text-white,
+[data-theme="slate-light"] .text-white:is(.bg-indigo-500, .bg-indigo-600, .bg-indigo-950,
+    .bg-blue-500, .bg-blue-600,
+    .bg-emerald-500, .bg-emerald-600, .bg-green-500, .bg-teal-500, .bg-cyan-500,
+    .bg-red-500, .bg-red-600, .bg-rose-500, .bg-rose-600,
+    .bg-amber-500, .bg-amber-600, .bg-purple-500, .bg-purple-600,
+    .bg-violet-500, .bg-violet-600, .bg-slate-950,
+    .bg-white\/15, .bg-white\/20, .bg-black\/40, .bg-black\/50, .bg-black\/60,
+    [class*="var(--card"], [class*="var(--muted"],
+    [class*="bg-[#1a1f2e]" i], [class*="bg-[#1a2030]" i]) {
+  color: #ffffff !important;
+}
+/* 恒深面板里"被本文件翻亮"的子容器（输入框等）上的白字仍要回深墨，否则白字白底。 */
+[data-theme="slate-light"] :is(.bg-\[\#11141d\], .bg-\[\#141924\],
+    .bg-\[\#0b0e14\], .bg-\[\#0b0e14\]\/50, .bg-\[\#0b0e14\]\/60, .bg-\[\#0b0e14\]\/65,
+    .bg-\[\#1b2130\], .bg-\[\#1c2230\], .bg-\[\#121620\], .bg-\[\#1a2130\]) .text-white,
+[data-theme="slate-light"] .text-white:is(.bg-\[\#11141d\], .bg-\[\#141924\],
+    .bg-\[\#0b0e14\], .bg-\[\#0b0e14\]\/50, .bg-\[\#0b0e14\]\/60, .bg-\[\#0b0e14\]\/65,
+    .bg-\[\#1b2130\], .bg-\[\#1c2230\], .bg-\[\#121620\], .bg-\[\#1a2130\]) {
+  color: #0f172a !important;
+}
+/* 2026-12-21 全局展示修复 · 实心强调底上的深色前景统一翻白。
+   全仓约 74 处调用方把 accentBg（实心蓝/绿/红…）与 cardText / accentText（深墨或同色系）
+   搭配使用（正确写法应是 accentSolidText）。石板雅白下 accentBg 是 bg-indigo-600，
+   cardText 是近黑 → 出现"蓝底看不到文字"（用户反馈现形）。
+   在主题层一次兜底，避免逐文件改 74 处调用方、也避免触碰并行会话在途文件。
+   不含 /10、/20 等半透明变体（类名 token 不同，浅底深字本就该保持）。 */
+[data-theme="slate-light"] :is(.bg-indigo-600, .bg-indigo-500, .bg-indigo-950,
+    .bg-blue-600, .bg-blue-500, .bg-emerald-600, .bg-emerald-500,
+    .bg-red-600, .bg-red-500, .bg-rose-600, .bg-rose-500,
+    .bg-amber-600, .bg-amber-500, .bg-purple-600, .bg-purple-500,
+    .bg-teal-500, .bg-cyan-500, .bg-violet-600, .bg-green-500) :is(
+    .text-\[\#1E293B\], .text-\[\#0F172A\], .text-\[\#64748B\],
+    .text-indigo-600, .text-blue-600, .text-emerald-700, .text-blue-700,
+    .text-amber-700, .text-red-700,
+    .text-indigo-400, .text-blue-400),
+[data-theme="slate-light"] :is(.bg-indigo-600, .bg-indigo-500, .bg-indigo-950,
+    .bg-blue-600, .bg-blue-500, .bg-emerald-600, .bg-emerald-500,
+    .bg-red-600, .bg-red-500, .bg-rose-600, .bg-rose-500,
+    .bg-amber-600, .bg-amber-500, .bg-purple-600, .bg-purple-500,
+    .bg-teal-500, .bg-cyan-500, .bg-violet-600, .bg-green-500):is(
+    .text-\[\#1E293B\], .text-\[\#0F172A\], .text-\[\#64748B\],
+    .text-indigo-600, .text-blue-600, .text-emerald-700, .text-blue-700,
+    .text-amber-700, .text-red-700,
+    .text-indigo-400, .text-blue-400) {
+  color: #ffffff !important;
+}
 [data-theme="slate-light"] .text-gray-400,
 [data-theme="slate-light"] .text-gray-500 {
   color: #64748b !important;
@@ -189,6 +251,12 @@
 [data-theme="slate-light"] .bg-amber-500\/10 {
   background-color: #fef3c7 !important;
   color: #b45309 !important;
+}
+/* 恒深面板内的 hover:text-white 保持白色（原规则会把深底上的悬停关闭按钮也压暗，
+   与上面 .text-white 兜底同因；浅底容器的 hover:text-white 本就该翻深，故限定在深面板内）。 */
+[data-theme="slate-light"] :is([class*="bg-[#1a1f2e]" i], [class*="bg-[#1a2030]" i],
+    [class*="var(--card"], [class*="var(--muted"], .bg-slate-950) .hover\:text-white:hover {
+  color: #ffffff !important;
 }
 [data-theme="slate-light"] .hover\:text-white:hover {
   color: #0f172a !important;

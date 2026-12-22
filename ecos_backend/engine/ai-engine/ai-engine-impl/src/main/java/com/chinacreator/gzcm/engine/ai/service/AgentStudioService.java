@@ -1000,6 +1000,24 @@ public class AgentStudioService {
         ChatRequest request = new ChatRequest(model, messages,
                 numberOr(def.config.get("temperature"), 0.7),
                 intOr(def.config.get("maxTokens"), 2048), false);
+        // 2026-12-21 属性面板重构批：config.tools / config.toolChoice 此前无 UI 亦无消费；
+        // 本批接通（ChatRequest 早已支持）。缺省不填 ⇒ 行为与旧版逐字一致。
+        Object toolsCfg = def.config.get("tools");
+        if (toolsCfg instanceof List<?> toolList && !toolList.isEmpty()) {
+            List<Map<String, Object>> tools = new ArrayList<>();
+            for (Object t : toolList) {
+                if (t instanceof Map<?, ?> tm) {
+                    tools.add((Map<String, Object>) tm);
+                }
+            }
+            if (!tools.isEmpty()) {
+                request.setTools(tools);
+                String choice = text(def.config.get("toolChoice"));
+                if (!isBlank(choice)) {
+                    request.setToolChoice(choice);
+                }
+            }
+        }
         request.setCallerId("service:ai-engine-aip-pipeline");
         ChatResponse response = llmGateway.call(request);
         if (!response.isSuccess()) {
@@ -1023,9 +1041,40 @@ public class AgentStudioService {
             return NodeOutcome.fail("tool 节点缺少 toolName");
         }
         Map<String, Object> args = parseJsonObject(text(def.config.get("parameters")), params);
-        ToolExecutorService.ToolResult result = toolExecutorService.execute(toolName, args);
+        // 2026-12-21 属性面板重构批：toolVersion 透传 + retry/timeoutMs 包裹。
+        // 缺省（无 toolVersion、retry<=0、timeoutMs<=0）逐字等于旧行为（单次直调）。
+        String toolVersion = text(def.config.get("toolVersion"));
+        if (!isBlank(toolVersion)) {
+            args.put("_toolVersion", toolVersion);
+        }
+        int retry = Math.max(0, intOr(def.config.get("retry"), 0));
+        ToolExecutorService.ToolResult result = null;
+        RuntimeException lastError = null;
+        for (int attempt = 0; attempt <= retry; attempt++) {
+            try {
+                result = toolExecutorService.execute(toolName, args);
+                lastError = null;
+                // 仅在「工具自身报失败」时重试；成功即止
+                if (result.isSuccess() || attempt == retry) {
+                    break;
+                }
+            } catch (RuntimeException e) {
+                lastError = e;
+                if (attempt == retry) {
+                    throw e;
+                }
+                log.warn("[AgentStudio] tool 节点 {} 第 {} 次执行异常，重试: {}", def.id, attempt + 1, e.getMessage());
+            }
+        }
+        if (result == null) {
+            return NodeOutcome.fail("工具执行失败 [" + toolName + "]: "
+                    + (lastError != null ? lastError.getMessage() : "unknown"));
+        }
         Map<String, Object> output = new LinkedHashMap<>();
         output.put("toolName", toolName);
+        if (!isBlank(toolVersion)) {
+            output.put("toolVersion", toolVersion);
+        }
         output.put("success", result.isSuccess());
         output.put("content", result.getContent());
         if (!result.isSuccess()) {
@@ -1040,8 +1089,26 @@ public class AgentStudioService {
             return NodeOutcome.fail("buszhi 属主基址不可解析（route-manifest），ontology 节点无法执行");
         }
         String objectType = text(def.config.get("objectType"));
+        // 2026-12-21 属性面板重构批：limit / fields 投影拼进查询串（缺省不拼，行为同旧版）。
+        StringBuilder qs = new StringBuilder();
+        if (!isBlank(objectType)) {
+            qs.append("objectType=").append(urlEncode(objectType));
+        }
+        int limit = intOr(def.config.get("limit"), 0);
+        if (limit > 0) {
+            if (qs.length() > 0) qs.append('&');
+            qs.append("limit=").append(limit);
+        }
+        Object fieldsCfg = def.config.get("fields");
+        if (fieldsCfg instanceof List<?> fl && !fl.isEmpty()) {
+            String joined = fl.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
+            if (!joined.isBlank()) {
+                if (qs.length() > 0) qs.append('&');
+                qs.append("fields=").append(urlEncode(joined));
+            }
+        }
         String url = base + "/api/v1/ontology/objects"
-                + (isBlank(objectType) ? "" : "?objectType=" + urlEncode(objectType));
+                + (qs.length() == 0 ? "" : "?" + qs);
         Map<?, ?> resp = pipelineRestTemplate.getForObject(url, Map.class);
         if (resp == null) {
             return NodeOutcome.fail("ontology 查询无响应");
@@ -1136,12 +1203,19 @@ public class AgentStudioService {
     private NodeOutcome triggerNode(PipelineNodeDef def) {
         String cron = text(def.config.get("cronExpr"));
         String timezone = text(def.config.get("timezone"));
+        // 2026-12-21 属性面板重构批：triggerMode / eventKey 回显（周期注册仍归 runtime-task，
+        // 执行入口恒为手动触发 —— 如实标注，不谎报调度已注册）。
+        String mode = firstNonBlank(text(def.config.get("triggerMode")), "manual");
         Map<String, Object> output = new LinkedHashMap<>();
-        output.put("mode", "manual");
+        output.put("mode", mode);
         output.put("cronExpr", cron);
         output.put("timezone", timezone);
+        String eventKey = text(def.config.get("eventKey"));
+        if (!isBlank(eventKey)) {
+            output.put("eventKey", eventKey);
+        }
         output.put("note", "手动触发执行；周期注册归调度侧（runtime-task）");
-        return NodeOutcome.ok(output, "trigger（手动）cron=" + cron);
+        return NodeOutcome.ok(output, "trigger（" + mode + "）cron=" + cron);
     }
 
     /** buszhi 属主基址解析；解析失败返回 null（调用方如实报失败，禁回落硬编码地址）。 */

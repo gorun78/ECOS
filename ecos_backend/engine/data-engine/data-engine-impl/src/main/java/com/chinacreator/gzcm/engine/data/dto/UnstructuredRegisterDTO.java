@@ -24,6 +24,13 @@ public class UnstructuredRegisterDTO {
     /** 原始文件名（对象 key 末段，保留原名），必填，≤512 */
     private String originalFileName;
 
+    /**
+     * 相对子路径（可选，文件夹递归扫描场景）：如 {@code sub/dir/report.pdf}。
+     * <p>非空时对象 key = {@code raw/unstructured/{source}/{docId}/{relativePath}}，
+     * 使不同子目录同名文件不互相覆盖；为空时沿用仅文件名形态。
+     */
+    private String relativePath;
+
     /** 文件字节数（可选，落 record_count 供概览展示） */
     private Long size;
 

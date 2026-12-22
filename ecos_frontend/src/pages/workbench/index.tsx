@@ -137,7 +137,6 @@ export default function WorkbenchHome() {
             {t('workspace.l1.entry.scenario_engine')}
           </Link>
         </div>
-        <p className={`text-xs ${styles.cardTextMuted} mt-1`}>{t('workspace.l1.subtitle')}</p>
       </div>
 
       {/* 离线 banner（离线态） */}

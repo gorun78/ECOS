@@ -59,7 +59,6 @@ export default function WorkbenchDecisions({ embeddedScenarioId }: { embeddedSce
           </h1>
           <DemoBadge />
         </div>
-        <p className={`text-xs ${styles.cardTextMuted} mt-1`}>{t('scenario.decisions.subtitle')}</p>
         {runId && (
           <p className={`mt-2 text-[10px] font-mono ${styles.cardTextMuted}`} data-testid="decisions-run-anchor">
             {t('scenario.decisions.run_anchor', { runId })}

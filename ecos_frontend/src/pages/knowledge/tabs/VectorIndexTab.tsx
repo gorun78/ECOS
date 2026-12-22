@@ -63,7 +63,6 @@ export default function VectorIndexTab({ showToast }: TabProps) {
             <span className={`p-1.5 rounded-lg ${styles.badgeBg} ${styles.badgeText}`}><Binary size={16} /></span>
             {t('knowledge.vector_index.title')}
           </h2>
-          <p className={`text-xs ${styles.cardTextMuted}`}>{t('knowledge.vector_index.subtitle')}</p>
         </div>
         <button type="button"
           onClick={loadStats}

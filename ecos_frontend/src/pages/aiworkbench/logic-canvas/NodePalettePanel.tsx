@@ -7,6 +7,7 @@ import { Panel } from '@xyflow/react';
 import { useTheme } from '../../../components/ThemeContext';
 import { useLanguage } from '../../../components/LanguageContext';
 import type { LogicNodeType } from '../../../types/aiworkbench';
+import { NODE_TYPES } from './nodeSchema';
 import { typeLabel } from './graph';
 
 export default function NodePalettePanel({ onAddNode }: { onAddNode: (type: LogicNodeType) => void }) {
@@ -17,7 +18,7 @@ export default function NodePalettePanel({ onAddNode }: { onAddNode: (type: Logi
     <Panel position="top-left" className="flex items-center gap-1.5">
       {/* Add nodes dropdown */}
       <div className={`flex ${styles.cardBg} ${styles.appBorder} border rounded-lg shadow-sm overflow-hidden`}>
-        {(['llm', 'tool', 'ontology', 'approval', 'condition', 'trigger'] as LogicNodeType[]).map(nodeType => (
+        {NODE_TYPES.map(nodeType => (
           <button type="button"
             key={nodeType}
             onClick={() => onAddNode(nodeType)}

@@ -38,6 +38,11 @@ interface OntologyBindingTabProps {
   setSelectedActions: React.Dispatch<React.SetStateAction<string[]>>;
   selectedFunctions: string[];
   styles: Record<string, string>;
+  /**
+   * 2026-12-21 统一编辑入口：ConfigPanel 内改只读预览（编辑在全屏编辑器）。
+   * readOnly=true 时勾选禁用、函数区不可解绑；默认 false 保持原可编辑语义。
+   */
+  readOnly?: boolean;
 }
 
 export default function OntologyBindingTab({
@@ -48,6 +53,7 @@ export default function OntologyBindingTab({
   setSelectedActions,
   selectedFunctions,
   styles,
+  readOnly = false,
 }: OntologyBindingTabProps) {
   const { t } = useLanguage();
 
@@ -56,6 +62,8 @@ export default function OntologyBindingTab({
   const [actions, setActions] = useState<BindingOption[] | null>(null);
   const [actionsError, setActionsError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  // 「绑定函数可收起来」：函数区默认收起（仅显示计数与已绑定 chip 概览）
+  const [functionsOpen, setFunctionsOpen] = useState(false);
 
   const reload = useCallback(() => {
     setObjects(null);
@@ -110,6 +118,7 @@ export default function OntologyBindingTab({
   }, [reloadTick]);
 
   const toggle = (setter: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
+    if (readOnly) return;
     setter((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
@@ -162,6 +171,14 @@ export default function OntologyBindingTab({
           <strong>{t('aiworkbench.chatbot.ontologyProtocol')}</strong>{t('aiworkbench.chatbot.ontologyProtocolDesc')}
         </p>
       </div>
+      {readOnly && (
+        <div className={`p-2.5 rounded-lg border ${styles.cardBorder} ${styles.inputBg} flex items-center gap-2`}>
+          <Icon name="Eye" size={12} className={`shrink-0 ${styles.accentText}`} />
+          <p className={`text-[10px] leading-relaxed ${styles.cardText} flex-1`}>
+            {t('aiworkbench.chatbot.readonlyEditHint')}
+          </p>
+        </div>
+      )}
 
       {/* 引擎工具面：metadata.toolWhitelist 真值展示 */}
       {activeChatbot.toolWhitelist && activeChatbot.toolWhitelist.length > 0 && (
@@ -210,7 +227,7 @@ export default function OntologyBindingTab({
                     isBound ? `${styles.badgeBg} ${styles.accentBorder}` : `${styles.cardBg} ${styles.cardBorder}`
                   }`}
                 >
-                  <input type="checkbox" checked={isBound} onChange={() => {}} className="mt-0.5 accent-blue-600 rounded" />
+                  <input type="checkbox" checked={isBound} disabled={readOnly} onChange={() => {}} className="mt-0.5 accent-blue-600 rounded disabled:opacity-70" />
                   <div className="flex flex-col min-w-0">
                     <span className={`font-bold ${styles.cardText} text-[11px] truncate`}>{obj.label}</span>
                     <span className={`text-[9px] ${styles.cardTextMuted} font-mono`}>{obj.id}</span>
@@ -263,7 +280,7 @@ export default function OntologyBindingTab({
                     isBound ? `${styles.badgeBg} ${styles.accentBorder}` : `${styles.cardBg} ${styles.cardBorder}`
                   }`}
                 >
-                  <input type="checkbox" checked={isBound} onChange={() => {}} className="mt-0.5 accent-indigo-600 rounded" />
+                  <input type="checkbox" checked={isBound} disabled={readOnly} onChange={() => {}} className="mt-0.5 accent-indigo-600 rounded disabled:opacity-70" />
                   <div className="flex-1 flex flex-col min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className={`font-bold ${styles.cardText} text-[11px] truncate`}>{act.label}</span>
@@ -280,27 +297,39 @@ export default function OntologyBindingTab({
         )}
       </div>
 
-      {/* 3. Functions — 无注册表，仅回显已持久化 id */}
+      {/* 3. Functions — 无注册表，仅回显已持久化 id；默认收起，可展开 */}
       <div className="space-y-2">
-        <h3 className={`text-[11px] font-extrabold ${styles.cardTextMuted} uppercase tracking-wider font-mono flex items-center gap-1`}>
-          <Icon name="FunctionSquare" size={11} className={styles.cardTextMuted} />
-          <span>{t('aiworkbench.chatbot.ontologyBoundFunctions').replace('{count}', String(selectedFunctions.length))}</span>
-          <DemoBadge />
-        </h3>
-        {selectedFunctions.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5">
-            {selectedFunctions.map(id => (
-              <span key={id} className={`px-1.5 py-0.5 rounded text-[9px] font-mono ${styles.inputBg} ${styles.cardTextMuted} border ${styles.cardBorder}`}>
-                {id}
-              </span>
-            ))}
-          </div>
-        ) : (
-          <div className={`text-[9px] ${styles.cardTextMuted} px-2 py-1.5 italic`}>{t('aiworkbench.chatbot.bindingFunctionsEmpty')}</div>
+        <button
+          type="button"
+          onClick={() => setFunctionsOpen((v) => !v)}
+          aria-expanded={functionsOpen}
+          className="w-full flex items-center gap-1 cursor-pointer text-left"
+        >
+          <Icon name={functionsOpen ? 'ChevronDown' : 'ChevronRight'} size={11} className={styles.cardTextMuted} />
+          <h3 className={`text-[11px] font-extrabold ${styles.cardTextMuted} uppercase tracking-wider font-mono flex items-center gap-1`}>
+            <Icon name="FunctionSquare" size={11} className={styles.cardTextMuted} />
+            <span>{t('aiworkbench.chatbot.ontologyBoundFunctions').replace('{count}', String(selectedFunctions.length))}</span>
+            <DemoBadge />
+          </h3>
+        </button>
+        {functionsOpen && (
+          <>
+            {selectedFunctions.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {selectedFunctions.map(id => (
+                  <span key={id} className={`px-1.5 py-0.5 rounded text-[9px] font-mono ${styles.inputBg} ${styles.cardTextMuted} border ${styles.cardBorder}`}>
+                    {id}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <div className={`text-[9px] ${styles.cardTextMuted} px-2 py-1.5 italic`}>{t('aiworkbench.chatbot.bindingFunctionsEmpty')}</div>
+            )}
+            <p className={`text-[9px] ${styles.cardTextMuted} leading-normal`}>
+              {t('aiworkbench.chatbot.bindingFunctionsNote')}
+            </p>
+          </>
         )}
-        <p className={`text-[9px] ${styles.cardTextMuted} leading-normal`}>
-          {t('aiworkbench.chatbot.bindingFunctionsNote')}
-        </p>
       </div>
     </div>
   );

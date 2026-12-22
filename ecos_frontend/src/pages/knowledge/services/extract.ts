@@ -136,6 +136,11 @@ export async function uploadDocumentChunked(
  *
  * <p>本函数只传 SDK 允许的三个表单字段（file/source/chunkSize），不臆造参数；返回后端
  * {@code KnowledgeDocIngestResultVO}，由调用方决定如何提示。</p>
+ *
+ * <p><b>信封校验（2026-12-21）</b>：该端点恒回 HTTP 200，业务失败在信封
+ * {@code code<0}（如类型白名单 415 语义、解析失败）—— 只看 {@code res.ok}
+ * 会把失败当成功（实测：.md 被拒仍显示上传完成）。故此处按信封判定，
+ * 非成功抛错并携带后端 message。</p>
  */
 export async function ingestDocument(
   file: File,
@@ -148,7 +153,11 @@ export async function ingestDocument(
   // 只带 Bearer，不带 Content-Type（multipart boundary 由浏览器生成）
   const res = await rawAuthedUrlFetch(`${KNOWLEDGE_BASE}/docs/ingest`, { method: 'POST', body: fd });
   if (!res.ok) throw new Error(`docs/ingest failed: ${res.status}`);
-  return (await res.json()) as Record<string, unknown>;
+  const body = (await res.json()) as { code?: number; success?: boolean; message?: string; data?: Record<string, unknown> };
+  if (body && (body.success === false || (typeof body.code === 'number' && body.code !== 0))) {
+    throw new Error(body.message || `docs/ingest failed: code=${body.code}`);
+  }
+  return (body?.data ?? {}) as Record<string, unknown>;
 }
 
 /**
@@ -163,9 +172,39 @@ export async function deleteIngestDocument(docId: string): Promise<void> {
   if (!res.ok) throw new Error(`delete document failed: ${res.status}`);
 }
 
+/** 接入记录行（GET /ingest/documents 的 items 元素；后端 KnowledgeDocumentIngestRowVO 子集）。 */
+export interface IngestDocumentRow {
+  docId: string;
+  source?: string;
+  originalFileName?: string;
+  contentType?: string;
+  sizeBytes?: number;
+  parseStatus?: string;
+  chunkCount?: number;
+  errorMessage?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/**
+ * 文档接入记录列表（与上传同源：读 ecos_knowledge.kb_doc）。
+ *
+ * <p>为什么 Wiki「文档管理」用它：左栏原读 {@code nav/products}
+ * （查 {@code knowledge_article}），而上传写 {@code kb_doc} —— 两张表从未汇合，
+ * 导致上传成功后列表永远看不到新文档（2026-12-21 实测复现）。本函数让
+ * 「列出已上传文档」与写入面同源，取不到即抛错（不伪装空列表）。</p>
+ */
+export async function fetchIngestDocuments(page = 1, size = 100): Promise<{ items: IngestDocumentRow[]; total: number }> {
+  const data = await apiFetchData<{ items?: IngestDocumentRow[]; total?: number }>(
+    `${KNOWLEDGE_BASE}/ingest/documents?page=${page}&size=${size}`,
+  );
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return { items: items.filter((r) => r && r.docId), total: Number(data?.total ?? items.length) };
+}
+
 /**
  * V394：上传新版本 = 以同一 docId 重发 docs/ingest（后端 runStages 登记新版本 + 旧版本退位）。
- * 与 {@link ingestDocument} 的差异仅在透传 docId。
+ * 与 {@link ingestDocument} 的差异仅在透传 docId；信封校验同源。
  */
 export async function ingestDocumentVersion(
   file: File,
@@ -179,7 +218,11 @@ export async function ingestDocumentVersion(
   if (opts?.chunkSize) fd.append('chunkSize', String(opts.chunkSize));
   const res = await rawAuthedUrlFetch(`${KNOWLEDGE_BASE}/docs/ingest`, { method: 'POST', body: fd });
   if (!res.ok) throw new Error(`docs/ingest(version) failed: ${res.status}`);
-  return (await res.json()) as Record<string, unknown>;
+  const body = (await res.json()) as { code?: number; success?: boolean; message?: string; data?: Record<string, unknown> };
+  if (body && (body.success === false || (typeof body.code === 'number' && body.code !== 0))) {
+    throw new Error(body.message || `docs/ingest(version) failed: code=${body.code}`);
+  }
+  return (body?.data ?? {}) as Record<string, unknown>;
 }
 
 export async function fetchExtractCandidates(fileId: string): Promise<{ candidates: Record<string, unknown>[] } | null> {  try {

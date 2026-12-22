@@ -16,6 +16,9 @@ const Icon = ({ name, size, className }: { name: string; size?: number; classNam
   return <Comp size={size} className={className} />;
 };
 
+/** 内置分组折叠态记忆键（仅记 UI 偏好，不含业务数据） */
+const GROUP_COLLAPSE_KEY = 'ecos.aiworkbench.agentSelector.collapsedGroups';
+
 interface AgentSelectorProps {
   agents: AIPAgent[];
   selectedAgentId: string;
@@ -38,36 +41,67 @@ export default function AgentSelector({
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  // ── Filter agents based on search + status ─────────────────────
+  // ── Filter agents based on search + status（排序：自建在前，与渲染序一致 ⇒ 键盘导航索引不错位）──
   const filteredAgents = useMemo(() => {
-    return agents.filter(a => {
-      const matchesSearch = !searchQuery ||
-        a.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        a.role.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        a.modelId.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesStatus = showStatusFilter === 'all' || a.status === showStatusFilter;
-      return matchesSearch && matchesStatus;
-    });
+    return agents
+      .filter(a => {
+        const matchesSearch = !searchQuery ||
+          a.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          a.role.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          a.modelId.toLowerCase().includes(searchQuery.toLowerCase());
+        const matchesStatus = showStatusFilter === 'all' || a.status === showStatusFilter;
+        return matchesSearch && matchesStatus;
+      })
+      .sort((x, y) => Number(!!x.isBuiltin) - Number(!!y.isBuiltin));
   }, [agents, searchQuery, showStatusFilter]);
 
+  // ── 内置/自建分组（真值 AIPAgent.isBuiltin；组可折叠，折叠态本地记忆）──
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem(GROUP_COLLAPSE_KEY);
+      return raw ? JSON.parse(raw) : { builtin: false };
+    } catch { return { builtin: false }; }
+  });
+  const toggleGroup = useCallback((key: string) => {
+    setCollapsedGroups(prev => {
+      const next = { ...prev, [key]: !prev[key] };
+      try { localStorage.setItem(GROUP_COLLAPSE_KEY, JSON.stringify(next)); } catch { /* 私隐模式忽略 */ }
+      return next;
+    });
+  }, []);
+  const builtinAgents = useMemo(() => filteredAgents.filter(a => a.isBuiltin), [filteredAgents]);
+  const customAgents = useMemo(() => filteredAgents.filter(a => !a.isBuiltin), [filteredAgents]);
+  // 只要存在内置智能体就渲染分组（此前要求两组都非空，导致库里只有内置时组头与折叠按钮消失）
+  const grouped = builtinAgents.length > 0;
+
   // ── Keyboard navigation ─────────────────────────────────────────
+  // 折叠组内的条目不可见，导航面只取"可见条目"，避免高亮落到隐藏行
+  const visibleAgents = useMemo(() => {
+    if (!grouped) return filteredAgents;
+    return [
+      ...(collapsedGroups.custom === true ? [] : customAgents),
+      ...(collapsedGroups.builtin ? [] : builtinAgents),
+    ];
+  }, [grouped, filteredAgents, customAgents, builtinAgents, collapsedGroups]);
+
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (filteredAgents.length === 0) return;
+    if (visibleAgents.length === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setHighlightedIndex(prev => Math.min(prev + 1, filteredAgents.length - 1));
+      setHighlightedIndex(prev => Math.min(prev + 1, visibleAgents.length - 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setHighlightedIndex(prev => Math.max(prev - 1, 0));
     } else if (e.key === 'Enter' && highlightedIndex >= 0) {
       e.preventDefault();
-      onSelectAgent(filteredAgents[highlightedIndex].id);
+      const target = visibleAgents[highlightedIndex];
+      if (target) onSelectAgent(target.id);
     } else if (e.key === 'Escape') {
       setSearchQuery('');
       setHighlightedIndex(-1);
       searchRef.current?.blur();
     }
-  }, [filteredAgents, highlightedIndex, onSelectAgent]);
+  }, [visibleAgents, highlightedIndex, onSelectAgent]);
 
   // ── Scroll highlighted item into view ───────────────────────────
   useEffect(() => {
@@ -100,6 +134,111 @@ export default function AgentSelector({
     const dev = agents.filter(a => a.status === 'development').length;
     return { active, dev };
   }, [agents]);
+
+  /** 单个 Agent 卡片（分组与平铺共用同一渲染，避免两套样式漂移）。 */
+  const renderAgentCard = (a: AIPAgent, idx: number) => {
+    const isSelected = selectedAgentId === a.id;
+    const isHighlighted = idx === highlightedIndex;
+    const isActive = a.status === 'active';
+    return (
+      <div
+        key={a.id}
+        data-agent-item
+        onClick={() => onSelectAgent(a.id)}
+        className={`p-2.5 rounded-lg cursor-pointer transition-all flex flex-col gap-1 border ${
+          isSelected
+            ? `${styles.accentBg} ${styles.cardBorder} text-white shadow-xs`
+            : isHighlighted
+            ? `${styles.inputBg} ${styles.cardBorder} ring-1 ring-blue-500/50`
+            : `${styles.cardBg} hover:${styles.inputBg} ${styles.cardBorder} ${styles.cardTextMuted}`
+        }`}
+      >
+        <div className="flex items-center justify-between min-w-0">
+          <div className="flex items-center gap-1.5 font-bold min-w-0">
+            <span className={`p-1 rounded shrink-0 ${
+              isSelected
+                ? 'bg-blue-600 text-white'
+                : isActive
+                ? `${styles.inputBg} ${styles.cardTextMuted}`
+                : `${styles.inputBg} text-amber-500`
+            }`}>
+              <Icon name={a.avatar} size={11} />
+            </span>
+            <span className="truncate text-[11px]">{a.name}</span>
+            {a.isBuiltin && (
+              <span className={`px-1 rounded-sm text-[8px] font-extrabold shrink-0 ${
+                isSelected ? `${styles.cardBg} ${styles.accentText}` : `${styles.badgeBg} ${styles.accentText}`
+              }`}>
+                {t('aiworkbench.chatbot.agentSelectorBuiltinTag')}
+              </span>
+            )}
+          </div>
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              isActive ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+            }`}
+            title={isActive ? t('aiworkbench.chatbot.agentSelectorStatusActive') : t('aiworkbench.chatbot.agentSelectorStatusDev')}
+          />
+        </div>
+
+        <p className={`text-[10px] line-clamp-1 leading-normal ${
+          isSelected ? styles.cardText : styles.cardTextMuted
+        }`}>
+          {a.role}
+        </p>
+
+        <div className={`flex items-center justify-between text-[8px] pt-1 mt-1 border-t ${styles.cardBorder}/10 font-mono`}>
+          <span className={styles.cardTextMuted}>
+            {a.modelId.replace('-1.5-pro', '')}
+          </span>
+          <div className="flex items-center gap-1">
+            <span className={`${styles.cardTextMuted}`} title={t('aiworkbench.chatbot.agentSelectorToolsCount').replace('{actions}', String(a.assignedTools?.actionIds?.length || 0)).replace('{functions}', String(a.assignedTools?.functionIds?.length || 0))}>
+              <Icon name="Wrench" size={8} />
+              {(a.assignedTools?.actionIds?.length || 0) + (a.assignedTools?.functionIds?.length || 0)}
+            </span>
+            <span className={`${styles.cardTextMuted}`} title={t('aiworkbench.chatbot.agentSelectorGuardrailsCount').replace('{count}', String(a.guardrailIds?.length || 0))}>
+              <Icon name="Shield" size={8} />
+              {a.guardrailIds?.length || 0}
+            </span>
+            <span className={`px-1 rounded-sm font-extrabold ${
+              isSelected
+                ? 'bg-blue-500/20 text-blue-300'
+                : isActive
+                ? 'bg-emerald-500/10 text-emerald-500'
+                : 'bg-amber-500/10 text-amber-500'
+            }`}>
+              {isActive ? 'ACTIVE' : 'DEV'}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  /** 分组头（内置/我的智能体），点击折叠，计数徽标。 */
+  const renderGroupHeader = (key: string, label: string, count: number) => {
+    const collapsed = collapsedGroups[key];
+    return (
+      <button
+        type="button"
+        onClick={() => toggleGroup(key)}
+        aria-expanded={!collapsed}
+        title={collapsed ? t('aiworkbench.chatbot.agentSelectorGroupExpand') : t('aiworkbench.chatbot.agentSelectorGroupCollapse')}
+        className={`w-full flex items-center gap-1.5 px-2 py-1.5 rounded-md border ${styles.cardBorder} ${styles.inputBg} text-[9px] font-extrabold uppercase tracking-wider ${styles.cardTextMuted} cursor-pointer ${styles.accentHover}`}
+      >
+        <Icon name={collapsed ? 'ChevronRight' : 'ChevronDown'} size={11} />
+        <span>{label}</span>
+        <span className={`px-1 rounded ${styles.badgeBg} ${styles.cardTextMuted} font-mono`}>{count}</span>
+        <span className="ml-auto text-[8px] font-bold normal-case tracking-normal">
+          {collapsed ? t('aiworkbench.chatbot.agentSelectorGroupShow') : t('aiworkbench.chatbot.agentSelectorGroupHide')}
+        </span>
+      </button>
+    );
+  };
+
+  /** 组内列表渲染（idx 全局递增以保证键盘导航高亮一致）。 */
+  const renderAgentList = (list: AIPAgent[], startIdx: number) =>
+    list.map((a, i) => renderAgentCard(a, startIdx + i));
 
   return (
     <div
@@ -190,8 +329,9 @@ export default function AgentSelector({
         </div>
       </div>
 
-      {/* Chatbots list */}
-      <div ref={listRef} className="flex-1 overflow-y-auto p-2 space-y-1">
+      {/* Chatbots list — 内置/自建分组（组可折叠；搜索命中时两组同时过滤）
+          容器须为 flex 列，内置组头才能用 mt-auto 贴底对齐 */}
+      <div ref={listRef} className="flex-1 overflow-y-auto p-2 flex flex-col gap-1">
         {filteredAgents.length === 0 ? (
           <div className={`p-4 text-center text-[10px] ${styles.cardTextMuted}`}>
             <Icon name="SearchX" size={14} className="mx-auto mb-1 opacity-40" />
@@ -205,86 +345,29 @@ export default function AgentSelector({
               </button>
             )}
           </div>
-        ) : (
-          filteredAgents.map((a, idx) => {
-            const isSelected = selectedAgentId === a.id;
-            const isHighlighted = idx === highlightedIndex;
-            const isActive = a.status === 'active';
-
-            return (
-              <div
-                key={a.id}
-                data-agent-item
-                onClick={() => onSelectAgent(a.id)}
-                className={`p-2.5 rounded-lg cursor-pointer transition-all flex flex-col gap-1 border ${
-                  isSelected
-                    ? `${styles.accentBg} ${styles.cardBorder} text-white shadow-xs`
-                    : isHighlighted
-                    ? `${styles.inputBg} ${styles.cardBorder} ring-1 ring-blue-500/50`
-                    : `${styles.cardBg} hover:${styles.inputBg} ${styles.cardBorder} ${styles.cardTextMuted}`
-                }`}
-              >
-                {/* Name + Status indicator */}
-                <div className="flex items-center justify-between min-w-0">
-                  <div className="flex items-center gap-1.5 font-bold min-w-0">
-                    <span className={`p-1 rounded shrink-0 ${
-                      isSelected
-                        ? 'bg-blue-600 text-white'
-                        : isActive
-                        ? `${styles.inputBg} ${styles.cardTextMuted}`
-                        : `${styles.inputBg} text-amber-500`
-                    }`}>
-                      <Icon name={a.avatar} size={11} />
-                    </span>
-                    <span className="truncate text-[11px]">{a.name}</span>
-                  </div>
-                  {/* Status dot (T7-4) */}
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      isActive ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
-                    }`}
-                    title={isActive ? t('aiworkbench.chatbot.agentSelectorStatusActive') : t('aiworkbench.chatbot.agentSelectorStatusDev')}
-                  />
-                </div>
-
-                {/* Role */}
-                <p className={`text-[10px] line-clamp-1 leading-normal ${
-                  isSelected ? styles.cardText : styles.cardTextMuted
-                }`}>
-                  {a.role}
-                </p>
-
-                {/* Footer: model + tools count + status badge (T7-4) */}
-                <div className={`flex items-center justify-between text-[8px] pt-1 mt-1 border-t ${styles.cardBorder}/10 font-mono`}>
-                  <span className={styles.cardTextMuted}>
-                    {a.modelId.replace('-1.5-pro', '')}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    {/* Tools count */}
-                    <span className={`${styles.cardTextMuted}`} title={t('aiworkbench.chatbot.agentSelectorToolsCount').replace('{actions}', String(a.assignedTools?.actionIds?.length || 0)).replace('{functions}', String(a.assignedTools?.functionIds?.length || 0))}>
-                      <Icon name="Wrench" size={8} />
-                      {(a.assignedTools?.actionIds?.length || 0) + (a.assignedTools?.functionIds?.length || 0)}
-                    </span>
-                    {/* Guardrail count */}
-                    <span className={`${styles.cardTextMuted}`} title={t('aiworkbench.chatbot.agentSelectorGuardrailsCount').replace('{count}', String(a.guardrailIds?.length || 0))}>
-                      <Icon name="Shield" size={8} />
-                      {a.guardrailIds?.length || 0}
-                    </span>
-                    {/* Status badge */}
-                    <span className={`px-1 rounded-sm font-extrabold ${
-                      isSelected
-                        ? 'bg-blue-500/20 text-blue-300'
-                        : isActive
-                        ? 'bg-emerald-500/10 text-emerald-500'
-                        : 'bg-amber-500/10 text-amber-500'
-                    }`}>
-                      {isActive ? 'ACTIVE' : 'DEV'}
-                    </span>
-                  </div>
-                </div>
+        ) : grouped ? (
+          <>
+            {/* 我的智能体在上（日常操作对象），内置智能体组头沉底对齐 */}
+            {customAgents.length > 0 && (
+              <div className="space-y-1">
+                {renderGroupHeader('custom', t('aiworkbench.chatbot.agentSelectorGroupCustom'), customAgents.length)}
+                {collapsedGroups.custom !== true && renderAgentList(customAgents, 0)}
               </div>
-            );
-          })
+            )}
+            {customAgents.length === 0 && !searchQuery && (
+              <p className={`px-2 pb-1 text-[9px] ${styles.cardTextMuted} italic`}>
+                {t('aiworkbench.chatbot.agentSelectorCustomEmpty')}
+              </p>
+            )}
+            {builtinAgents.length > 0 && (
+              <div className="space-y-1 mt-auto pt-1">
+                {renderGroupHeader('builtin', t('aiworkbench.chatbot.agentSelectorGroupBuiltin'), builtinAgents.length)}
+                {!collapsedGroups.builtin && renderAgentList(builtinAgents, customAgents.length)}
+              </div>
+            )}
+          </>
+        ) : (
+          renderAgentList(filteredAgents, 0)
         )}
       </div>
 

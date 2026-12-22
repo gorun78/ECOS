@@ -113,9 +113,6 @@ export default function MarketplaceHeader({
           >
             {t("marketplace.title")}
           </h1>
-          <p className="text-sm mt-0.5 opacity-60">
-            {t("marketplace.subtitle")}
-          </p>
         </div>
         <button type="button"
           onClick={onPublishClick}

@@ -29,6 +29,7 @@ import com.chinacreator.gzcm.engine.ai.dto.AipPipelineSummaryVO;
 import com.chinacreator.gzcm.engine.ai.dto.AipPipelineUpsertRequest;
 import com.chinacreator.gzcm.engine.ai.dto.AipPipelineVO;
 import com.chinacreator.gzcm.engine.ai.dto.AipTemplateInstantiateRequest;
+import com.chinacreator.gzcm.engine.ai.pipeline.AipGraphValidator;
 import com.chinacreator.gzcm.engine.ai.pipeline.AipPipelineExecutionService;
 import com.chinacreator.gzcm.engine.ai.security.ToolSubjectResolver;
 import com.chinacreator.gzcm.engine.ai.template.AipPipelineTemplateService;
@@ -114,13 +115,19 @@ public class AIPPipelineController {
         String id = UUID.randomUUID().toString();
         String description = body.description() == null ? "" : body.description();
         Object steps = body.steps() == null ? List.of() : body.steps();
+        String definitionJson = DefinitionJsonCodec.build(body.steps(), body.nodes(), body.edges());
+        // 2026-12-21 属性面板重构批：保存期节点类型/必填校验（此前零校验，延迟到执行期才失败）
+        List<String> issues = AipGraphValidator.validate(definitionJson);
+        if (!issues.isEmpty()) {
+            return ApiResponse.badRequest(String.join("; ", issues));
+        }
 
         AipPipelineDO row = new AipPipelineDO();
         row.setId(id);
         row.setTenantId(currentTenant());
         row.setName(name);
         row.setDescription(description);
-        row.setDefinitionJson(DefinitionJsonCodec.build(body.steps(), body.nodes(), body.edges()));
+        row.setDefinitionJson(definitionJson);
         row.setStatus("draft");
         row.setTemplateRef(body.templateRef());
         row.setVersionNo("1");
@@ -144,8 +151,14 @@ public class AIPPipelineController {
         if (body.description() != null) existing.setDescription(body.description());
         if (body.status() != null) existing.setStatus(body.status());
         if (body.steps() != null || body.nodes() != null || body.edges() != null) {
-            existing.setDefinitionJson(DefinitionJsonCodec.merge(
-                    existing.getDefinitionJson(), body.steps(), body.nodes(), body.edges()));
+            String merged = DefinitionJsonCodec.merge(
+                    existing.getDefinitionJson(), body.steps(), body.nodes(), body.edges());
+            // 2026-12-21 属性面板重构批：保存期图校验（同 create；历史行不回溯，仅校验本次写入）
+            List<String> issues = AipGraphValidator.validate(merged);
+            if (!issues.isEmpty()) {
+                return ApiResponse.badRequest(String.join("; ", issues));
+            }
+            existing.setDefinitionJson(merged);
         }
         existing.setUpdateBy(currentOperator());
         pipelineDao.update(existing);
@@ -387,7 +400,8 @@ public class AIPPipelineController {
 
     private static AipPipelineSummaryVO toSummary(AipPipelineDO row) {
         return new AipPipelineSummaryVO(row.getId(), row.getName(), row.getDescription(), row.getStatus(),
-                toInstantText(row.getCreateTime()), toInstantText(row.getUpdateTime()));
+                toInstantText(row.getCreateTime()), toInstantText(row.getUpdateTime()),
+                row.getTemplateRef());
     }
 
     private static AipPipelineVO toVO(AipPipelineDO row) {
@@ -395,7 +409,8 @@ public class AIPPipelineController {
         String lastExecutedAt = row.getLastExecutedAt() == null
                 ? null : toInstantText(row.getLastExecutedAt());
         return new AipPipelineVO(row.getId(), row.getName(), row.getDescription(), steps, row.getStatus(),
-                toInstantText(row.getCreateTime()), toInstantText(row.getUpdateTime()), lastExecutedAt);
+                toInstantText(row.getCreateTime()), toInstantText(row.getUpdateTime()), lastExecutedAt,
+                row.getTemplateRef());
     }
 
     private static String toInstantText(LocalDateTime time) {

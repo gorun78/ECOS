@@ -41,7 +41,8 @@ public class GuardrailsApiController {
     @PutMapping("/policies/{id}")
     public ApiResponse<Map<String, Object>> updatePolicy(
             @PathVariable String id, @RequestBody Map<String, Object> body) {
-        return ApiResponse.notFound("Use POST /policies to create new policies");
+        if (body == null) return ApiResponse.badRequest("请求体不能为空");
+        return ApiResponse.success(guardrailsService.updatePolicy(id, body));
     }
 
     @DeleteMapping("/policies/{id}")

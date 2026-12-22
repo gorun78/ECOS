@@ -258,9 +258,6 @@ export default function ProjectTracker() {
             <Briefcase className={`w-5 h-5 ${styles.accentText}`} />
             {t("projectTracker.title")}
           </h1>
-          <p className={`text-xs ${styles.muted} mt-1`}>
-            {t("projectTracker.subtitle")}
-          </p>
         </div>
         <button type="button"
           onClick={() => { setCurrentPage(1); loadProjects(); }}

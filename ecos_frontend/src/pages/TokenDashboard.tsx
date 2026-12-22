@@ -92,9 +92,6 @@ export default function TokenDashboard() {
           <h1 className={`text-xl font-bold ${styles.cardText}`}>
             {t("platform.tokens.title")}
           </h1>
-          <p className={`text-xs mt-1 ${styles.cardTextMuted}`}>
-            {t("platform.tokens.subtitle")}
-          </p>
         </div>
         <div className="flex items-center gap-2">
           {/* Range selector */}

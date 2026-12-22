@@ -1,168 +1,115 @@
 /**
- * ConfigForm — LogicView 节点类型专属配置表单。
- * 由 LogicView.tsx 机械抽取（H6-T4），props 签名与实现与原文逐行一致。
+ * ConfigForm — 节点属性表单（2026-12-21 属性面板重构批重写）。
+ *
+ * <p>由 168 行 switch 改为 Schema 驱动：字段、分组、必填、目录源全部来自
+ * {@link NODE_SCHEMAS}（与后端执行器消费键逐字对齐）。condition 节点在基础字段之上
+ * 附结构化构造器（键/操作符/值 → 生成 conditionExpr，与后端解析正则同构）。</p>
  * @license Apache-2.0
  */
+import { useState } from 'react';
 import type { Node } from '@xyflow/react';
 import { useLanguage } from '../../../components/LanguageContext';
+import { useTheme } from '../../../components/ThemeContext';
 import type {
   LogicNodeData,
   LogicNodeConfig,
-  LogicLLMConfig,
-  LogicToolConfig,
-  LogicOntologyConfig,
-  LogicApprovalConfig,
-  LogicConditionConfig,
-  LogicTriggerConfig,
+  AIPModel,
 } from '../../../types/aiworkbench';
+import { NODE_SCHEMAS, type FieldGroup, type NodeType } from './nodeSchema';
+import FieldRenderer from './FieldRenderer';
+import { useDirectoryOptions } from './useDirectoryOptions';
+import ConditionBuilder from './ConditionBuilder';
+import ToolParamsEditor from './ToolParamsEditor';
 
-// ── Helper: Config Form per node type ──────────────────────
+const GROUP_ORDER: FieldGroup[] = ['basic', 'input', 'advanced'];
 
 export default function ConfigForm({
   node,
+  models,
   onUpdate,
-  styles,
 }: {
   node: Node<LogicNodeData>;
+  models: AIPModel[];
   onUpdate: (config: LogicNodeConfig) => void;
-  styles: any;
 }) {
+  const { styles } = useTheme();
   const { t } = useLanguage();
-  const { type, config } = node.data;
+  const directory = useDirectoryOptions(models);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ input: true, advanced: true });
 
-  const handleChange = (newConfig: LogicNodeConfig) => {
-    onUpdate({ ...newConfig });
+  const type = node.data.type as NodeType;
+  const schema = NODE_SCHEMAS[type];
+  if (!schema) {
+    return <div className={`p-3 ${styles.cardTextMuted} text-xs`}>{t('aiworkbench.logic.unknownNode')}</div>;
+  }
+  const cfg = (node.data.config ?? {}) as Record<string, unknown>;
+
+  const handleChange = (key: string, value: unknown) => {
+    onUpdate({ ...cfg, [key]: value } as unknown as LogicNodeConfig);
   };
 
-  const inputClass = `w-full px-2 py-1.5 border ${styles.cardBorder} rounded-lg text-[10px] font-mono ${styles.inputBg}`;
-  const labelClass = `${styles.cardTextMuted} font-bold text-[10px] block mb-0.5`;
-  const textareaClass = `w-full px-2 py-1.5 border ${styles.cardBorder} rounded-lg text-[10px] font-mono resize-none ${styles.inputBg}`;
+  const toggle = (g: FieldGroup) => setCollapsed((prev) => ({ ...prev, [g]: !prev[g] }));
 
-  switch (type) {
-    case 'llm': {
-      const c = config as LogicLLMConfig;
-      return (
-        <div className="p-3 space-y-3">
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.llm.model')}</label>
-            <input className={inputClass} value={c.model} onChange={e => handleChange({ ...c, model: e.target.value })} />
+  return (
+    <div className="divide-y divide-current/10">
+      {GROUP_ORDER.map((group) => {
+        const fields = schema.fields.filter(
+          (f) => f.group === group && (!f.visibleWhen || f.visibleWhen(cfg)),
+        );
+        if (fields.length === 0) return null;
+        const isCollapsed = collapsed[group] === true;
+        return (
+          <div key={group}>
+            <button
+              type="button"
+              onClick={() => toggle(group)}
+              className={`w-full px-3 py-1.5 flex items-center justify-between ${styles.cardTextMuted} hover:opacity-80 cursor-pointer`}
+            >
+              <span className="text-[10px] font-bold uppercase tracking-wider">
+                {t(`aiworkbench.logic.config.group.${group}`)}
+              </span>
+              <span className="text-[10px]">{isCollapsed ? '＋' : '－'}</span>
+            </button>
+            {!isCollapsed && (
+              <div className="px-3 pb-3 space-y-2.5">
+                {fields.map((f) => {
+                  // tool.parameters：工具选定后按目录参数 schema 生成表单（缺 schema 退回 JSON 文本域）
+                  if (type === 'tool' && f.key === 'parameters') {
+                    return (
+                      <div key={f.key} className="space-y-0.5">
+                        <label className={`${styles.cardTextMuted} font-bold text-[10px] block`}>
+                          {t(f.labelKey)}
+                        </label>
+                        <ToolParamsEditor
+                          toolName={String(cfg.toolName ?? '')}
+                          toolCatalog={directory.toolCatalog}
+                          value={String(cfg.parameters ?? '{}')}
+                          onChange={(json) => handleChange('parameters', json)}
+                        />
+                      </div>
+                    );
+                  }
+                  return (
+                    <FieldRenderer
+                      key={f.key}
+                      field={f}
+                      value={cfg[f.key] ?? f.default}
+                      directory={directory}
+                      onChange={handleChange}
+                    />
+                  );
+                })}
+                {type === 'condition' && group === 'basic' && (
+                  <ConditionBuilder
+                    expr={String(cfg.conditionExpr ?? '')}
+                    onChange={(expr) => handleChange('conditionExpr', expr)}
+                  />
+                )}
+              </div>
+            )}
           </div>
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.llm.temperature')} ({c.temperature})</label>
-            <input className={inputClass} type="range" min="0" max="2" step="0.1" value={c.temperature}
-              aria-label={`${t('aiworkbench.logic.config.llm.temperature')} ${c.temperature}`}
-              onChange={e => handleChange({ ...c, temperature: parseFloat(e.target.value) })} />
-          </div>
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.llm.maxTokens')}</label>
-            <input className={inputClass} type="number" value={c.maxTokens}
-              onChange={e => handleChange({ ...c, maxTokens: parseInt(e.target.value) || 4096 })} />
-          </div>
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.llm.systemPrompt')}</label>
-            <textarea className={textareaClass} rows={4} value={c.systemPrompt}
-              onChange={e => handleChange({ ...c, systemPrompt: e.target.value })} />
-          </div>
-        </div>
-      );
-    }
-    case 'tool': {
-      const c = config as LogicToolConfig;
-      return (
-        <div className="p-3 space-y-3">
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.tool.name')}</label>
-            <input className={inputClass} value={c.toolName} onChange={e => handleChange({ ...c, toolName: e.target.value })} />
-          </div>
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.tool.params')}</label>
-            <textarea className={textareaClass} rows={6} value={c.parameters}
-              onChange={e => handleChange({ ...c, parameters: e.target.value })} />
-          </div>
-        </div>
-      );
-    }
-    case 'ontology': {
-      const c = config as LogicOntologyConfig;
-      return (
-        <div className="p-3 space-y-3">
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.ontology.objectType')}</label>
-            <input className={inputClass} value={c.objectType} onChange={e => handleChange({ ...c, objectType: e.target.value })} />
-          </div>
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.ontology.queryType')}</label>
-            <select className={inputClass} value={c.queryType}
-              onChange={e => handleChange({ ...c, queryType: e.target.value as LogicOntologyConfig['queryType'] })}>
-              <option value="get">get</option>
-              <option value="list">list</option>
-              <option value="search">search</option>
-              <option value="query">query</option>
-            </select>
-          </div>
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.ontology.filter')}</label>
-            <input className={inputClass} value={c.filter} onChange={e => handleChange({ ...c, filter: e.target.value })} />
-          </div>
-        </div>
-      );
-    }
-    case 'approval': {
-      const c = config as LogicApprovalConfig;
-      return (
-        <div className="p-3 space-y-3">
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.approval.approver')}</label>
-            <input className={inputClass} value={c.approver} onChange={e => handleChange({ ...c, approver: e.target.value })} />
-          </div>
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.approval.timeout')}</label>
-            <input className={inputClass} type="number" value={c.timeout}
-              onChange={e => handleChange({ ...c, timeout: parseInt(e.target.value) || 300 })} />
-          </div>
-        </div>
-      );
-    }
-    case 'condition': {
-      const c = config as LogicConditionConfig;
-      return (
-        <div className="p-3 space-y-3">
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.condition.expr')}</label>
-            <input className={inputClass} value={c.conditionExpr}
-              onChange={e => handleChange({ ...c, conditionExpr: e.target.value })} />
-          </div>
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.condition.then')}</label>
-            <input className={inputClass} value={c.thenBranch}
-              onChange={e => handleChange({ ...c, thenBranch: e.target.value })} />
-          </div>
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.condition.else')}</label>
-            <input className={inputClass} value={c.elseBranch}
-              onChange={e => handleChange({ ...c, elseBranch: e.target.value })} />
-          </div>
-        </div>
-      );
-    }
-    case 'trigger': {
-      const c = config as LogicTriggerConfig;
-      return (
-        <div className="p-3 space-y-3">
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.trigger.cron')}</label>
-            <input className={inputClass} value={c.cronExpr}
-              onChange={e => handleChange({ ...c, cronExpr: e.target.value })} />
-          </div>
-          <div>
-            <label className={labelClass}>{t('aiworkbench.logic.config.trigger.timezone')}</label>
-            <input className={inputClass} value={c.timezone}
-              onChange={e => handleChange({ ...c, timezone: e.target.value })} />
-          </div>
-        </div>
-      );
-    }
-    default:
-      return <div className={`p-3 ${styles.cardTextMuted} text-xs`}>{t('aiworkbench.logic.unknownNode')}</div>;
-  }
+        );
+      })}
+    </div>
+  );
 }

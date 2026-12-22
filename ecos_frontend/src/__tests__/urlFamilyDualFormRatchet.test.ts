@@ -457,7 +457,10 @@ describe('urlFamilyDualFormRatchet — URL 族第二生产方双形态棘轮门 
     //   与 setState 后新增引用同族派生），275→277 实跑重设
     // 2026-12-18 V394 知识工作台重组批：+5 派生站点（extract.ts 的 docs/ingest×2、ingest/documents、
     //   docs/{id}/versions×2）+1 stale-embeddings 同族派生，wiki.ts 的 rules/stats 1 枚 ⇒ 277→282 实跑重设
-    expect(snapshot.rawSites + snapshot.derSites).toBe(282); // 2026-11-23 去 wagent 化删 wagentClient（内含 1 枚派生态站点），279→278 实跑重设
+    // 2026-12-21 属性面板重构批：+3 派生站点（directoryApi.ts 的 agent/tools 列表、agent/tools/{name}
+    //   describe、ontology/objects 目录；ontology/domains 腿改引既有属主 fetchWorkbenchDomains，不新增）
+    //   ⇒ 282→285 实跑重设
+    expect(snapshot.rawSites + snapshot.derSites).toBe(285); // 2026-11-23 去 wagent 化删 wagentClient（内含 1 枚派生态站点），279→278 实跑重设
     // 2026-11-24 场景上下文版本解析批 +2：新增 services/scenarioSourceVersion.ts，含 ONTOLOGY
     // （`/v1/ecos/ontologies/entities`）与 KNOWLEDGE（`/v1/knowledge/articles`）两枚族根声明位；
     // DATA_ASSET 腿改引 api/dataClient 既有属主，不新增站点 ⇒ 278→280 实跑重设
@@ -724,7 +727,9 @@ describe('urlFamilyDualFormRatchet — URL 族第二生产方双形态棘轮门 
     //   收口到 WORKSPACE_SCENARIOS_BASE 后由派生形态显形）⇒ 247→249 实跑重设
     // 2026-12-18 V394 批：+5 族面 = docs/{id}/versions|stale-embeddings、docs/ingest、ingest/documents、
     //   knowledge/rules/stats ⇒ 249→254 实跑重设
-    expect(snapshot.idx.size, '族索引面与本批实跑读出脱钩 ⇒ 有族的可见性被关掉而台账没记').toBe(254); // 2026-12-04 P2-14 单源收口后实跑重设（253→247，族面随重复生产方消除同步下降）
+    // 2026-12-21 属性面板重构批：+3 族面 = agent/tools、agent/tools/{name}、ontology/objects（directoryApi
+    //   单属主新族；ontology/domains 复用既有属主，不进新族）⇒ 254→257 实跑重设
+    expect(snapshot.idx.size, '族索引面与本批实跑读出脱钩 ⇒ 有族的可见性被关掉而台账没记').toBe(257); // 2026-12-04 P2-14 单源收口后实跑重设（253→247，族面随重复生产方消除同步下降）
     // 2026-11-24 场景上下文版本解析批 +2 族：ONTOLOGY 实体族（/v1/ecos/ontologies/entities）与
     // KNOWLEDGE 文章族（/v1/knowledge/articles）各为单属主新族 ⇒ 250→252 实跑重设
     // 2026-11-24 知识库来源批 +1 族：/v1/knowledge-bases（scenarioSourceVersion 单属主）⇒ 252→253

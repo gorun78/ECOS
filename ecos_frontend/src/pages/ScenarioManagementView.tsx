@@ -429,7 +429,6 @@ export default function ScenarioManagementView({
               </span>
             </h1>
           </div>
-          <p className={`text-xs ${styles.cardTextMuted} mt-1`}>{t('scenario.page.subtitle')}</p>
         </div>
         {/* 无假真理 P0（§3.8 收敛轮）：头部原三个硬编码演示 KPI（预算/拦截率/结算耗时）
             已删除——后端无对应聚合端点，禁本地合成；只保留真实计数。 */}

@@ -281,7 +281,6 @@ export default function GuardrailsView() {
             </span>
             <span>{t('gwv.title')}</span>
           </h2>
-          <p className={`text-[11px] ${styles.cardTextMuted}`}>{t('gwv.subtitle')}</p>
         </div>
 
         {/* Tab switcher */}

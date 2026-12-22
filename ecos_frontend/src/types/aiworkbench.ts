@@ -34,6 +34,11 @@ export interface AIPLogicPipeline {
   testInputs?: Record<string, string>;
   /** V329：画布快照（存在即优先用于还原画布；缺省时回落 blocks → 旧形态） */
   graph?: AipPipelineGraph;
+  /**
+   * 来源真相（真值 = 后端 template_ref）：以 `builtin/` 开头的为内置模板实例化管线。
+   * 2026-12-21 起由列表/详情接口返回，前端据此分组（内置默认收起）。
+   */
+  templateRef?: string;
 }
 
 export interface AIPAgent {
@@ -51,6 +56,12 @@ export interface AIPAgent {
   guardrailIds: string[];
   status: 'active' | 'development';
   lastModified: string;
+  /** 内置智能体标记（真值 = 后端 role='builtin'）；内置项禁删，前端据此分组 */
+  isBuiltin?: boolean;
+  /** 生成超参（真值 = metadata.temperature/topP/maxTokens；缺省未配置） */
+  temperature?: number;
+  topP?: number;
+  maxTokens?: number;
   // ── Copilot 内置智能体扩展（metadata 单源；非内置智能体为空/未定义） ──
   /** 所属引擎（data-engine/ontology-engine/kb-engine/ai-engine/workspace/security-engine） */
   engine?: string;
@@ -312,6 +323,12 @@ export interface AipPipelineGraphEdge {
 export interface AipPipelineGraph {
   nodes: AipPipelineGraphNode[];
   edges: AipPipelineGraphEdge[];
+  /**
+   * 执行模式（2026-12-21 属性面板重构批补齐）：`graph` = 按边路由（condition 选分支、
+   * approval 可阻塞）；缺省/`linear` = 存量顺序执行。后端 AipPipelineExecutionService
+   * 只对 `graph` 透传 edges —— 此前前端从不写该键，画布图能力实际恒关。
+   */
+  executionMode?: 'graph' | 'linear';
 }
 
 /** 后端 AipPipelineVO（snake→camel 由后端出参完成；键序 id/name/description/steps/status/createAt/updatedAt[/lastExecutedAt]） */

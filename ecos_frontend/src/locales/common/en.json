@@ -945,6 +945,8 @@
   "topbar.user.securityNotice": "Access clearance / sandbox toggle are written to the backend security profile and require a second confirmation before saving; changing them here does not alter global policy.",
   "topbar.user.workstation.placeholder": "e.g. WS-AOC-03",
   "common.retry": "Retry",
+  "common.yes": "Yes",
+  "common.no": "No",
   "topbar.ctx.return": "Back to scenario",
   "topbar.ctx.return_hint": "Return to the scenario workspace that initiated this jump"
 }

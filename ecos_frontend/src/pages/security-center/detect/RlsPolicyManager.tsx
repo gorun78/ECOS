@@ -105,7 +105,6 @@ export default function RlsPolicyManager() {
       <div className="flex items-center justify-between">
         <div>
           <h3 className={`text-lg font-bold ${styles.cardText}`}>{t('sec.rls.title')}</h3>
-          <p className={`text-xs ${styles.muted}`}>{t('sec.rls.subtitle')}</p>
         </div>
         <button type="button" onClick={openCreate} className={`flex items-center gap-1.5 ${btnPrimary(styles)}`}>
           <Plus size={14} />{t('sec.rls.create')}

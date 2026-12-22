@@ -217,6 +217,8 @@ export async function uploadUnstructured(
 /** 文件夹数据源文件列表项（不暴露服务端绝对路径） */
 export interface FolderFileVo {
   name: string;
+  /** 相对根目录的路径（/ 分隔；非递归时与 name 相同）。递归扫描下采集须传此字段 */
+  path?: string;
   size?: number;
   lastModified?: string;
 }
@@ -244,6 +246,7 @@ export async function listFolderFiles(datasourceId: string, docId?: string): Pro
     return (raw as Record<string, unknown>[])
       .map((f) => ({
         name: String(f.name || ''),
+        path: (f.path as string) || undefined,
         size: typeof f.size === 'number' ? (f.size as number) : undefined,
         lastModified: (f.lastModified as string) || undefined,
       }))

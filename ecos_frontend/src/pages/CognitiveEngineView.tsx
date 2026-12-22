@@ -208,9 +208,6 @@ export default function CognitiveEngineView() {
               <h1 className={`text-2xl font-bold ${styles.cardText}`}>
                 {t('cognition.engine.title')}
               </h1>
-              <p className={`text-xs ${styles.muted}`}>
-                {t('cognition.engine.subtitle')}
-              </p>
             </div>
           </div>
           <div className="flex items-center gap-2">

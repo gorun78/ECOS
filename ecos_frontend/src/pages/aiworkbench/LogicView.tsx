@@ -350,7 +350,9 @@ export default function LogicView({
   /** 画布快照：steps 同时携带 blocks（legacy 透传）与 graph（V329 画布真身）。 */
   const buildSteps = (pipeline: AIPLogicPipeline | null | undefined, graph: AIPLogicPipeline['graph']) => ({
     blocks: pipeline?.blocks ?? [],
-    ...(graph ? { graph } : {}),
+    // 后端 AipPipelineExecutionService.executionModeOf 读 steps.executionMode（缺省 linear），
+    // 画布保存必须写在 steps 层，否则 condition 选路/approval 阻塞整体失效。
+    ...(graph ? { graph, executionMode: 'graph' } : {}),
   });
 
   const handleSave = async (e: React.FormEvent) => {
@@ -397,15 +399,15 @@ export default function LogicView({
     }
   };
 
-  /** 保存画布（V329）：把当前 nodes/edges 快照写入 definition，刷新后不丢。 */
+  /** 保存画布（V329）：把当前 nodes/edges 快照写入 definition，刷新后不丢。返回是否保存成功。 */
   const [savingCanvas, setSavingCanvas] = useState(false);
-  const handleSaveCanvas = useCallback(async () => {
-    if (!selectedPipeline) return;
+  const handleSaveCanvas = useCallback(async (): Promise<boolean> => {
+    if (!selectedPipeline) return false;
     // P1-08：保存前静态校验（未知类型/孤立/缺入边/悬空边/环）；不合法即早失败，不发请求
     const issues = validateGraph(nodes, edges);
     if (issues.length > 0) {
       showToast?.('error', `画布校验未通过：${issues.slice(0, 3).map(i => i.message).join('；')}`);
-      return;
+      return false;
     }
     setSavingCanvas(true);
     try {
@@ -416,12 +418,24 @@ export default function LogicView({
       // P1-10：保存成功即刷新基线快照（此后无未保存变更）
       savedSnapshotRef.current = canvasFingerprint(nodes, edges);
       showToast?.('success', t('aiworkbench.logic.canvasSaved'));
+      return true;
     } catch (err) {
       showToast?.('error', err instanceof Error ? err.message : String(err));
+      return false;
     } finally {
       setSavingCanvas(false);
     }
   }, [selectedPipeline, nodes, edges, pipelines, onUpdatePipelines, showToast, t]);
+
+  /**
+   * 运行入口（2026-12-21）：后端按已持久化的 definition 执行，画布有未保存变更时
+   * 直接运行会跑旧图。故脏则先保存，保存失败即中止（不静默跑旧定义）。
+   */
+  const handleRunWithAutosave = useCallback(async () => {
+    const dirty = savedSnapshotRef.current !== canvasFingerprint(nodes, edges);
+    if (dirty && !(await handleSaveCanvas())) return;
+    await startPipelineRun();
+  }, [handleSaveCanvas, startPipelineRun, nodes, edges, canvasFingerprint]);
 
   // ── 从 Wagent 模板新建（批 2）──
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
@@ -497,7 +511,7 @@ export default function LogicView({
                 <NodePalettePanel onAddNode={addCanvasNode} />
 
                 <CanvasToolbarPanel
-                  onRun={startPipelineRun}
+                  onRun={handleRunWithAutosave}
                   isExecuting={isExecuting}
                   onCancelRun={cancelPipelineRun}
                   pendingApproval={pendingApproval}
@@ -522,6 +536,7 @@ export default function LogicView({
           {selectedNode && (
             <NodeConfigDrawer
               node={selectedNode}
+              models={models}
               trace={traceMap[selectedNode.id]}
               traceOpen={traceOpen}
               onToggleTrace={() => setTraceOpen(v => !v)}

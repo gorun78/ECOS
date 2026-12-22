@@ -209,9 +209,6 @@ export default function TelemetryViewer() {
           <h1 className={`text-xl font-bold ${styles.cardText}`}>
             {t("platform.telemetry.title")}
           </h1>
-          <p className={`text-xs mt-1 ${styles.cardTextMuted}`}>
-            {t("platform.telemetry.subtitle")}
-          </p>
         </div>
         <button type="button"
           onClick={fetchData}

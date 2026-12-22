@@ -170,7 +170,10 @@ public class DataLakeResourceService {
         if (fileName.isBlank()) {
             throw new ValidationException("originalFileName", "文件名不能为空");
         }
-        String objectKey = UNSTRUCTURED_KEY_PREFIX + source + "/" + docId + "/" + fileName;
+        // 递归扫描场景：relativePath 非空时保留子目录段（LakeObjectKeys 逐段校验）
+        String objectKey = req.getRelativePath() != null && !req.getRelativePath().isBlank()
+                ? LakeObjectKeys.unstructuredObjectKeyWithSubpath(source, docId, req.getRelativePath())
+                : UNSTRUCTURED_KEY_PREFIX + source + "/" + docId + "/" + fileName;
         if (objectKey.length() > MAX_SOURCE_PATH) {
             throw new ValidationException("sourcePath", "组装的对象 key 超长(>" + MAX_SOURCE_PATH + "): " + objectKey);
         }

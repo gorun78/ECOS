@@ -72,7 +72,6 @@ export default function DecisionMindList() {
           </span>
           <div>
             <h1 className={`text-lg font-bold tracking-tight ${styles.appText}`}>{t("platform.mind.title")}</h1>
-            <p className={`text-[11px] ${styles.cardTextMuted} -mt-0.5`}>{t("platform.mind.subtitle")}</p>
           </div>
         </div>
         <button

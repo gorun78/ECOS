@@ -202,6 +202,38 @@ public final class LakeObjectKeys {
     }
 
     /**
+     * 组装**保留子目录**的非结构化近源层对象 key（文件夹数据源递归扫描场景）。
+     *
+     * <p>与非递归版的差异：不丢弃路径，逐段校验后原样拼在 {docId}/ 之下，
+     * 使不同子目录下的同名文件不会互相覆盖（如 a/report.pdf 与 b/report.pdf）。
+     * 每段仍受 {@link #requireSegment} 约束（无 ..、无分隔符、长度上限）。
+     *
+     * @param source       上游标识（{source} 段）
+     * @param docId        文档 ID
+     * @param relativePath 相对根目录的路径（/ 或 \ 分隔，不得以分隔符开头）
+     * @return 形如 raw/unstructured/fs1/doc-1/a/report.pdf
+     * @throws ValidationException 入参非法或 key 超长
+     */
+    public static String unstructuredObjectKeyWithSubpath(String source, String docId, String relativePath) {
+        String safeSource = requireSegment("source", source);
+        String safeDocId = requireSegment("docId", docId);
+        if (relativePath == null || relativePath.isBlank()) {
+            throw new ValidationException("relativePath", "相对路径不能为空");
+        }
+        String rel = relativePath.trim().replace('\\', '/');
+        if (rel.startsWith("/")) {
+            throw new ValidationException("relativePath", "相对路径不得以分隔符开头: " + relativePath);
+        }
+        StringBuilder key = new StringBuilder(PREFIX_UNSTRUCTURED)
+                .append(safeSource).append('/').append(safeDocId).append('/');
+        for (String segment : rel.split("/")) {
+            key.append(requireSegment("relativePath", segment)).append('/');
+        }
+        key.setLength(key.length() - 1);
+        return requireKeyLength(key.toString());
+    }
+
+    /**
      * 校验显式指定的对象名（节点 {@code objectName} 配置，含旧前缀 {@code datalake/} 兼容读取场景）。
      *
      * @param objectKey 显式对象名

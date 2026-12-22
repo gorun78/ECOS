@@ -216,9 +216,6 @@ export default function DashboardView({
               <span>{t('dashboard.welcome.badge')}</span>
             </div>
             <h2 className="text-xl font-extrabold text-white">{t('dashboard.welcome.title')}</h2>
-            <p className="text-xs text-white/80 max-w-2xl leading-relaxed">
-              {t('dashboard.welcome.desc')}
-            </p>
           </div>
           <div className="flex gap-2.5 shrink-0">
             <button type="button"

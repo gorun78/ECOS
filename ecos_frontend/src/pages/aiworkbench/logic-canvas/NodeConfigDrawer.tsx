@@ -6,13 +6,14 @@
 import type { Node } from '@xyflow/react';
 import { useTheme } from '../../../components/ThemeContext';
 import { useLanguage } from '../../../components/LanguageContext';
-import type { LogicNodeData, LogicNodeConfig } from '../../../types/aiworkbench';
+import type { AIPModel, LogicNodeData, LogicNodeConfig } from '../../../types/aiworkbench';
 import { Icon } from './LogicIcon';
 import ConfigForm from './ConfigForm';
 import type { NodeTrace } from './types';
 
 export default function NodeConfigDrawer({
   node,
+  models,
   trace,
   traceOpen,
   onToggleTrace,
@@ -20,6 +21,7 @@ export default function NodeConfigDrawer({
   onUpdateConfig,
 }: {
   node: Node<LogicNodeData>;
+  models: AIPModel[];
   trace?: NodeTrace;
   traceOpen: boolean;
   onToggleTrace: () => void;
@@ -97,8 +99,8 @@ export default function NodeConfigDrawer({
       )}
       <ConfigForm
         node={node}
+        models={models}
         onUpdate={onUpdateConfig}
-        styles={styles}
       />
     </div>
   );

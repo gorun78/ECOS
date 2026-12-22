@@ -161,9 +161,6 @@ export default function DigitalTwinTab() {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="text-xl font-bold tracking-tight">{t("platform.monitoring.twin.title")}</h1>
-            <p className={`text-xs ${styles.cardTextMuted} mt-1`}>
-              {t("platform.monitoring.twin.subtitle")}
-            </p>
           </div>
           <div className="flex items-center gap-3">
             {health && (

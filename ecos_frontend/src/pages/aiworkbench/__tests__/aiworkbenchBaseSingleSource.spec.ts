@@ -75,7 +75,7 @@ const SRC_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
 /** 本域生产文件数（实跑读出，防扫描根漂移成零命中）。 */
 const DOMAIN_DIR = 'pages/aiworkbench';
-const DOMAIN_PROD_FILES = 25; // 2026-12-04 P1-08：新增 logic-canvas/nodeContract.ts（节点类型注册表 + 保存前静态校验，零网络端点），24→25 实跑重设
+const DOMAIN_PROD_FILES = 32; // 2026-12-21 属性面板重构批：新增 nodeSchema.ts / conditionExpr.ts / useDirectoryOptions.ts / FieldRenderer.tsx / ConditionBuilder.tsx / ToolParamsEditor.tsx / directoryApi.ts 共 7 枚（25→32 实跑重设）
 
 const FILES: ReadonlyArray<{ rel: string; importPath: string }> = [
   { rel: 'pages/aiworkbench/api.ts', importPath: '../../services/httpClient' },
@@ -92,7 +92,8 @@ const FILES: ReadonlyArray<{ rel: string; importPath: string }> = [
  *  详情 ⇒ {@code fetchPipelineDefinitions} 批量详情腿 1 + {@code fetchPipelineDefinition}
  *  单条详情腿 1（同面值 `/{id}` GET 两枚）。实跑 34。 */
 const SITES_PER_FILE: Readonly<Record<string, number>> = {
-  'pages/aiworkbench/api.ts': 34,
+  /* 2026-12-21：34→35 —— 护栏策略更新腿 `PUT ${GUARDRAILS_POLICIES_BASE}/{id}`（updateGuardrailPolicy）新增 1 条。 */
+  'pages/aiworkbench/api.ts': 35,
 };
 
 const HARDCODED_RE = /["'`]\/api\b/;
@@ -244,6 +245,8 @@ const POST_V329_URL_LITERALS: readonly string[] = [
   // 模板实例化（V329：族根 + template-sources 复合段，避开 /{id} 通配；
   // 2026-11-12 内置模板批：ref 移入请求体——模板引用含 `/`，路径段编码 %2F 被 Tomcat 400 拒收）
   '/api/v1/aip/pipelines/template-sources/instantiate',
+  // 2026-12-21 护栏策略更新腿（PUT，并行批）—— GUARDRAILS_POLICIES_BASE 派生出的唯一子路径
+  '/api/v1/guardrails/policies/${encodeURIComponent(policy.id)}',
 ];
 
 /**
@@ -285,7 +288,7 @@ describe('pages/aiworkbench 域基址单源 — 私设基址清零 (#143/B5-25)'
     }
   });
 
-  it('面值逐字不变：还原后的 32 条 URL 多重集 = 既有快照 26 + V329 新增 5 + 既存流式 1，且条数吻合（模板串插值原样保留）', () => {
+  it('面值逐字不变：还原后的 URL 多重集 = 既有快照 + V329 新增 5 + 既存流式 1 + 护栏更新腿 1，且条数吻合（模板串插值原样保留）', () => {
     const all: string[] = [];
     for (const { rel } of FILES) {
       const vals = derivedValues(read(rel));

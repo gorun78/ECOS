@@ -74,7 +74,6 @@ export default function DomainManagerDeck({
             <Settings size={15} className={styles.cardTextMuted} />
             {t('ow.dommgr.title')}
           </h3>
-          <p className={`text-[11px] ${styles.cardTextMuted} mt-0.5`}>{t('ow.dommgr.subtitle')}</p>
         </div>
         {!isAddingNew && (
           <button

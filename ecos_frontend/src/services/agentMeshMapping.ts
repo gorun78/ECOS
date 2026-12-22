@@ -61,9 +61,16 @@ export function convertMeshAgentToAIP(raw: AgentMeshAgentRaw): AIPAgent {
     guardrailIds,
     status: (raw.status || '').toUpperCase() === 'ACTIVE' ? 'active' : 'development',
     lastModified: raw.updatedAt || raw.createdAt || new Date().toISOString(),
+    // 内置标记真值 = 后端 role='builtin'（六枚 Copilot 智能体与旧 builtin-* 均为该值）；
+    // 前端只用它做分组与禁删，不参与写回（toMeshAgentEntity 不写 role，PUT 浅合并不丢）。
+    isBuiltin: (raw.role || '').toLowerCase() === 'builtin',
     engine: typeof meta.engine === 'string' ? meta.engine : undefined,
     routes: Array.isArray(meta.routes) ? [...meta.routes] : undefined,
     toolWhitelist: toolNames,
+    // 生成超参：metadata 有则取值，缺省 undefined（UI 展示基线默认，不冒充已持久化值）
+    temperature: typeof meta.temperature === 'number' ? meta.temperature : undefined,
+    topP: typeof meta.topP === 'number' ? meta.topP : undefined,
+    maxTokens: typeof meta.maxTokens === 'number' ? meta.maxTokens : undefined,
     // 本体绑定真值 metadata.ontologyBinding；缺省/畸形按空三组解析（禁合成）
     ontologyBinding: meta.ontologyBinding && typeof meta.ontologyBinding === 'object' ? {
       objects: Array.isArray(meta.ontologyBinding.objects) ? [...meta.ontologyBinding.objects] : [],
@@ -102,6 +109,10 @@ export function toMeshAgentEntity(a: Partial<AIPAgent> & { id: string }): Record
   };
   if (a.engine) metadata.engine = a.engine;
   if (a.routes) metadata.routes = a.routes;
+  // 生成超参随保存落 metadata（仅当调用方显式给出，避免把未编辑的智能体写成固定值）
+  if (typeof a.temperature === 'number') metadata.temperature = a.temperature;
+  if (typeof a.topP === 'number') metadata.topP = a.topP;
+  if (typeof a.maxTokens === 'number') metadata.maxTokens = a.maxTokens;
   // 本体绑定单源落 metadata.ontologyBinding（后端 PUT 浅合并，未传键不丢）；
   // 未提供则不写该键，避免把既有绑定覆盖成空三组。
   if (a.ontologyBinding) metadata.ontologyBinding = a.ontologyBinding;

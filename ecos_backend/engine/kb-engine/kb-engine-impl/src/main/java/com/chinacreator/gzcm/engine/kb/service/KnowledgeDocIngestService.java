@@ -274,7 +274,14 @@ public class KnowledgeDocIngestService {
         }
         String rawContentType = file.getContentType() == null
                 ? "application/octet-stream" : file.getContentType();
-        String normalized = normalizeContentType(rawContentType);
+        // 浏览器/客户端无法识别 MIME 时会发 application/octet-stream（Windows 上 .md 常如此），
+        // 白名单按 MIME 校型会把合法文件全部拒之门外。此处按扩展名补推断（仍走同一白名单），
+        // 推断值作为 kb_doc.content_type 落库；未知扩展名维持原判定（拒绝）。
+        String inferred = OCTET_STREAM.equals(normalizeContentType(rawContentType))
+                ? inferContentTypeByFileName(file.getOriginalFilename())
+                : null;
+        String effectiveContentType = inferred != null ? inferred : rawContentType;
+        String normalized = normalizeContentType(effectiveContentType);
         if (!matchesType(normalized, allowedTypePrefixes)) {
             throw KbErrorCodes.UPLOAD_INVALID.exception(
                     "上传文件类型不在白名单: contentType=" + rawContentType
@@ -293,7 +300,7 @@ public class KnowledgeDocIngestService {
         int effectiveChunkOverlap = resolveChunkOverlap(chunkOverlap, effectiveChunkSize);
         String objectKey = UNSTRUCTURED_PREFIX + effectiveSource + "/" + effectiveDocId + "/" + fileName;
         return new IngestUpload(effectiveDocId, effectiveSource, objectKey, fileName,
-                rawContentType, file.getSize(), effectiveChunkSize, effectiveChunkOverlap);
+                effectiveContentType, file.getSize(), effectiveChunkSize, effectiveChunkOverlap);
     }
 
     /**
@@ -712,6 +719,41 @@ public class KnowledgeDocIngestService {
             }
         }
         return false;
+    }
+
+    private static final String OCTET_STREAM = "application/octet-stream";
+
+    /** 扩名 → MIME 推断表（仅覆盖白名单对应的常用办公/文本/图片类型；小写 key）。 */
+    private static final Map<String, String> EXTENSION_CONTENT_TYPES = Map.ofEntries(
+            Map.entry(".pdf", "application/pdf"),
+            Map.entry(".doc", "application/msword"),
+            Map.entry(".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            Map.entry(".xls", "application/vnd.ms-excel"),
+            Map.entry(".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+            Map.entry(".ppt", "application/vnd.ms-powerpoint"),
+            Map.entry(".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+            Map.entry(".txt", "text/plain"),
+            Map.entry(".md", "text/markdown"),
+            Map.entry(".markdown", "text/markdown"),
+            Map.entry(".html", "text/html"),
+            Map.entry(".htm", "text/html"),
+            Map.entry(".png", "image/png"),
+            Map.entry(".jpg", "image/jpeg"),
+            Map.entry(".jpeg", "image/jpeg"),
+            Map.entry(".tiff", "image/tiff"),
+            Map.entry(".tif", "image/tiff"));
+
+    /** 按扩展名推断 MIME；未知扩展名返回 null（调用方维持原判定）。 */
+    private static String inferContentTypeByFileName(String fileName) {
+        if (fileName == null) {
+            return null;
+        }
+        String lower = fileName.trim().toLowerCase(Locale.ROOT);
+        int dot = lower.lastIndexOf('.');
+        if (dot < 0 || dot == lower.length() - 1) {
+            return null;
+        }
+        return EXTENSION_CONTENT_TYPES.get(lower.substring(dot));
     }
 
     /** 契约读面用：按 docId 取 kb_doc 行（retry 的存在性闸与幂等键回显；无行返回 null，不合成）。 */

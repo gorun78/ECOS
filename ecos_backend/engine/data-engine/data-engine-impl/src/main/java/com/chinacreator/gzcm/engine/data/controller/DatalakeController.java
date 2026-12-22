@@ -60,6 +60,15 @@ public class DatalakeController {
     /** 单文件大小上限（50MB），超限该文件记为 failed。 */
     private static final long MAX_FILE_SIZE_BYTES = 50L * 1024 * 1024;
 
+    /** 递归扫描最大目录深度（防根目录误配导致全盘扫描）。 */
+    private static final int MAX_SCAN_DEPTH = 8;
+
+    /** 递归扫描文件数上限（超限显式报错，不静默截断）。 */
+    private static final int MAX_SCAN_FILES = 2000;
+
+    /** connectionConfig 中递归扫描开关键（前端 FsConfigForm「递归扫描」保存口径）。 */
+    private static final String RECURSIVE_KEY = "recursive";
+
     /** connectionConfig 中文件夹根目录候选键（前端 fs 连接保存为 rootPath 或 path）。 */
     private static final String[] ROOT_PATH_KEYS = {"rootPath", "path", "basePath"};
 
@@ -173,7 +182,9 @@ public class DatalakeController {
      *
      * <p>流程：按 datasourceId 取数据源实体并校验 {@code FILESYSTEM} 类型 →
      * 从 {@code connectionConfig} 解析文件夹根目录（rootPath/path/basePath 优先）→
-     * {@link Files#list(Path)} 只列一层文件，按扩展名白名单（.pdf/.docx/.doc/.txt/.md）过滤 →
+     * 按 {@code recursive} 开关选择扫描面：关闭时 {@link Files#list(Path)} 只列一层，
+     * 开启时 {@link Files#walk(Path, int)} 递归子目录（深度上限 {@link #MAX_SCAN_DEPTH}、
+     * 文件数上限 {@link #MAX_SCAN_FILES}）→ 扩展名白名单（.pdf/.docx/.doc/.txt/.md）过滤 →
      * 可选按 docId 前缀过滤文件名。目录不存在/不可读/配置缺根目录均返回 badRequest。
      *
      * <p>安全：不信任前端任何 path 参数，根目录只由数据源 connectionConfig 持有；
@@ -207,15 +218,37 @@ public class DatalakeController {
             return ApiResponse.badRequest("目录不存在或不可读");
         }
         String prefix = isBlank(docId) ? null : docId.trim();
-        try (Stream<Path> stream = Files.list(root)) {
-            List<FolderFileVO> files = stream
-                    .filter(Files::isRegularFile)
-                    .filter(p -> prefix == null
-                            || p.getFileName().toString().startsWith(prefix))
-                    .filter(p -> isAllowedExtension(p.getFileName().toString()))
-                    .sorted(Comparator.comparing(p -> p.getFileName().toString()))
-                    .map(this::toFolderFileVO)
-                    .toList();
+        boolean recursive = isRecursiveEnabled(ds.getConnectionConfig());
+        try {
+            List<FolderFileVO> files;
+            if (recursive) {
+                try (Stream<Path> stream = Files.walk(root, MAX_SCAN_DEPTH)) {
+                    files = stream
+                            .filter(Files::isRegularFile)
+                            .filter(p -> prefix == null
+                                    || p.getFileName().toString().startsWith(prefix))
+                            .filter(p -> isAllowedExtension(p.getFileName().toString()))
+                            .sorted(Comparator.comparing(p -> relativePathOf(root, p)))
+                            .limit(MAX_SCAN_FILES + 1L)
+                            .map(p -> toFolderFileVO(p, root))
+                            .toList();
+                }
+                if (files.size() > MAX_SCAN_FILES) {
+                    return ApiResponse.badRequest("递归扫描文件数超过 " + MAX_SCAN_FILES
+                            + " 上限，请缩小根目录或关闭递归扫描");
+                }
+            } else {
+                try (Stream<Path> stream = Files.list(root)) {
+                    files = stream
+                            .filter(Files::isRegularFile)
+                            .filter(p -> prefix == null
+                                    || p.getFileName().toString().startsWith(prefix))
+                            .filter(p -> isAllowedExtension(p.getFileName().toString()))
+                            .sorted(Comparator.comparing(p -> p.getFileName().toString()))
+                            .map(p -> toFolderFileVO(p, root))
+                            .toList();
+                }
+            }
             return ApiResponse.success(files);
         } catch (IOException e) {
             log.error("列出文件夹数据源失败：datasourceId={}, err={}", datasourceId, e.getMessage(), e);
@@ -227,15 +260,17 @@ public class DatalakeController {
      * 将 FILESYSTEM 数据源目录中的文件采集到非结构化近源层并登记（文件夹模式 step ②③）。
      *
      * <p>逐文件处理（单文件失败不中断）：扩展名白名单校验 →
-     * {@code rootPath.resolve(name).normalize()} 后 toRealPath 前缀校验（防 {@code ../} 越权）→
+     * {@code rootPath.resolve(relativePath).normalize()} 后前缀校验（防 {@code ../} 越权）→
      * 50MB 大小上限 → {@code Files.readAllBytes} →
      * 经 runtime-access {@link MinioStorageService#putObject(String, byte[], String)} 写入
-     * {@code raw/unstructured/{datasourceId}/{docId}/{fileName}}（LakeObjectKeys 规范 §三）→
+     * {@code raw/unstructured/{datasourceId}/{docId}/{relativePath}}（LakeObjectKeys 规范 §三；
+     * 递归扫描时保留子目录段，防同名文件互相覆盖）→
      * 复用 {@code DataLakeResourceService.registerUnstructured} 登记
      * （layer=RAW, zone=UNSTRUCTURED, resource_type=LAKE_OBJECT）。
      *
      * <p>安全：不信任前端 path 参数，根目录只由数据源 connectionConfig 持有；
-     * 越权路径跳过该文件并 log.warn，记入结果 items（status=FAILED）。
+     * 以 {@code /} 开头或含 {@code ..} 的相对路径直接拒绝；越权路径跳过该文件并 log.warn，
+     * 记入结果 items（status=FAILED）。
      *
      * @param req 采集入参（datasourceId/docId/fileNames 均必填，强类型 DTO）
      * @return 采集结果（ApiResponse&lt;FolderCollectResult&gt;：collected/failed/items 明细）
@@ -290,62 +325,68 @@ public class DatalakeController {
      * @param realRoot     已解析的真实根目录（toRealPath）
      * @param datasourceId 数据源 ID（对象 key 第二段）
      * @param docId        文档 ID（对象 key 第三段）
-     * @param fileName     文件名（仅文件名，不含路径分隔符）
+     * @param filePath     相对根目录的路径（{@code /} 或 {@code \} 分隔；非递归时即纯文件名）
      * @return 单文件结果（SUCCESS/FAILED + error）
      */
     private FolderCollectResult.CollectItem collectOneFile(Path realRoot, String datasourceId,
-                                                           String docId, String fileName) {
-        if (fileName.isEmpty()) {
+                                                           String docId, String filePath) {
+        if (filePath.isEmpty()) {
             return FolderCollectResult.CollectItem.of("", "FAILED", "文件名为空");
         }
-        // 防越权：仅允许纯文件名（不含路径分隔符 + normalize 后仍位于根目录内）
-        if (fileName.contains("/") || fileName.contains("\\")) {
-            log.warn("非法文件名（含路径分隔符），跳过：docId={}, name={}", docId, fileName);
-            return FolderCollectResult.CollectItem.of(fileName, "FAILED", "非法文件名（不允许路径穿越）");
+        // 防越权：相对路径不得以分隔符开头/含 .. 段；normalize 后必须仍位于根目录内
+        String rel = filePath.replace('\\', '/');
+        if (rel.startsWith("/") || rel.contains("..")) {
+            log.warn("非法文件路径（含越界字符），跳过：docId={}, path={}", docId, filePath);
+            return FolderCollectResult.CollectItem.of(filePath, "FAILED", "非法文件路径（不允许路径穿越）");
         }
-        Path target = realRoot.resolve(fileName).normalize();
+        String fileName = rel.substring(rel.lastIndexOf('/') + 1);
+        if (fileName.isEmpty()) {
+            return FolderCollectResult.CollectItem.of(filePath, "FAILED", "文件名为空");
+        }
+        Path target = realRoot.resolve(rel).normalize();
         if (!target.startsWith(realRoot)) {
-            log.warn("文件路径越出根目录，跳过：docId={}, name={}", docId, fileName);
-            return FolderCollectResult.CollectItem.of(fileName, "FAILED", "非法文件路径（不允许路径穿越）");
+            log.warn("文件路径越出根目录，跳过：docId={}, path={}", docId, filePath);
+            return FolderCollectResult.CollectItem.of(filePath, "FAILED", "非法文件路径（不允许路径穿越）");
         }
         if (!Files.isRegularFile(target)) {
-            return FolderCollectResult.CollectItem.of(fileName, "FAILED", "文件不存在或不是普通文件");
+            return FolderCollectResult.CollectItem.of(filePath, "FAILED", "文件不存在或不是普通文件");
         }
         if (!isAllowedExtension(fileName)) {
-            return FolderCollectResult.CollectItem.of(fileName, "FAILED", "扩展名不在白名单（.pdf/.docx/.doc/.txt/.md）");
+            return FolderCollectResult.CollectItem.of(filePath, "FAILED", "扩展名不在白名单（.pdf/.docx/.doc/.txt/.md）");
         }
         try {
             long size = Files.size(target);
             if (size > MAX_FILE_SIZE_BYTES) {
-                log.warn("文件超过大小上限，跳过：docId={}, name={}, size={}MB",
-                        docId, fileName, size / 1024 / 1024);
-                return FolderCollectResult.CollectItem.of(fileName, "FAILED",
+                log.warn("文件超过大小上限，跳过：docId={}, path={}, size={}MB",
+                        docId, filePath, size / 1024 / 1024);
+                return FolderCollectResult.CollectItem.of(filePath, "FAILED",
                         "文件超过 " + (MAX_FILE_SIZE_BYTES / 1024 / 1024) + "MB 上限");
             }
             byte[] bytes = Files.readAllBytes(target);
             String contentType = contentTypeOf(fileName);
-            String objectKey = LakeObjectKeys.unstructuredObjectKey(datasourceId, docId, fileName);
+            String objectKey = LakeObjectKeys.unstructuredObjectKeyWithSubpath(datasourceId, docId, rel);
             Map<String, Object> upload = minioStorageService.putObject(objectKey, bytes, contentType);
             Object status = upload != null ? upload.get("status") : null;
             if (!"success".equals(status)) {
                 String message = upload != null ? String.valueOf(upload.get("message")) : "未知原因";
-                return FolderCollectResult.CollectItem.of(fileName, "FAILED", "MinIO 写入失败: " + message);
+                return FolderCollectResult.CollectItem.of(filePath, "FAILED", "MinIO 写入失败: " + message);
             }
             UnstructuredRegisterDTO register = new UnstructuredRegisterDTO();
             register.setSource(datasourceId);
             register.setDocId(docId);
             register.setOriginalFileName(fileName);
+            register.setRelativePath(rel);
             register.setDatasourceId(datasourceId);
             register.setSize(size);
             register.setContentType(contentType);
             dataLakeResourceService.registerUnstructured(register);
-            return FolderCollectResult.CollectItem.of(fileName, "SUCCESS", null);
+            return FolderCollectResult.CollectItem.of(filePath, "SUCCESS", null);
         } catch (ValidationException e) {
-            log.warn("近源层登记失败：docId={}, name={}, err={}", docId, fileName, e.getMessage());
-            return FolderCollectResult.CollectItem.of(fileName, "FAILED", e.getMessage());
+            log.warn("近源层登记失败：docId={}, path={}, err={}", docId, filePath, e.getMessage());
+            return FolderCollectResult.CollectItem.of(filePath, "FAILED", e.getMessage());
         } catch (Exception e) {
-            log.warn("文件采集失败：docId={}, name={}", docId, fileName, e);
-            return FolderCollectResult.CollectItem.of(fileName, "FAILED", "采集失败");
+            log.warn("文件采集失败：docId={}, path={}", docId, filePath, e);
+            return FolderCollectResult.CollectItem.of(filePath, "FAILED", "采集失败");
         }
     }
 
@@ -409,10 +450,50 @@ public class DatalakeController {
         return "application/octet-stream";
     }
 
+    /**
+     * 读取 connectionConfig 中的递归扫描开关（前端 FsConfigForm「递归扫描」保存为 {@code recursive}）。
+     * <p>兼容字符串形态 {@code "true"}；解析失败按关闭处理（保守，不误扫全盘）。
+     *
+     * @param connectionConfig connectionConfig JSON 原文
+     * @return true=递归扫描
+     */
+    private boolean isRecursiveEnabled(String connectionConfig) {
+        if (isBlank(connectionConfig)) {
+            return false;
+        }
+        try {
+            JsonNode json = OBJECT_MAPPER.readTree(connectionConfig);
+            JsonNode node = json.get(RECURSIVE_KEY);
+            if (node == null || node.isNull()) {
+                return false;
+            }
+            return node.isBoolean() ? node.asBoolean() : "true".equalsIgnoreCase(node.asText());
+        } catch (Exception e) {
+            log.warn("connectionConfig JSON 解析失败，递归开关按关闭处理: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    /** 文件相对根目录的路径（{@code /} 分隔），用于递归列表排序与对象 key 组装。 */
+    private static String relativePathOf(Path root, Path file) {
+        return root.relativize(file).toString().replace('\\', '/');
+    }
+
+    /**
+     * 文件 Path → FolderFileVO（size 读取失败回退 0，时间戳取文件最后修改时刻）。
+     * <p>{@code name} 恒为末段文件名；{@code path} 为相对根目录路径（非递归时与 name 相同）。
+     */
+    private FolderFileVO toFolderFileVO(Path file, Path root) {
+        FolderFileVO vo = toFolderFileVO(file);
+        vo.setPath(relativePathOf(root, file));
+        return vo;
+    }
+
     /** 文件 Path → FolderFileVO（size 读取失败回退 0，时间戳取文件最后修改时刻）。 */
     private FolderFileVO toFolderFileVO(Path file) {
         FolderFileVO vo = new FolderFileVO();
         vo.setName(file.getFileName().toString());
+        vo.setPath(file.getFileName().toString());
         try {
             vo.setSize(Files.size(file));
             vo.setLastModified(Instant.ofEpochMilli(Files.getLastModifiedTime(file).toMillis()).toString());

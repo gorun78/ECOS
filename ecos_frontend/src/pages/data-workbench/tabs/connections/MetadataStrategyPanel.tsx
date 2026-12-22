@@ -184,7 +184,7 @@ export default function MetadataStrategyPanel({
                             const res = await collectFolderFiles({
                               datasourceId: conn.id,
                               docId,
-                              fileNames: files.map(f => f.name),
+                              fileNames: files.map(f => f.path ?? f.name),
                             });
                             if (res.failed > 0) {
                               const firstErr = res.items?.find(i => i.status !== 'SUCCESS')?.error;

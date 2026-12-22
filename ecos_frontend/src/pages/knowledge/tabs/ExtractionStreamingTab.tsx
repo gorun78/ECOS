@@ -30,7 +30,6 @@ export default function ExtractionStreamingTab() {
             <Workflow className={`w-5 h-5 ${styles.accentText}`} />
             {t('knowledge.streaming.title')}
           </h2>
-          <p className={`text-xs ${styles.cardTextMuted}`}>{t('knowledge.streaming.subtitle')}</p>
           <p className={`font-mono text-[10px] tracking-wider uppercase mt-2 ${styles.cardTextMuted}`}>
             {t('knowledge.streaming.priority')}
           </p>

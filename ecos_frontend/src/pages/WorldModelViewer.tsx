@@ -347,9 +347,6 @@ export default function WorldModelViewer() {
             <Target className={`w-5 h-5 shrink-0 ${styles.accentText}`} />
             {t("platform.wm.viewer.title")}
           </h1>
-          <p className={`text-xs mt-0.5 ${styles.cardTextMuted}`}>
-            {t("platform.wm.viewer.subtitle")}{showHistory ? t("platform.wm.viewer.historySuffix") : ""}
-          </p>
         </div>
 
         <div className="flex items-center gap-2">

@@ -31,7 +31,7 @@ interface ConfigPanelProps {
   chatbotVersion: string;
   activeWorkspaceTab: string;
   setActiveWorkspaceTab: (tab: any) => void;
-  // Prompt tab
+  // Prompt tab（只读预览态；编辑入口在头部「编辑」按钮 → 全屏编辑器）
   tempPrompt: string;
   setTempPrompt: (v: string) => void;
   tempTemperature: number;
@@ -47,7 +47,7 @@ interface ConfigPanelProps {
   setSelectedActions: React.Dispatch<React.SetStateAction<string[]>>;
   selectedFunctions: string[];
   setSelectedFunctions: React.Dispatch<React.SetStateAction<string[]>>;
-  // Guardrails tab
+  // Guardrails tab（只读绑定视图）
   selectedGuardrails: string[];
   setSelectedGuardrails: React.Dispatch<React.SetStateAction<string[]>>;
   guardrails: AIPGuardrail[];
@@ -137,6 +137,14 @@ export default function ConfigPanel({
           <div className="flex gap-1.5 shrink-0">
             <button type="button"
               onClick={onEditConfig}
+              className={`px-2 py-1.5 text-[10px] font-bold rounded-lg flex items-center gap-1 cursor-pointer text-white ${styles.accentBg}`}
+              title={t('aiworkbench.chatbot.openEditor')}
+            >
+              <Icon name="PencilRuler" size={11} />
+              <span className="hidden lg:inline">{t('aiworkbench.chatbot.openEditor')}</span>
+            </button>
+            <button type="button"
+              onClick={onEditConfig}
               className={`p-1.5 ${styles.appBg} ${styles.accentHover} ${styles.cardTextMuted} border ${styles.cardBorder} rounded-lg font-bold transition-all cursor-pointer flex items-center justify-center`}
               title={t('aiworkbench.chatbot.configMetadata')}
             >
@@ -144,8 +152,13 @@ export default function ConfigPanel({
             </button>
             <button type="button"
               onClick={onDelete}
-              className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-lg font-bold transition-all cursor-pointer flex items-center justify-center"
-              title={t('aiworkbench.chatbot.deleteAgent')}
+              disabled={activeChatbot.isBuiltin}
+              title={activeChatbot.isBuiltin ? t('aiworkbench.chatbot.builtinDeleteForbidden') : t('aiworkbench.chatbot.deleteAgent')}
+              className={`p-1.5 border rounded-lg font-bold transition-all flex items-center justify-center ${
+                activeChatbot.isBuiltin
+                  ? `${styles.inputBg} ${styles.cardTextMuted} ${styles.cardBorder} opacity-50 cursor-not-allowed`
+                  : 'bg-rose-50 hover:bg-rose-100 text-rose-600 border-rose-200 cursor-pointer'
+              }`}
             >
               <Icon name="Trash2" size={12} />
             </button>
@@ -180,17 +193,28 @@ export default function ConfigPanel({
 
       {/* Workspace Column Dynamic Content */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {/* TAB 1: System prompt config */}
+        {/* TAB 1: System prompt config — 2026-12-21 统一编辑入口：
+            本页只读展示，编辑一律进全屏编辑器（此前内联改动不落库，属假可编辑） */}
         {activeWorkspaceTab === 'prompt' && (
           <div className="space-y-4 font-sans">
+            <div className={`p-2.5 rounded-lg border ${styles.accentBorder} ${styles.badgeBg} flex items-center gap-2`}>
+              <Icon name="PencilRuler" size={12} className={`shrink-0 ${styles.accentText}`} />
+              <p className={`text-[10px] leading-relaxed ${styles.cardText} flex-1`}>
+                {t('aiworkbench.chatbot.readonlyEditHint')}
+              </p>
+              <button type="button" onClick={onEditConfig}
+                className={`px-2.5 py-1 rounded-md text-[10px] font-bold text-white shrink-0 cursor-pointer ${styles.accentBg}`}>
+                {t('aiworkbench.chatbot.openEditor')}
+              </button>
+            </div>
             <div className="space-y-1.5">
               <label className={`text-[11px] font-extrabold ${styles.cardTextMuted} uppercase tracking-wider font-mono`}>
                 {t('aiworkbench.chatbot.systemInstructions')}
               </label>
               <textarea
                 value={tempPrompt}
-                onChange={(e) => setTempPrompt(e.target.value)}
-                className={`w-full h-64 p-3 border ${styles.cardBorder} rounded-xl text-[11px] font-mono leading-relaxed ${styles.inputBg} ${styles.cardText} outline-none`}
+                readOnly
+                className={`w-full h-64 p-3 border ${styles.cardBorder} rounded-xl text-[11px] font-mono leading-relaxed ${styles.inputBg} ${styles.cardTextMuted} outline-none cursor-default`}
                 placeholder={t('aiworkbench.chatbot.promptPlaceholder')}
               />
               <p className={`text-[9px] ${styles.cardTextMuted} leading-normal`}>
@@ -217,8 +241,8 @@ export default function ConfigPanel({
                     max="1"
                     step="0.05"
                     value={tempTemperature}
-                    onChange={(e) => setTempTemperature(parseFloat(e.target.value))}
-                    className={`w-full accent-blue-600 h-1 ${styles.inputBg} rounded-lg cursor-pointer`}
+                    disabled
+                    className={`w-full h-1 ${styles.inputBg} rounded-lg cursor-not-allowed opacity-70`}
                   />
                   <span className={`text-[8px] ${styles.cardTextMuted} block`}>{t('aiworkbench.chatbot.tempHint')}</span>
                 </div>
@@ -236,8 +260,8 @@ export default function ConfigPanel({
                     max="1"
                     step="0.05"
                     value={tempTopP}
-                    onChange={(e) => setTempTopP(parseFloat(e.target.value))}
-                    className={`w-full accent-blue-600 h-1 ${styles.inputBg} rounded-lg cursor-pointer`}
+                    disabled
+                    className={`w-full h-1 ${styles.inputBg} rounded-lg cursor-not-allowed opacity-70`}
                   />
                   <span className={`text-[8px] ${styles.cardTextMuted} block`}>{t('aiworkbench.chatbot.topPHint')}</span>
                 </div>
@@ -255,8 +279,8 @@ export default function ConfigPanel({
                     max="8192"
                     step="256"
                     value={tempMaxTokens}
-                    onChange={(e) => setTempMaxTokens(parseInt(e.target.value))}
-                    className={`w-full accent-blue-600 h-1 ${styles.inputBg} rounded-lg cursor-pointer`}
+                    disabled
+                    className={`w-full h-1 ${styles.inputBg} rounded-lg cursor-not-allowed opacity-70`}
                   />
                 </div>
               </div>
@@ -264,7 +288,7 @@ export default function ConfigPanel({
           </div>
         )}
 
-        {/* TAB 2: Ontology bindings — 真值端点（对象类型/动作算子），函数无注册表如实标注 */}
+        {/* TAB 2: Ontology bindings — 只读预览（2026-12-21 统一编辑入口，编辑在全屏编辑器） */}
         {activeWorkspaceTab === "ontology" && (
           <OntologyBindingTab
             activeChatbot={activeChatbot}
@@ -274,6 +298,7 @@ export default function ConfigPanel({
             setSelectedActions={setSelectedActions}
             selectedFunctions={selectedFunctions}
             styles={styles}
+            readOnly
           />
         )}
 
@@ -372,60 +397,49 @@ export default function ConfigPanel({
           </div>
         )}
 
-        {/* TAB 4: Safety guardrails */}
+        {/* TAB 4: Safety guardrails — 2026-12-21 统一编辑入口：本页只读展示绑定结果与参数，
+            绑定勾选与参数编辑统一在全屏编辑器（含真实 PUT 落库），此处不再产生不落库的本地变更 */}
         {activeWorkspaceTab === 'guardrails' && (
           <div className="space-y-4">
             <div className={`p-3 ${styles.badgeBg} ${styles.accentText} rounded-xl border ${styles.accentBorder} flex items-start gap-2`}>
               <Icon name="ShieldAlert" size={14} className="shrink-0 mt-0.5" />
-              <p className="leading-relaxed text-[11px]">
+              <p className="leading-relaxed text-[11px] flex-1">
                 <strong>{t('aiworkbench.chatbot.guardrailsInfo')}</strong> {t('aiworkbench.chatbot.guardrailsInfoDesc')}
               </p>
             </div>
+            <div className={`p-2.5 rounded-lg border ${styles.cardBorder} ${styles.inputBg} flex items-center gap-2`}>
+              <Icon name="PencilRuler" size={12} className={`shrink-0 ${styles.accentText}`} />
+              <p className={`text-[10px] leading-relaxed ${styles.cardText} flex-1`}>{t('aiworkbench.chatbot.readonlyEditHint')}</p>
+              <button type="button" onClick={onEditConfig}
+                className={`px-2.5 py-1 rounded-md text-[10px] font-bold text-white shrink-0 cursor-pointer ${styles.accentBg}`}>
+                {t('aiworkbench.chatbot.openEditor')}
+              </button>
+            </div>
 
-            <div className="space-y-2">
+            <div className={`${styles.cardBg} border ${styles.cardBorder} rounded-xl divide-y ${styles.cardBorder}`}>
               {guardrails.map(gr => {
                 const isEnabled = selectedGuardrails.includes(gr.id);
                 return (
-                  <div
-                    key={gr.id}
-                    onClick={() => {
-                      setSelectedGuardrails(prev =>
-                        prev.includes(gr.id) ? prev.filter(x => x !== gr.id) : [...prev, gr.id]
-                      );
-                    }}
-                    className={`p-3.5 rounded-xl border cursor-pointer transition-all flex items-start justify-between gap-4 ${
-                      isEnabled ? `${styles.badgeBg} ${styles.accentBorder} shadow-xs` : `${styles.cardBg} ${styles.cardBorder}`
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
+                  <div key={gr.id} className={`px-3.5 py-2.5 flex items-start justify-between gap-4 ${!isEnabled ? 'opacity-60' : ''}`}>
+                    <div className="flex items-start gap-3 min-w-0">
                       <span className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${isEnabled ? `${styles.badgeBg} ${styles.accentText}` : `${styles.inputBg} ${styles.cardTextMuted}`}`}>
                         <Icon name={gr.type === 'pii_redaction' ? 'EyeOff' : gr.type === 'human_approval' ? 'KeyRound' : 'FileCheck'} size={14} />
                       </span>
-                      <div className="space-y-1">
-                        <h4 className={`font-extrabold ${styles.cardText} text-[11px]`}>{gr.name}</h4>
-                        <p className={`text-[10px] ${styles.cardTextMuted} leading-normal font-sans`}>{gr.description}</p>
-                        {gr.type === 'pii_redaction' && (
-                          <div className="flex flex-wrap gap-1 pt-1.5">
-                            {gr.parameters.piiTypes?.map(t => (
-                              <span key={t} className={`px-1.5 py-0.2 ${styles.appBg} border ${styles.cardBorder} rounded text-[8px] font-mono font-bold ${styles.cardTextMuted}`}>
-                                PII: {t}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        {gr.type === 'human_approval' && (
-                          <div className="flex flex-wrap gap-1 pt-1.5">
-                            {gr.parameters.requiredActionIds?.map(a => (
-                              <span key={a} className={`px-1.5 py-0.2 ${styles.badgeBg} ${styles.accentBorder} rounded text-[8px] font-mono font-bold ${styles.accentText}`}>
-                                ACTION: {a}
+                      <div className="space-y-1 min-w-0">
+                        <h4 className={`font-extrabold ${styles.cardText} text-[11px] truncate`}>{gr.name}</h4>
+                        <p className={`text-[10px] ${styles.cardTextMuted} leading-normal font-sans line-clamp-1`}>{gr.description}</p>
+                        {gr.type === 'pii_redaction' && (gr.parameters.piiTypes?.length ?? 0) > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {gr.parameters.piiTypes?.map(p => (
+                              <span key={p} className={`px-1.5 py-0.2 ${styles.appBg} border ${styles.cardBorder} rounded text-[8px] font-mono font-bold ${styles.cardTextMuted}`}>
+                                PII: {p}
                               </span>
                             ))}
                           </div>
                         )}
                       </div>
                     </div>
-
-                    <div className="flex flex-col items-end gap-2 shrink-0">
+                    <div className="flex flex-col items-end gap-1.5 shrink-0">
                       <span className={`px-2 py-0.5 rounded-full text-[8px] font-extrabold uppercase ${
                         gr.severity === 'block' ? 'bg-rose-50 border border-rose-200 text-rose-600' :
                         gr.severity === 'warn' ? 'bg-amber-50 border border-amber-200 text-amber-600' :
@@ -433,11 +447,11 @@ export default function ConfigPanel({
                       }`}>
                         {gr.severity === 'block' ? t('aiworkbench.chatbot.severityBlock') : gr.severity === 'warn' ? t('aiworkbench.chatbot.severityWarn') : t('aiworkbench.chatbot.severityAudit')}
                       </span>
-
-                      {/* Toggle Switch */}
-                      <div className={`w-8 h-4.5 rounded-full p-0.5 transition-all ${isEnabled ? styles.accentBg : `${styles.inputBorder}`}`}>
-                        <div className={`w-3.5 h-3.5 rounded-full styles.cardBg transition-all transform ${isEnabled ? 'translate-x-3.5' : 'translate-x-0'}`} />
-                      </div>
+                      <span className={`px-1.5 py-0.5 rounded text-[8px] font-bold ${
+                        isEnabled ? `${styles.badgeBg} ${styles.accentText}` : `${styles.appBg} ${styles.cardTextMuted}`
+                      }`}>
+                        {isEnabled ? t('aiworkbench.agentEditor.boundTag') : t('aiworkbench.agentEditor.unboundTag')}
+                      </span>
                     </div>
                   </div>
                 );

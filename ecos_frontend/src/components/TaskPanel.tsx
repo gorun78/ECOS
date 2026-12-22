@@ -91,7 +91,6 @@ export default function TaskPanel({ open, onClose }: TaskPanelProps) {
         <div className={`flex items-center justify-between px-6 py-4 border-b ${styles.cardBorder} shrink-0`}>
           <div>
             <h2 className={`text-lg font-bold ${styles.cardText}`}>{t("taskPanel.title")}</h2>
-            <p className={`text-xs ${styles.cardTextMuted}`}>{t("taskPanel.subtitle")}</p>
           </div>
           <div className="flex items-center gap-2">
             <button type="button"

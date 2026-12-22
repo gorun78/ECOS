@@ -45,7 +45,6 @@ export default function GraphPanel({
             <Network size={15} className="text-blue-600" />
             {t('ow.graph.title')}
           </h3>
-          <p className={`text-[11px] ${styles.cardTextMuted}`}>{t('ow.graph.subtitle')}</p>
         </div>
 
         {/* Dynamic Filter Controls */}

@@ -25,8 +25,12 @@ import { useLanguage } from '../../../components/LanguageContext';
 import { useTheme } from '../../../components/ThemeContext';
 import { type NavProductItemVO } from '../../../services/knowledgeNavApi';
 import { knowledgeApi, KbApiError } from '../services/knowledgeApi';
-import { deleteIngestDocument, fetchDocVersions, fetchDocContent, ingestDocumentVersion } from '../services/extract';
+import {
+  deleteIngestDocument, fetchDocVersions, fetchDocContent, ingestDocumentVersion, fetchIngestDocuments,
+  type IngestDocumentRow,
+} from '../services/extract';
 import RagTab from '../tabs/RagTab';
+import { renderMarkdownLite } from './components/wikiMarkdown';
 
 /** 5 固定「知识空间」一级节点 — i18n key 1:1 对应（domain → i18n key） */
 const WIKI_SPACES = [
@@ -67,74 +71,6 @@ interface WikiDocRow {
   graphRelations: Array<{ from: string; verb: string; to: string }>;
 }
 
-/** @实体 chips 正则（中/英/数字字符）；PRD §3.2 F6 定义 */
-const ENTITY_REF_RE = /@[\u4e00-\u9fa5A-Za-z0-9_]+/g;
-
-/** 简版 markdown：粗体 + 代码块 + 段落。无 react-markdown 依赖，降级实现（PRD P2） */
-function renderMarkdownLite(content: string, s: ReturnType<typeof useTheme>['styles']): React.ReactNode {
-  const lines = (content || '').split(/\r?\n/);
-  return (
-    <div className={`space-y-2 text-xs leading-relaxed ${s.cardText}`}>
-      {lines.map((line, i) => {
-        const trimmed = line.trim();
-        if (trimmed.startsWith('# ')) {
-          return <h2 key={i} className={`text-sm font-bold mt-2 ${s.cardText}`}>{trimmed.slice(2)}</h2>;
-        }
-        if (trimmed.startsWith('## ')) {
-          return <h3 key={i} className={`text-xs font-bold mt-2 uppercase tracking-wider ${s.cardTextMuted}`}>{trimmed.slice(3)}</h3>;
-        }
-        if (trimmed.startsWith('- ')) {
-          return <p key={i} className={`pl-3 border-l-2 py-0.5 ${s.inputBorder}`}>{trimmed.slice(2)}</p>;
-        }
-        if (trimmed === '') return <div key={i} className="h-1" />;
-        // Inline: 加粗 + 行内代码 + 换行 chips
-        const parts: React.ReactNode[] = [];
-        const boldRe = /\*\*(.+?)\*\*/g;
-        const codeRe = /`(.+?)`/g;
-        let lastIdx = 0;
-        let m: RegExpExecArray | null;
-        while ((m = boldRe.exec(trimmed)) !== null) {
-          if (m.index > lastIdx) parts.push(<span key={`n${i}-${m.index}`}>{highlightEntityRef(trimmed.slice(lastIdx, m.index), s)}</span>);
-          parts.push(<strong key={`b${i}-${m.index}`}>{m[1]}</strong>);
-          lastIdx = m.index + m[0].length;
-        }
-        while ((m = codeRe.exec(trimmed)) !== null) {
-          if (m.index > lastIdx) parts.push(<span key={`n2${i}-${m.index}`}>{highlightEntityRef(trimmed.slice(lastIdx, m.index), s)}</span>);
-          parts.push(<code key={`c${i}-${m.index}`} className={`px-1 py-0.5 font-mono text-[10px] rounded ${s.sidebarBg} ${s.accentText}`}>{m[1]}</code>);
-          lastIdx = m.index + m[0].length;
-        }
-        if (lastIdx < trimmed.length) parts.push(<span key={`tail${i}`}>{highlightEntityRef(trimmed.slice(lastIdx), s)}</span>);
-        return <p key={i}>{parts.length > 0 ? parts : trimmed}</p>;
-      })}
-    </div>
-  );
-}
-
-/** 抽取 @xxx 实体 chip（theme-aware 蓝底） */
-function highlightEntityRef(text: string, s: ReturnType<typeof useTheme>['styles']): React.ReactNode {
-  const matches = text.match(ENTITY_REF_RE);
-  if (!matches || matches.length === 0) return text;
-  const parts: React.ReactNode[] = [];
-  let lastIdx = 0;
-  for (const m of matches) {
-    const startIdx = text.indexOf(m, lastIdx);
-    if (startIdx > lastIdx) parts.push(<span key={`t${lastIdx}`}>{text.slice(lastIdx, startIdx)}</span>);
-    parts.push(
-      <span
-        key={`chip${startIdx}`}
-        title={m}
-        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 mx-0.5 rounded text-[10px] font-mono font-bold border ${s.infoBg} ${s.infoText} ${s.infoBorder}`}
-      >
-        <Tag className="w-2.5 h-2.5" />
-        {m.slice(1)}
-      </span>
-    );
-    lastIdx = startIdx + m.length;
-  }
-  if (lastIdx < text.length) parts.push(<span key={`tail`}>{text.slice(lastIdx)}</span>);
-  return parts;
-}
-
 export default function WikiPage() {
   const { styles } = useTheme();
   const { t } = useLanguage();
@@ -153,6 +89,12 @@ export default function WikiPage() {
   // 当前 space 下的信息（按 domain 聚合的 5 类文档）
   interface SpaceDocs { loading: boolean; docs: WikiDocRow[]; error?: string; errorCode?: string; }
   const [spaceStatus, setSpaceStatus] = useState<Record<string, SpaceDocs>>({});
+  /**
+   * 已上传文档清单（与上传同源：GET /ingest/documents 读 kb_doc）。
+   * 2026-12-21 修复：左栏原仅读 nav/products（knowledge_article），与上传写入的 kb_doc
+   * 是两张从未汇合的表 ⇒ 上传成功后列表永远看不到新文档。
+   */
+  const [ingestList, setIngestList] = useState<{ loading: boolean; rows: IngestDocumentRow[]; total: number; error?: string }>({ loading: true, rows: [], total: 0 });
 
   // 选中文档
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
@@ -180,7 +122,22 @@ export default function WikiPage() {
   //   上传成功后改为直接重拉已加载 space；ref 用于在回调里读最新已加载集合。
   const spaceStatusRef = useRef<Record<string, SpaceDocs>>({});
   spaceStatusRef.current = spaceStatus;
+  const mountedRef = useRef<boolean>(true);
+  // StrictMode mount→unmount→mount：body 须设回 true，否则二次挂载后 setState 永久被拦。
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
 
+  /** 已上传文档清单（kb_doc 同源；上传/删除/换版后重拉） */
+  const loadIngestDocs = useCallback(async () => {
+    setIngestList((prev) => ({ ...prev, loading: true, error: undefined }));
+    try {
+      const { items, total } = await fetchIngestDocuments(1, 100);
+      if (!mountedRef.current) return;
+      setIngestList({ loading: false, rows: items, total });
+    } catch (e) {
+      if (!mountedRef.current) return;
+      setIngestList({ loading: false, rows: [], total: 0, error: e instanceof Error ? e.message : String(e) });
+    }
+  }, []);
   // 缓存所有 space 的并发拉取
   const loadSpace = useCallback(async (space: typeof WIKI_SPACES[number]) => {
     setSpaceStatus((prev) => ({ ...prev, [space.id]: { loading: true, docs: prev[space.id]?.docs || [] } }));
@@ -241,11 +198,12 @@ export default function WikiPage() {
     }
   }, [t]);
 
-  // 初始拉取 2 个默认展开空间
+  // 初始拉取 2 个默认展开空间 + 已上传文档清单
   useEffect(() => {
     void loadSpace({ id: 'product', labelKey: 'knowledge.wiki.space_product', domain: 'product' });
     void loadSpace({ id: 'technical', labelKey: 'knowledge.wiki.space_technical', domain: 'technical' });
-  }, [loadSpace]);
+    void loadIngestDocs();
+  }, [loadSpace, loadIngestDocs]);
 
   // 切换到右栏详情（按需从缓存找）
   useEffect(() => {
@@ -307,10 +265,11 @@ export default function WikiPage() {
       setIsUploading(1); // 100%
       setUploadError(null);
       // 检视报告行 191：原 `kb:wiki:upload:done` 事件全库零监听（列表永不刷新，
-      // 用户被迫反复重传）→ 上传成功后直接重拉所有已加载 space。
+      // 用户被迫反复重传）→ 上传成功后直接重拉所有已加载 space + 文档清单。
       for (const space of WIKI_SPACES) {
         if (spaceStatusRef.current[space.id]) void loadSpace(space);
       }
+      void loadIngestDocs();
       window.setTimeout(() => { setUploadFileName(''); setIsUploading(0); }, 1500);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -318,7 +277,7 @@ export default function WikiPage() {
       setIsUploading(0);
       setUploadFileName('');
     }
-  }, [t, loadSpace]);
+  }, [t, loadSpace, loadIngestDocs]);
 
   const triggerFilePick = () => { fileInputRef.current?.click(); };
 
@@ -332,6 +291,7 @@ export default function WikiPage() {
       for (const space of WIKI_SPACES) {
         if (spaceStatusRef.current[space.id]) void loadSpace(space);
       }
+      void loadIngestDocs();
       setSelectedDocId(null);
       setDocVersions([]);
     } catch (e) {
@@ -339,7 +299,7 @@ export default function WikiPage() {
     } finally {
       setDeleting(false);
     }
-  }, [t, loadSpace]);
+  }, [t, loadSpace, loadIngestDocs]);
 
   // V394：上传新版本（同一 docId；旧版本退位、向量按版本重建由后端 runStages 承担）
   const handleUploadVersion = useCallback(async (file: File, docId: string) => {
@@ -355,6 +315,7 @@ export default function WikiPage() {
       for (const space of WIKI_SPACES) {
         if (spaceStatusRef.current[space.id]) void loadSpace(space);
       }
+      void loadIngestDocs();
       fetchDocVersions(docId)
         .then((list) => setDocVersions(list))
         .catch(() => setDocVersions([]));
@@ -363,17 +324,36 @@ export default function WikiPage() {
     } finally {
       setVersionUploading(false);
     }
-  }, [t, loadSpace]);
+  }, [t, loadSpace, loadIngestDocs]);
 
-  // 当前选中文档（中栏 top 栏使用）
-  const selectedDoc = useMemo(() => {
+  // 当前选中文档（中栏 top 栏使用）— 知识空间行优先，其次已上传清单（kb_doc）
+  const selectedDoc = useMemo<WikiDocRow | null>(() => {
     if (!selectedDocId) return null;
     for (const space of WIKI_SPACES) {
       const row = spaceStatus[space.id]?.docs.find((d) => d.id === selectedDocId);
       if (row) return row;
     }
-    return null;
-  }, [selectedDocId, spaceStatus]);
+    const g = ingestList.rows.find((d) => d.docId === selectedDocId);
+    if (!g) return null;
+    const s = (g.parseStatus || '').toLowerCase();
+    return {
+      id: g.docId, title: g.originalFileName || g.docId,
+      status: s === 'done' ? 'published' : (s === 'failed' ? 'draft' : 'review'),
+      updatedAt: g.updatedAt || g.createdAt, version: 'v1.0',
+      semanticEntities: [], related: [], graphRelations: [],
+    };
+  }, [selectedDocId, spaceStatus, ingestList.rows]);
+
+  /** 已上传文档（kb_doc 同源）的名称/状态展示映射 */
+  const ingestStatusKey = (parseStatus?: string) => {
+    const s = (parseStatus || '').toLowerCase();
+    if (s === 'done') return { cls: `${styles.successBg} ${styles.successText}`, label: t('knowledge.wiki.ingest_status_done') };
+    if (s === 'failed') return { cls: `${styles.dangerBg} ${styles.dangerText}`, label: t('knowledge.wiki.ingest_status_failed') };
+    if (s === 'queued' || s === 'parsing' || s === 'extracting') {
+      return { cls: `${styles.warningBg} ${styles.warningText}`, label: t('knowledge.wiki.ingest_status_running') };
+    }
+    return { cls: `${styles.badgeBg} ${styles.badgeText}`, label: s || '—' };
+  };
 
   // 状态 badge → theme 类（3 档）
   const statusChip = (status: WikiDocRow['status']) => {
@@ -457,7 +437,58 @@ export default function WikiPage() {
         <div className="grid grid-cols-1 md:grid-cols-[220px_1fr_280px] gap-0">
           {/* ───── 左栏 · 知识空间 tree ───── */}
           <div className={`p-3 overflow-y-auto max-h-[64vh] min-h-80 border-b ${styles.cardBorder} md:border-b-0 md:border-r`}>
-            <div className={`text-[10px] font-bold uppercase tracking-wider mb-2 flex items-center gap-1.5 ${styles.cardTextMuted}`}
+            {/* 已上传文档（kb_doc 同源；上传即见于列表） */}
+            <div className={`text-[10px] font-bold uppercase tracking-wider mb-2 flex items-center gap-1.5 ${styles.cardTextMuted}`}>
+              <FileText className="w-3 h-3" />
+              <span>{t('knowledge.wiki.ingest_title')}</span>
+              {!ingestList.loading && (
+                <span className={`text-[9px] font-mono ml-auto ${styles.muted}`}>{ingestList.total}</span>
+              )}
+            </div>
+            <div className="space-y-0.5 mb-3">
+              {ingestList.loading && (
+                <div className={`px-2 py-1 text-[10px] flex items-center gap-1.5 ${styles.muted}`}>
+                  <Loader2 className="w-3 h-3 animate-spin" />{t('knowledge.wiki.space_loading')}
+                </div>
+              )}
+              {!ingestList.loading && ingestList.error && (
+                <div className={`px-2 py-1.5 rounded text-[10px] ${styles.dangerBg} ${styles.dangerText}`} title={ingestList.error}>
+                  <div className="flex items-start gap-1.5">
+                    <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                    <span className="min-w-0 leading-snug break-all">{t('knowledge.wiki.space_load_error')}</span>
+                  </div>
+                  <button type="button" onClick={() => void loadIngestDocs()}
+                          className="mt-1 underline font-bold cursor-pointer">
+                    {t('knowledge.common.retry')}
+                  </button>
+                </div>
+              )}
+              {!ingestList.loading && !ingestList.error && ingestList.rows.length === 0 && (
+                <div className={`px-2 py-1 text-[10px] ${styles.muted}`}>{t('knowledge.wiki.ingest_empty')}</div>
+              )}
+              {!ingestList.loading && ingestList.rows.map((d) => {
+                const st = ingestStatusKey(d.parseStatus);
+                return (
+                  <button
+                    key={d.docId}
+                    type="button"
+                    onClick={() => setSelectedDocId(d.docId)}
+                    className={`w-full text-left px-2 py-1 rounded flex items-center gap-1.5 text-[10px] transition hover:opacity-80 ${
+                      selectedDocId === d.docId
+                        ? `${styles.sidebarActiveBg} ${styles.sidebarActiveText}`
+                        : styles.cardTextMuted
+                    }`}
+                    title={`${d.originalFileName || d.docId}${d.errorMessage ? ' · ' + d.errorMessage : ''}`}
+                  >
+                    <FileText className="w-3 h-3 shrink-0" />
+                    <span className="truncate flex-1">{d.originalFileName || d.docId}</span>
+                    <span className={`px-1 py-0.5 rounded text-[8px] font-mono font-bold shrink-0 ${st.cls}`}>{st.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className={`text-[10px] font-bold uppercase tracking-wider mb-2 flex items-center gap-1.5 border-t pt-2 ${styles.cardBorder} ${styles.cardTextMuted}`}
                  >
               <FolderTree className="w-3 h-3" />
               <span>{t('knowledge.wiki.spaces_title')}</span>

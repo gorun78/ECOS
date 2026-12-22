@@ -67,6 +67,10 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ connections, showToast,
   // 文件夹数据源（fs）目录文件列表（非结构化近源层采集源）
   const [folderFiles, setFolderFiles] = useState<FolderFileVo[]>([]);
   const [folderFilesLoading, setFolderFilesLoading] = useState(false);
+  // fs 文件展示模式：平铺（分页）/ 按文件夹分组
+  const [folderViewMode, setFolderViewMode] = useState<'flat' | 'tree'>('flat');
+  const [folderPage, setFolderPage] = useState(1);
+  const folderPageSize = 20;
   // 目录列表复选框选中集合（fs 为文件名，结构源为表名）—— 共享给「采集到近源层」banner
   const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
   // 采集方案 Tab：'metadata' | 'ingest'，默认元数据采集（用户主档口先看采集，再切入数据湖写入）
@@ -201,6 +205,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ connections, showToast,
   // 选中连接时获取目录：数据库源拉表目录，文件夹源列目录文件
   useEffect(() => {
     setTablePage(1);
+    setFolderPage(1);
     setSelectedNames(new Set());
     // fs 文件即元数据（无元数据采集任务），默认切入数据采集 Tab
     const initialConn = selectedConnId ? connections.find(c => c.id === selectedConnId) : null;
@@ -293,6 +298,8 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ connections, showToast,
               loadingTables={loadingTables}
               refreshFolderFiles={refreshFolderFiles}
               setShowVersionCompare={setShowVersionCompare}
+              viewMode={folderViewMode}
+              setViewMode={v => { setFolderViewMode(v); setFolderPage(1); }}
               t={t}
             />
 
@@ -325,6 +332,10 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ connections, showToast,
                 folderFilesLoading={folderFilesLoading}
                 selectedNames={selectedNames}
                 setSelectedNames={setSelectedNames}
+                viewMode={folderViewMode}
+                page={folderPage}
+                setPage={setFolderPage}
+                pageSize={folderPageSize}
                 t={t}
               />
             ) : (

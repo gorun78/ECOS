@@ -23,6 +23,7 @@ import ConfirmDialog from '../../components/common/ConfirmDialog';
 import AgentSelector from '../../components/aiworkbench/chatbot/AgentSelector';
 import ConfigPanel from '../../components/aiworkbench/chatbot/ConfigPanel';
 import ChatPanel from '../../components/aiworkbench/chatbot/ChatPanel';
+import { AgentEditorDrawer, type AgentDraft } from '../../components/aiworkbench/chatbot/AgentEditorDrawer';
 import CitationList from '../../components/common/structured/CitationList';
 import DegradationBanner from '../../components/common/status/DegradationBanner';
 import ErrorPanel from '../../components/common/status/ErrorPanel';
@@ -35,7 +36,9 @@ import {
   TOKEN_UNKNOWN,
   isToolStepOp,
 } from '../../services/sseFrames';
-import { agentLoopChat, createMeshAgent, updateMeshAgent, deleteMeshAgent, executeOntologyProposal } from './api';
+import {
+  agentLoopChat, createMeshAgent, updateMeshAgent, deleteMeshAgent, executeOntologyProposal, updateGuardrailPolicy,
+} from './api';
 import { getUserIdentity } from '../../services/auth';
 
 interface ChatMessage {
@@ -46,8 +49,8 @@ interface ChatMessage {
 // W204/C186：chunksCount 可选——后端/本地无真实回传时保持 undefined，界面渲染"待同步/未知"语义，禁补零禁合成
 interface RAGDocument { id: string; name: string; type: string; size: string; chunksCount?: number; status: 'synced' | 'pending'; lastModified: string; }
 
-export default function ChatbotStudioView({ agents, models, guardrails, onUpdateAgents, onAddAuditLog, showToast }: {
-  agents: AIPAgent[]; models: AIPModel[]; guardrails: AIPGuardrail[]; onUpdateAgents: (u: AIPAgent[]) => void; onAddAuditLog: (l: AIPAuditLog) => void; showToast?: (t: 'success'|'info'|'error', m: string) => void;
+export default function ChatbotStudioView({ agents, models, guardrails, onUpdateAgents, onUpdateGuardrails, onAddAuditLog, showToast }: {
+  agents: AIPAgent[]; models: AIPModel[]; guardrails: AIPGuardrail[]; onUpdateAgents: (u: AIPAgent[]) => void; onUpdateGuardrails?: (u: AIPGuardrail[]) => void; onAddAuditLog: (l: AIPAuditLog) => void; showToast?: (t: 'success'|'info'|'error', m: string) => void;
 }) {
   const { styles } = useTheme(); const { t } = useLanguage();
   // §4.5 P1：agents 异步到达前不定型 —— 空串起步，列表到达后回填首个 id
@@ -62,8 +65,7 @@ export default function ChatbotStudioView({ agents, models, guardrails, onUpdate
   // 沙箱模拟角色：默认取登录身份的任一角色（真值），无身份即空串（禁造演示角色）
   const [activeUserRole, setActiveUserRole] = useState<string>(() => getUserIdentity()?.roles?.[0] ?? '');
   const [activeContextDataset, setActiveContextDataset] = useState<string>('all_ontology');
-  const [tempName, setTempName] = useState(''); const [tempRole, setTempRole] = useState('');
-  const [tempDesc, setTempDesc] = useState(''); const [tempModel, setTempModel] = useState('');
+  // 只读预览态（真值来自 activeChatbot；编辑统一走全屏抽屉）
   const [tempPrompt, setTempPrompt] = useState('');
   const [tempTemperature, setTempTemperature] = useState(0.4);
   const [tempTopP, setTempTopP] = useState(0.9);
@@ -108,13 +110,17 @@ export default function ChatbotStudioView({ agents, models, guardrails, onUpdate
 
   const [embedTab, setEmbedTab] = useState<'iframe'|'web-component'|'widget-json'>('iframe');
   const [apiLang, setApiLang] = useState<'typescript'|'curl'>('curl');
-  const [showMetadataModal, setShowMetadataModal] = useState(false);
+  // 全屏编辑抽屉（2026-12-21 重组）：替换原已删除弹窗遗留的 showMetadataModal 死路径
+  const [editorOpen, setEditorOpen] = useState(false);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => { if (activeChatbot) {
-    setTempName(activeChatbot.name); setTempRole(activeChatbot.role); setTempDesc(activeChatbot.description);
-    setTempModel(activeChatbot.modelId); setTempPrompt(activeChatbot.systemPrompt);
+    // 只读预览同步（真值 metadata 单源）；编辑与保存统一在全屏抽屉
+    setTempPrompt(activeChatbot.systemPrompt);
+    setTempTemperature(activeChatbot.temperature ?? 0.4);
+    setTempTopP(activeChatbot.topP ?? 0.9);
+    setTempMaxTokens(activeChatbot.maxTokens ?? 2048);
     // 本体对象绑定读 metadata.ontologyBinding.objects（真值单源）；缺省即空，不预置演示对象
     setSelectedObjects([...(activeChatbot.ontologyBinding?.objects ?? [])]);
     setSelectedActions([...activeChatbot.assignedTools.actionIds]);
@@ -297,47 +303,64 @@ export default function ChatbotStudioView({ agents, models, guardrails, onUpdate
   };
 
   // ── CRUD 真实通道：/api/v1/agent-mesh/agents（gateway 重写 → AgentMeshController）──
-  const hSaveMeta = async (e:React.FormEvent) => {
-    e.preventDefault();
-    if (!tempName.trim() || !tempRole.trim() || isSaving) return;
-    // Copilot 扩展面随保存透传（metadata 单源；后端 PUT 合并，未传键不丢）
+  // 2026-12-21：全屏编辑抽屉保存入口。草稿含 name/role/desc/model/prompt/超参/护栏/工具/本体绑定，
+  // 一次性落 metadata 单源；未传键后端 PUT 浅合并不丢。
+  const hSaveDraft = async (draft: AgentDraft) => {
+    if (!draft.name.trim() || isSaving) return;
     const extended = activeChatbot ? {
       engine: activeChatbot.engine,
       routes: activeChatbot.routes,
       toolWhitelist: [
-        ...selectedActions, ...selectedFunctions,
+        ...draft.actionIds, ...draft.functionIds,
         ...(activeChatbot.toolWhitelist ?? []).filter(n => !n.startsWith('act_') && !n.startsWith('func_')),
       ],
       rag: activeChatbot.rag,
       publish: activeChatbot.publish,
     } : {};
     const payload: Partial<AIPAgent> = {
-      name:tempName.trim(), role:tempRole.trim(), description:tempDesc.trim(), modelId:tempModel,
-      systemPrompt:tempPrompt.trim(), guardrailIds:selectedGuardrails,
-      assignedTools:{ actionIds:selectedActions, functionIds:selectedFunctions },
-      // 本体对象绑定落 metadata.ontologyBinding（后端 PUT 浅合并，未传键不丢）
-      ontologyBinding:{ objects:selectedObjects, actions:selectedActions, functions:selectedFunctions },
+      name: draft.name.trim(), role: draft.role.trim(), description: draft.description.trim(),
+      modelId: draft.modelId, systemPrompt: draft.systemPrompt.trim(),
+      temperature: draft.temperature, topP: draft.topP, maxTokens: draft.maxTokens,
+      guardrailIds: draft.guardrailIds,
+      assignedTools: { actionIds: draft.actionIds, functionIds: draft.functionIds },
+      ontologyBinding: { objects: draft.objectIds, actions: draft.actionIds, functions: draft.functionIds },
       ...extended,
     };
     setIsSaving(true);
     try {
       if (isCreatingNew) {
-        const created = await createMeshAgent({ ...payload, status:'active' });
-        onUpdateAgents([...agents, created]); setSelectedAgentId(created.id);
+        const created = await createMeshAgent({ ...payload, status: 'active' });
+        onUpdateAgents([...agents, created]);
+        setSelectedAgentId(created.id);
         showToast?.('success', t('aiworkbench.chatbot.toastCreateSuccess'));
       } else if (activeChatbot) {
-        const updated = await updateMeshAgent(activeChatbot.id, { ...payload, status:activeChatbot.status });
-        onUpdateAgents(agents.map(a => a.id===activeChatbot.id ? updated : a));
+        const updated = await updateMeshAgent(activeChatbot.id, { ...payload, status: activeChatbot.status });
+        onUpdateAgents(agents.map(a => a.id === activeChatbot.id ? updated : a));
         showToast?.('success', t('aiworkbench.chatbot.toastUpdateSuccess'));
       }
-      setShowMetadataModal(false);
-    } catch (e2: unknown) {
-      const msg = e2 instanceof Error && e2.message ? e2.message : String(e2);
+      setEditorOpen(false);
+    } catch (e: unknown) {
+      const msg = e instanceof Error && e.message ? e.message : String(e);
       showToast?.('error', t('aiworkbench.chatbot.toastSaveFailed').replace('{message}', msg));
-    } finally { setIsSaving(false); }
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const hCreate = () => { setIsCreatingNew(true); setTempName(''); setTempRole(t('aiworkbench.chatbot.defaultRole')); setTempDesc(t('aiworkbench.chatbot.defaultDesc')); setTempModel('gemini-1.5-pro'); setTempPrompt(t('aiworkbench.chatbot.defaultPrompt')); setSelectedObjects([]); setSelectedActions([]); setSelectedFunctions([]); setSelectedGuardrails([]); setShowMetadataModal(true); };
+  /** 护栏参数就地编辑：真实 PUT /guardrails/policies/{id}；成功回写工作台 guardrails 状态。 */
+  const hGuardrailParamChange = async (next: AIPGuardrail) => {
+    try {
+      const saved = await updateGuardrailPolicy(next);
+      onUpdateGuardrails?.(guardrails.map(g => g.id === saved.id ? saved : g));
+      showToast?.('success', t('aiworkbench.agentEditor.guardrailSaved'));
+    } catch (e: unknown) {
+      const msg = e instanceof Error && e.message ? e.message : String(e);
+      showToast?.('error', t('aiworkbench.chatbot.toastSaveFailed').replace('{message}', msg));
+    }
+  };
+
+  const hCreate = () => { setIsCreatingNew(true); setEditorOpen(true); };
+  const hEditActive = () => { setIsCreatingNew(false); setEditorOpen(true); };
 
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
@@ -374,7 +397,7 @@ export default function ChatbotStudioView({ agents, models, guardrails, onUpdate
             guardrails={guardrails} handleDragOver={hfo} handleDragLeave={hfl} handleDrop={hfd} handleFileSelect={hfs}
             dragOver={dragOver} ragDocs={ragDocs} setRagDocs={setRagDocs}
             embedTab={embedTab} setEmbedTab={setEmbedTab}
-            apiLang={apiLang} setApiLang={setApiLang} onEditConfig={()=>setShowMetadataModal(!showMetadataModal)} onDelete={()=>hDelete(activeChatbot.id)} styles={styles}
+            apiLang={apiLang} setApiLang={setApiLang} onEditConfig={hEditActive} onDelete={()=>hDelete(activeChatbot.id)} styles={styles}
             onPublish={() => { void hPublish(); }} publishing={publishing} />
           <ChatPanel activeChatbot={activeChatbot} chatMessages={liveChatMessages} chatInput={chatInput} setChatInput={setChatInput}
             isReplying={isReplying} onSend={hSend} onProposalConsent={hConsent} onResetChat={hReset}
@@ -448,6 +471,19 @@ export default function ChatbotStudioView({ agents, models, guardrails, onUpdate
         cancelText={t('common.cancel')}
         onConfirm={() => void runDelete()}
         onCancel={() => setPendingDeleteId(null)}
+      />
+      {/* 全屏编辑抽屉（新建/编辑同源；Portal 到 body，与数据管道编辑器同一全屏形态） */}
+      <AgentEditorDrawer
+        open={editorOpen}
+        creating={isCreatingNew}
+        agent={isCreatingNew ? null : (activeChatbot ?? null)}
+        models={models}
+        guardrails={guardrails}
+        saving={isSaving}
+        onClose={() => setEditorOpen(false)}
+        onSave={(d) => void hSaveDraft(d)}
+        onGuardrailParamChange={(g) => void hGuardrailParamChange(g)}
+        styles={styles}
       />
     </div>
   );

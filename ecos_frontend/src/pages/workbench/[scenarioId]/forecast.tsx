@@ -80,7 +80,6 @@ export default function WorkbenchForecast() {
               services/forecastScenarioMode.ts */}
           <DemoBadge className="ml-1" />
         </h1>
-        <p className={`text-xs ${styles.cardTextMuted} mt-1`}>{t('workspace.l3.subtitle')}</p>
       </div>
 
       <div className={`p-4 space-y-4 ${isMobile ? '' : 'max-w-4xl'}`}>

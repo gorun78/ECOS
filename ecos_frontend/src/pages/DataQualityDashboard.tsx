@@ -97,7 +97,6 @@ export default function DataQualityDashboard() {
       {/* 顶部标题区 */}
       <div className="shrink-0 px-6 pt-4 pb-0 space-y-1">
         <h1 className="font-bold text-xl tracking-tight">{t("app.tab.dq_dashboard")}</h1>
-        <p className={`text-xs ${styles.cardTextMuted}`}>{t("dw.dqRule.subtitle")}</p>
       </div>
 
       {/* Tab 切换条 */}

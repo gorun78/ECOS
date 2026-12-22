@@ -21,7 +21,7 @@ import EvalsView from './EvalsView';
 import ChatbotStudioView from './ChatbotStudioView';
 import {
   LayoutDashboard, FlaskConical, Cpu, BarChart3, Layers,
-  CloudOff, RefreshCw, MessageSquare,
+  CloudOff, RefreshCw, MessageSquare, AlertTriangle,
 } from 'lucide-react';
 import { useTheme } from '../../components/ThemeContext';
 import { useLanguage } from '../../components/LanguageContext';
@@ -184,12 +184,27 @@ export default function AIPWorkbench({ showToast }: AIPWorkbenchProps) {
               {t('aiworkbench.chatbot.sessionAuditLocalNote').replace('{count}', String(sessionAudit.length))}
             </div>
           )}
+          {/* 智能体加载失败须与"空列表"区分：此前只渲染"无匹配智能体"，服务未启动时也无从判断 */}
+          {loadErrors.agents && (
+            <div role="alert"
+              className={`px-3 py-2 text-[10px] border-b ${styles.cardBorder} ${styles.dangerText ?? styles.cardText} flex items-center gap-2 shrink-0`}>
+              <AlertTriangle size={12} className="shrink-0" />
+              <span className="flex-1 truncate">
+                {t('aiworkbench.chatbot.agentsLoadFailed').replace('{message}', loadErrors.agents)}
+              </span>
+              <button type="button" onClick={loadAgents}
+                className={`px-2 py-0.5 rounded border ${styles.cardBorder} font-bold cursor-pointer`}>
+                {t('common.retry')}
+              </button>
+            </div>
+          )}
           <div className="flex-1 min-h-0">
             <ChatbotStudioView
               agents={agents}
               models={models}
               guardrails={guardrails}
               onUpdateAgents={setAgents}
+              onUpdateGuardrails={setGuardrails}
               onAddAuditLog={handleAddAuditLog}
               showToast={showToast}
             />

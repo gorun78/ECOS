@@ -19,9 +19,6 @@ export function renderAppListScreen(vm: any) {
                 </span>
                 <span>{t('aiworkbench.ws.al.title')}</span>
               </h1>
-              <p className={`${styles.cardTextMuted} mt-1 text-xs`}>
-                {t('aiworkbench.ws.al.subtitle')}
-              </p>
             </div>
             <button
               type="button"

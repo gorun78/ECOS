@@ -145,6 +145,11 @@ class GuardrailFailClosedTest {
             }
 
             @Override
+            public Map<String, Object> updatePolicy(String id, Map<String, Object> patch) {
+                throw new UnsupportedOperationException("本用例只覆盖 validate 故障态");
+            }
+
+            @Override
             public void deletePolicy(String id) {
                 throw new UnsupportedOperationException("本用例只覆盖 validate 故障态");
             }

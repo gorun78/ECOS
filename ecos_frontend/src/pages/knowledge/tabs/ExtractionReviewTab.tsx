@@ -83,7 +83,6 @@ export default function ExtractionReviewTab() {
         {/* 标题 */}
         <div>
           <h2 className={`text-xl font-bold ${styles.cardText}`}>{t("knowledge.review.title")}</h2>
-          <p className={`text-xs mt-1 ${styles.cardTextMuted}`}>{t("knowledge.review.subtitle")}</p>
         </div>
 
         {notFoundBanner && (

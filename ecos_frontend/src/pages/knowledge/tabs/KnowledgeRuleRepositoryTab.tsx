@@ -148,9 +148,6 @@ export default function KnowledgeRuleRepositoryTab() {
           <Scale size={20} className="text-amber-400" />
           <div>
             <h2 className={`text-base font-bold ${styles.cardText}`}>{t('knowledge.rule.title')}</h2>
-            <p className={`text-[11px] ${styles.cardTextMuted}`}>
-              {t('knowledge.rule.subtitle')}
-            </p>
           </div>
         </div>
         <button type="button" className="flex items-center gap-1 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs rounded-lg transition cursor-pointer">

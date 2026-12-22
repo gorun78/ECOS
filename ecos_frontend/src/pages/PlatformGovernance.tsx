@@ -50,7 +50,6 @@ export default function PlatformGovernance() {
           </span>
           <div className="min-w-0">
             <h1 className={`text-lg font-bold tracking-tight ${styles.appText}`}>{t("platform.governance.title")}</h1>
-            <p className={`text-[11px] ${styles.cardTextMuted} -mt-0.5`}>{t("platform.governance.subtitle")}</p>
           </div>
           <div className="flex-1 min-w-2" />
           {/* Tab 切换（移动端横滚） */}

@@ -119,7 +119,6 @@ export default function SecurityPolicyPage() {
             <Shield size={18} className={styles.accentText} />
             {t('platform.security.title')}
           </h3>
-          <p className={`text-xs mt-1 ${styles.muted}`}>{t('platform.security.desc')}</p>
         </div>
         {/* Default-DENY reminder (design B 3.1 state matrix · empty emphasis) */}
         <div className={`flex items-center gap-2 text-xs px-3 py-2 rounded-lg border ${styles.cardBorder} ${styles.cardBg}`}>

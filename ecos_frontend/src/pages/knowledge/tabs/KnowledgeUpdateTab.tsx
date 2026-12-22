@@ -81,7 +81,6 @@ export default function KnowledgeUpdateTab({ showToast }: TabProps) {
             <GitBranch size={16} className="text-indigo-600" />
             {t('knowledge.kupdate.title')}
           </h2>
-          <p className={`text-xs ${styles.cardTextMuted} mt-1`}>{t('knowledge.kupdate.subtitle')}</p>
         </div>
         <div className="flex gap-2">
           <button type="button"

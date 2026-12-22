@@ -77,14 +77,36 @@ interface GuardrailPolicyRaw {
   name: string;
   type?: string;
   description?: string;
+  /** 三形态兼容：列表腿来自 SELECT *（is_enabled），服务层回执用 isEnabled，历史形态 enabled */
   enabled?: boolean;
+  isEnabled?: boolean;
+  is_enabled?: boolean;
   severity?: string;
-  parameters?: Record<string, unknown>;
+  parameters?: Record<string, unknown> | unknown[];
 }
 
 export async function fetchGuardrailPolicies(): Promise<AIPGuardrail[]> {
   const data = await apiFetchData<GuardrailPolicyRaw[]>(GUARDRAILS_POLICIES_BASE);
   return (Array.isArray(data) ? data : []).map(convertPolicyToGuardrail);
+}
+
+/**
+ * 更新护栏策略参数 — PUT /api/v1/guardrails/policies/{id}（2026-12-21 补真实实现，
+ * 原后端为占位 404）。只提交可编辑字段，name/type/severity/isEnabled/parameters 全量往返。
+ */
+export async function updateGuardrailPolicy(policy: AIPGuardrail): Promise<AIPGuardrail> {
+  const body = {
+    name: policy.name,
+    type: policy.type,
+    severity: policy.severity,
+    isEnabled: policy.isEnabled,
+    parameters: policy.parameters,
+  };
+  const data = await apiFetchData<GuardrailPolicyRaw>(
+    `${GUARDRAILS_POLICIES_BASE}/${encodeURIComponent(policy.id)}`,
+    { method: 'PUT', body: JSON.stringify(body) },
+  );
+  return convertPolicyToGuardrail({ ...data, id: data?.id || policy.id });
 }
 
 function convertPolicyToGuardrail(raw: GuardrailPolicyRaw): AIPGuardrail {
@@ -101,12 +123,14 @@ function convertPolicyToGuardrail(raw: GuardrailPolicyRaw): AIPGuardrail {
     audit_only: 'audit_only', AUDIT_ONLY: 'audit_only',
   };
   const params = (raw.parameters || {}) as Partial<AIPGuardrail['parameters']>;
+  // 启用态三形态优先序：服务层回执 isEnabled → DB 列 is_enabled → 历史 enabled；全缺省按启用
+  const enabledRaw = raw.isEnabled ?? raw.is_enabled ?? raw.enabled;
   return {
     id: raw.id || raw.name,
     name: raw.name,
     type: (raw.type && typeMap[raw.type]) || 'harm_filter',
     description: raw.description || '',
-    isEnabled: raw.enabled !== false,
+    isEnabled: enabledRaw !== false,
     severity: (raw.severity && sevMap[raw.severity]) || 'warn',
     parameters: {
       piiTypes: Array.isArray(params.piiTypes) ? params.piiTypes : undefined,
@@ -137,6 +161,8 @@ interface AipPipelineRowRaw {
   createdAt?: string;
   updatedAt?: string;
   lastExecutedAt?: string;
+  /** 来源真相（`builtin/…` = 内置模板实例化）；手工新建缺省不返回该键 */
+  templateRef?: string;
 }
 
 /**
@@ -170,6 +196,8 @@ function convertPipelineRow(p: AipPipelineRowRaw): AIPLogicPipeline {
     inputs: [],
     blocks,
     ...(graph ? { graph } : {}),
+    // 来源真相透传（缺省 undefined = 未上报，不合成）；列表腿与详情腿都带
+    ...(p.templateRef ? { templateRef: p.templateRef } : {}),
   };
 }
 
@@ -186,7 +214,11 @@ export async function fetchPipelineDefinitions(): Promise<AIPLogicPipeline[]> {
       const detail = await apiFetchData<AipPipelineRowRaw>(
         `${AIP_PIPELINES_BASE}/${encodeURIComponent(row.id)}`,
       );
-      return convertPipelineRow({ ...detail, name: detail.name || row.name });
+      // templateRef 兜底取列表腿：详情腿缺该键时不得把内置标记抹掉
+      return convertPipelineRow({
+        ...detail, name: detail.name || row.name,
+        templateRef: detail.templateRef ?? row.templateRef,
+      });
     } catch {
       return row;
     }

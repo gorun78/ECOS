@@ -222,6 +222,35 @@ class AipPipelineWireShapeTest {
         assertEquals(404, controller.deletePipeline(id).getCode());
     }
 
+    @Test
+    @DisplayName("templateRef（2026-12-21）：内置来源随列表/详情输出；非内置不输出该键")
+    void templateRefMarksBuiltinPipelines() throws Exception {
+        // 带 templateRef 创建 → 列表摘要与详情都暴露来源真相（前端内置分组判据）
+        // 参数序：name, description, status, steps, nodes, edges, templateRef
+        JsonNode builtin = dataOf(controller.createPipeline(
+                new AipPipelineUpsertRequest("内置模板实例", null, null, null, null, null,
+                        "builtin/intent/FORECAST")));
+        assertEquals("builtin/intent/FORECAST", builtin.get("templateRef").asText());
+
+        JsonNode list = MAPPER.valueToTree(controller.listPipelines()).get("data");
+        JsonNode listRow = list.get(0);
+        assertEquals(List.of("id", "name", "description", "status", "createdAt", "updatedAt", "templateRef"),
+                fieldNames(listRow), "内置行列表摘要须带 templateRef 尾键");
+        assertEquals("builtin/intent/FORECAST", listRow.get("templateRef").asText());
+
+        // 非内置（未传 templateRef）→ NON_NULL，键面保持 6 键，旧客户端形态不变
+        dataOf(controller.createPipeline(
+                new AipPipelineUpsertRequest("手工管线", null, null, null, null, null, null)));
+        JsonNode list2 = MAPPER.valueToTree(controller.listPipelines()).get("data");
+        JsonNode manual = null;
+        for (JsonNode r : list2) {
+            if ("手工管线".equals(r.get("name").asText())) manual = r;
+        }
+        assertTrue(manual != null, "手工管线应出现在列表中");
+        assertFalse(manual.has("templateRef"), "非内置行不得输出 templateRef 键");
+        assertEquals(6, fieldNames(manual).size());
+    }
+
     private static JsonNode dataOf(ApiResponse<?> resp) throws Exception {
         assertEquals(0, resp.getCode(), "夹具必须走成功信封: " + resp.getMessage());
         return MAPPER.valueToTree(resp).get("data");

@@ -144,7 +144,6 @@ export default function OverviewDashboard() {
             <LayoutDashboard size={16} className={styles.accentText} />
             {t('knowledge.dashboard.title')}
           </h2>
-          <p className={`text-xs ${styles.cardTextMuted}`}>{t('knowledge.dashboard.subtitle')}</p>
         </div>
         <span className={`text-[10px] font-mono ${styles.cardTextMuted}`}>
           {graphStats.lastUpdatedAt || t('knowledge.overview.stats_offline')}

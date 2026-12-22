@@ -61,7 +61,6 @@ export default function ReviewTab({ scenarioId }: Props) {
           <RefreshCw size={10} />
         </button>
       </div>
-      <p className={`text-[11px] ${styles.cardTextMuted}`}>{t('workspace.review.subtitle')}</p>
 
       {loading && <p className={`text-xs ${styles.cardTextMuted}`}>{t('workspace.l1.loading')}</p>}
       {!loading && error && (

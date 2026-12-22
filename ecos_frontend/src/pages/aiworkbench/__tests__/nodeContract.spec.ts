@@ -4,8 +4,8 @@ import type { Node, Edge } from '@xyflow/react';
 import { NODE_TYPES, NODE_CONTRACT, validateGraph } from '../logic-canvas/nodeContract';
 import type { LogicNodeData } from '../../../types/aiworkbench';
 
-const n = (id: string, type: string): Node<LogicNodeData> =>
-  ({ id, type, position: { x: 0, y: 0 }, data: {} as LogicNodeData });
+const n = (id: string, type: string, config?: Record<string, unknown>): Node<LogicNodeData> =>
+  ({ id, type, position: { x: 0, y: 0 }, data: (config ? { config } : {}) as LogicNodeData });
 const e = (source: string, target: string): Edge => ({ id: `${source}-${target}`, source, target });
 
 describe('nodeContract — P1-08 画布节点契约注册表', () => {
@@ -22,7 +22,7 @@ describe('nodeContract — P1-08 画布节点契约注册表', () => {
 
   it('合法链：trigger→llm→condition 零问题', () => {
     const issues = validateGraph(
-      [n('t', 'trigger'), n('l', 'llm'), n('c', 'condition')],
+      [n('t', 'trigger'), n('l', 'llm'), n('c', 'condition', { conditionExpr: '$.status == "ok"' })],
       [e('t', 'l'), e('l', 'c')],
     );
     expect(issues).toEqual([]);

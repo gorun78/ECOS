@@ -157,7 +157,6 @@ export default function BizDashboard() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className={`text-2xl font-bold ${styles.appText}`}>{t("biz.title")}</h1>
-          <p className={`text-sm ${styles.cardTextMuted} mt-1`}>{t("biz.subtitle")}</p>
         </div>
         <div className="flex items-center gap-3">
           <button type="button"

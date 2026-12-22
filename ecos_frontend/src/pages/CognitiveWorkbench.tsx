@@ -106,7 +106,6 @@ export default function CognitiveWorkbench() {
         <div className="min-w-0">
           <div className={`mb-2 flex items-center gap-2 text-[10px] ${styles.cardTextMuted}`}><ShieldCheck size={13} aria-hidden="true"/>{t("workspace.cognition.source_of_truth")}</div>
           <h1 className={`text-xl font-bold tracking-tight ${styles.cardText}`}>{t("workspace.cognition.title")}</h1>
-          <p className={`mt-1 max-w-3xl text-xs leading-relaxed ${styles.cardTextMuted}`}>{t("workspace.cognition.subtitle")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to="/workbench" className={button}>{t("workspace.cognition.open_scenarios")} <ArrowRight size={13}/></Link>

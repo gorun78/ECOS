@@ -177,7 +177,6 @@ export default function EngineConfigTab({ showToast }: TabProps = {}) {
         {/* 头部 */}
         <div>
           <h2 className={`text-xl font-bold ${styles.cardText}`}>{t("knowledge.engine_config.title")}</h2>
-          <p className={`text-xs mt-1 ${styles.cardTextMuted}`}>{t("knowledge.engine_config.subtitle")}</p>
         </div>
 
         {/* scope 切换栏 — 与后端 SCOPES 同集合 */}
