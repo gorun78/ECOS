@@ -391,6 +391,41 @@ export async function fetchAgentModels(): Promise<AIPModel[]> {
   }));
 }
 
+/** 模型目录写操作入参（后端 AIPModelController 契约：name/provider/modelType/description/endpoint/apiKeyRef/status） */
+export interface AipModelWriteInput {
+  id?: string;
+  name: string;
+  provider?: string;
+  modelType?: string;
+  description?: string;
+  endpoint?: string;
+  apiKeyRef?: string;
+  status?: string;
+}
+
+/** 注册模型 — POST /v1/aip/models（后端为内存 store，重启后仅剩内置 5 条默认模型） */
+export async function createAgentModel(input: AipModelWriteInput): Promise<{ id: string }> {
+  return apiFetchData<{ id: string }>(`${API_BASE}/v1/aip/models`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+/** 更新模型 — PUT /v1/aip/models/{id}（仅提交出现的键，未出现保持原值） */
+export async function updateAgentModel(id: string, input: Partial<AipModelWriteInput>): Promise<{ id: string }> {
+  return apiFetchData<{ id: string }>(`${API_BASE}/v1/aip/models/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+}
+
+/** 删除模型 — DELETE /v1/aip/models/{id} */
+export async function deleteAgentModel(id: string): Promise<{ deleted: boolean; id: string }> {
+  return apiFetchData<{ deleted: boolean; id: string }>(`${API_BASE}/v1/aip/models/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 // ── Agent Market (T9-1) ──────────────────────────────────────
 
 // P0-05：Agent 版本化端点已拆分至 agentVersionApi.ts（本文件行数门禁 ≤800）

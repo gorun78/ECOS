@@ -233,6 +233,7 @@ export default function AIPWorkbench({ showToast }: AIPWorkbenchProps) {
             agents={agents}
             guardrails={guardrails}
             onUpdateModels={setModels}
+            onReloadModels={loadModels}
             showToast={showToast}
           />
       )}

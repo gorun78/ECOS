@@ -4,17 +4,19 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Layers, Zap, Shield, Scale, Link2, Lock } from 'lucide-react';
+import { Layers, Zap, Shield, Scale, Link2, Lock, Plus, Pencil, Trash2, Loader2 } from 'lucide-react';
 import { AIPModel, AIPAgent, AIPGuardrail } from '../../types/aiworkbench';
 import { useTheme } from '../../components/ThemeContext';
 import { useLanguage } from '../../components/LanguageContext';
-import { oagPlaygroundStream } from './api';
-
+import { oagPlaygroundStream, deleteAgentModel } from './api';
+import ModelEditorModal, { type ModelEditorInitial } from '../../components/aiworkbench/models/ModelEditorModal';
 interface ModelCatalogViewProps {
   models: AIPModel[];
   agents: AIPAgent[];
   guardrails: AIPGuardrail[];
   onUpdateModels: (updated: AIPModel[]) => void;
+  /** CRUD 成功后重新拉取列表（缺省时退化为仅本地状态更新） */
+  onReloadModels?: () => void;
   showToast?: (type: 'success' | 'info' | 'error', msg: string) => void;
 }
 
@@ -164,11 +166,16 @@ export default function ModelCatalogView({
   agents,
   guardrails,
   onUpdateModels,
+  onReloadModels,
   showToast
 }: ModelCatalogViewProps) {
   const { styles } = useTheme();
   const { t } = useLanguage();
   const [subTab, setSubTab] = useState<SubTabId>('catalog');
+  // CRUD：null = 关闭；{ model: null } = 新建；{ model } = 编辑
+  const [editor, setEditor] = useState<ModelEditorInitial | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<AIPModel | null>(null);
   // §4.5 P1：models 异步到达前不定型 → 空串起步 + 列表到达后回填
   const [selectedModelId, setSelectedModelId] = useState<string>('');
   useEffect(() => {
@@ -181,6 +188,25 @@ export default function ModelCatalogView({
   const evalAbortRef = useRef<AbortController | null>(null);
 
   const selectedModel = models.find(m => m.id === selectedModelId);
+
+  /** 删除模型：成功后重拉列表（后端内存 store，删掉的默认模型重启才回来） */
+  const handleDelete = async (model: AIPModel) => {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await deleteAgentModel(model.id);
+      showToast?.('success', t('aiworkbench.model.editor.deleted'));
+      setConfirmDelete(null);
+      if (onReloadModels) onReloadModels();
+      else onUpdateModels(models.filter(m => m.id !== model.id));
+      if (selectedModelId === model.id) setSelectedModelId('');
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      showToast?.('error', msg || t('aiworkbench.model.editor.deleteFailed'));
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const handleTempChange = (modelId: string, temp: number) => {
     const updated = models.map(m => {
@@ -295,7 +321,15 @@ export default function ModelCatalogView({
             <div className={`w-56 ${styles.cardBg} border-r ${styles.cardBorder} flex flex-col h-full shrink-0`}>
               <div className={`p-3 border-b ${styles.cardBorder} ${styles.inputBg} flex items-center justify-between`}>
                 <span className={`font-bold ${styles.cardText}`}>{t('aiworkbench.model.catalogTitle')} ({models.length})</span>
-                <span className={`px-1.5 py-0.5 ${styles.successBg} ${styles.successText} font-bold rounded text-[9px] uppercase`}>{t('aiworkbench.model.secureBadge')}</span>
+                <div className="flex items-center gap-1">
+                  <span className={`px-1.5 py-0.5 ${styles.successBg} ${styles.successText} font-bold rounded text-[9px] uppercase`}>{t('aiworkbench.model.secureBadge')}</span>
+                  <button type="button"
+                    onClick={() => setEditor({ model: null })}
+                    title={t('aiworkbench.model.editor.createTitle')}
+                    className={`p-1 rounded ${styles.accentBg} text-white cursor-pointer hover:opacity-85`}>
+                    <Plus size={11} />
+                  </button>
+                </div>
               </div>
 
               <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
@@ -305,7 +339,7 @@ export default function ModelCatalogView({
                     <div
                       key={m.id}
                       onClick={() => setSelectedModelId(m.id)}
-                      className={`p-2.5 rounded-lg cursor-pointer transition-all flex flex-col gap-1.5 ${
+                      className={`p-2.5 rounded-lg cursor-pointer transition-all flex flex-col gap-1.5 group ${
                         isSelected
                           ? `${styles.accentBg} text-white shadow-xs`
                           : `${styles.cardTextMuted} hover:opacity-80`
@@ -313,7 +347,21 @@ export default function ModelCatalogView({
                     >
                       <div className="flex items-center justify-between font-bold">
                         <span className="truncate text-xs">{(m.displayName || m.name || m.id || '').split(' ')[0]}</span>
-                        <span className={`w-2 h-2 rounded-full ${m.status === 'connected' ? `${styles.successText} bg-current` : `${styles.dangerText} bg-current`}`} />
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button type="button"
+                            onClick={(e) => { e.stopPropagation(); setEditor({ model: m }); }}
+                            title={t('aiworkbench.model.editor.editTitle')}
+                            className={`p-0.5 rounded cursor-pointer opacity-60 hover:opacity-100 ${isSelected ? 'text-white' : ''}`}>
+                            <Pencil size={9} />
+                          </button>
+                          <button type="button"
+                            onClick={(e) => { e.stopPropagation(); setConfirmDelete(m); }}
+                            title={t('aiworkbench.model.editor.deleteTitle')}
+                            className={`p-0.5 rounded cursor-pointer opacity-60 hover:opacity-100 ${isSelected ? 'text-white' : styles.dangerText}`}>
+                            <Trash2 size={9} />
+                          </button>
+                          <span className={`w-2 h-2 rounded-full ${m.status === 'connected' ? `${styles.successText} bg-current` : `${styles.dangerText} bg-current`}`} />
+                        </div>
                       </div>
                       <div className={`flex items-center justify-between text-[10px] ${styles.cardTextMuted}`}>
                         <span>{m.provider}</span>
@@ -502,6 +550,41 @@ export default function ModelCatalogView({
           <GuardrailBindingPanel agents={agents} guardrails={guardrails} />
         )}
       </div>
+
+      {/* 新建/编辑弹窗 */}
+      {editor && (
+        <ModelEditorModal
+          initial={editor}
+          onClose={() => setEditor(null)}
+          onSaved={() => { if (onReloadModels) onReloadModels(); }}
+          showToast={showToast}
+        />
+      )}
+
+      {/* 删除确认 */}
+      {confirmDelete && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50"
+          onClick={() => { if (!deleting) setConfirmDelete(null); }}>
+          <div className={`w-[360px] ${styles.cardBg} border ${styles.cardBorder} rounded-xl shadow-xl p-4 space-y-3`}
+            onClick={(e) => e.stopPropagation()}>
+            <h3 className={`text-sm font-black ${styles.cardText}`}>{t('aiworkbench.model.editor.deleteTitle')}</h3>
+            <p className={`text-[11px] ${styles.cardTextMuted} leading-relaxed`}>
+              {t('aiworkbench.model.editor.deleteConfirm').replace('{name}', confirmDelete.displayName || confirmDelete.id)}
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button type="button" onClick={() => setConfirmDelete(null)} disabled={deleting}
+                className={`px-3 py-1.5 rounded-md border ${styles.cardBorder} ${styles.cardTextMuted} text-[11px] font-bold cursor-pointer disabled:opacity-40`}>
+                {t('aiworkbench.agentEditor.cancel')}
+              </button>
+              <button type="button" onClick={() => handleDelete(confirmDelete)} disabled={deleting}
+                className={`px-3 py-1.5 rounded-md ${styles.dangerText} border ${styles.cardBorder} text-[11px] font-bold cursor-pointer disabled:opacity-40 flex items-center gap-1.5`}>
+                {deleting && <Loader2 size={11} className="animate-spin" />}
+                {t('aiworkbench.model.editor.deleteTitle')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
